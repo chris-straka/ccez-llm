@@ -403,6 +403,11 @@ export async function stopNativeTurn(turnId: TurnId): Promise<boolean> {
 	return invoke<boolean>("turn_stop", { turnId });
 }
 
+/** Whether the turn's runner still runs in this process. */
+export async function aliveNativeTurn(turnId: TurnId): Promise<boolean> {
+	return invoke<boolean>("turn_alive", { turnId });
+}
+
 export async function seenNativeTurn(turnId: TurnId): Promise<boolean> {
 	return invoke<boolean>("turn_seen", { turnId });
 }

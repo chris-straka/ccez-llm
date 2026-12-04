@@ -529,6 +529,7 @@ pub fn run() {
             turn::turn_poll,
             turn::turn_scan,
             turn::turn_stop,
+            turn::turn_alive,
             turn::turn_seen,
             turn::turn_dismiss,
             turn::turn_drain_pending_chat,

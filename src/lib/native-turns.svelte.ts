@@ -18,6 +18,7 @@ import {
 import type { AppSettings } from "./settings";
 import { applyToolEvent, lookupLabel } from "./web-sources";
 import {
+	aliveNativeTurn,
 	applyTurnFile,
 	dismissNativeTurn,
 	errorTurnFile,
@@ -123,6 +124,9 @@ export class NativeTurns {
 	private readonly stopped = new SvelteSet<TurnId>();
 	private reconciling: Promise<void> | null = null;
 	private rescan = false;
+	/** Turns a done event is settling: a scan leaves them to it. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered.
+	private readonly settling = new Set<TurnId>();
 	/** Per turn, the frame that shows its streamed text (see onToken). */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- frame ids, never rendered.
 	private readonly frames = new Map<TurnId, number>();
@@ -351,7 +355,11 @@ export class NativeTurns {
 		if (!owned) return;
 		const target = this.chatById(owned.chatId);
 		if (!target) return;
-		const full = (this.texts.get(turn_id) ?? "") + token;
+		const sofar = this.texts.get(turn_id);
+		// Taken back mid-stream (see adopt): its start went with the old
+		// page, so dots until the done event brings the whole reply.
+		if (sofar === undefined) return;
+		const full = sofar + token;
 		this.texts.set(turn_id, full);
 		this.deps.markToken(owned.chatId);
 		if (!hasReplyStarted(this.state, owned.chatId)) {
@@ -437,32 +445,79 @@ export class NativeTurns {
 		}
 		this.flush(turn_id);
 		releaseNativeTurn(this.own, turn_id, owned.chatId);
-		let file: NativeTurnFile;
+		this.settling.add(turn_id);
 		try {
-			file = await pollNativeTurn(turn_id);
-		} catch {
-			file = errorTurnFile(turn_id, owned.chatId, owned.replyId);
-		}
-		const outcome = applyTurnFile(this.state, file);
-		settleNativeSend(this.state, owned.chatId);
-		// A visible page marks the turn seen, which stands down the
-		// runner's background ping; backgrounded pages never call it.
-		// Either way a ping for a reply rendering in front of the user
-		// is always wrong (grace-expiry races), so it dies here too.
-		if (this.deps.isVisible()) {
+			let file: NativeTurnFile;
 			try {
-				await seenNativeTurn(turn_id);
+				file = await pollNativeTurn(turn_id);
 			} catch {
-				// A stray ping beats a lost reply.
+				file = errorTurnFile(turn_id, owned.chatId, owned.replyId);
 			}
-			this.deps.dismissReplyNotification();
+			const outcome = applyTurnFile(this.state, file);
+			settleNativeSend(this.state, owned.chatId);
+			// A visible page marks the turn seen, which stands down the
+			// runner's background ping; backgrounded pages never call it.
+			// Either way a ping for a reply rendering in front of the user
+			// is always wrong (grace-expiry races), so it dies here too.
+			if (this.deps.isVisible()) {
+				try {
+					await seenNativeTurn(turn_id);
+				} catch {
+					// A stray ping beats a lost reply.
+				}
+				this.deps.dismissReplyNotification();
+			}
+			try {
+				await dismissNativeTurn(turn_id);
+			} catch {
+				// Scans dismiss what they settle; late events find nothing.
+			}
+			if (outcome === "applied") this.deps.afterSend(owned.chatId);
+		} finally {
+			this.settling.delete(turn_id);
 		}
+	}
+
+	/** A streaming file read again right before a scan acts on it: the
+	scan's copy can be stale (a done event settled the turn while the
+	scan waited on another file), and a streaming file alone can't tell
+	a dead process's turn from one still running under a rebuilt
+	WebView. "live" while its runner still runs, "gone" once something
+	settled and dismissed it, else the file as it is now. */
+	private async recheck(
+		file: NativeTurnFile
+	): Promise<NativeTurnFile | "live" | "gone"> {
+		// The runner first: one that ends between the two asks has
+		// already written its finished file.
+		let alive = false;
 		try {
-			await dismissNativeTurn(turn_id);
+			alive = await aliveNativeTurn(file.turn_id);
 		} catch {
-			// Scans dismiss what they settle; late events find nothing.
+			// Can't say: read as dead, the file decides.
 		}
-		if (outcome === "applied") this.deps.afterSend(owned.chatId);
+		if (alive) return "live";
+		try {
+			return await pollNativeTurn(file.turn_id);
+		} catch {
+			return "gone";
+		}
+	}
+
+	/** Take back a turn still running that this page didn't start (a
+	WebView rebuilt while the process lived): its done event then
+	renders here, and Stop reaches it. Its text so far went with the
+	old page, so it shows dots until done (see onToken). */
+	private adopt(file: NativeTurnFile): void {
+		this.turns.set(file.turn_id, {
+			chatId: file.chat_id,
+			replyId: file.message_id
+		});
+		this.live.add(file.chat_id);
+		const state = this.state;
+		if (!state.sendingChatIds.includes(file.chat_id)) {
+			state.sendingChatIds = [...state.sendingChatIds, file.chat_id];
+			state.sending = true;
+		}
 	}
 
 	/** Restart a turn whose process died mid-flight: the request the
@@ -535,12 +590,14 @@ export class NativeTurns {
 		} catch {
 			return;
 		}
-		for (const file of files) {
+		for (const scanned of files) {
+			let file = scanned;
 			// Live turns stream through their listeners; the scan only
 			// covers what suspension (or death) took off the event path.
 			if (file.status === "streaming" && this.turns.has(file.turn_id)) {
 				continue;
 			}
+			if (this.settling.has(file.turn_id)) continue;
 			if (this.stopped.has(file.turn_id)) {
 				// A streaming file stays until Rust settles it; the
 				// settled one goes.
@@ -553,6 +610,15 @@ export class NativeTurns {
 					}
 				}
 				continue;
+			}
+			if (file.status === "streaming") {
+				const now = await this.recheck(file);
+				if (now === "gone") continue;
+				if (now === "live") {
+					this.adopt(file);
+					continue;
+				}
+				file = now;
 			}
 			this.flush(file.turn_id);
 			releaseNativeTurn(this.own, file.turn_id, file.chat_id);

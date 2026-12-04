@@ -1595,6 +1595,9 @@ async fn finish_turn(
         finished_at: now_secs(),
     };
     let _ = write_turn_file(app, &file);
+    // Out of the registry before the done event: a page that read the
+    // turn as alive takes it back before its done lands (turn_alive).
+    drop_turn(&req.turn_id);
     let _ = app.emit(
         "turn-done",
         DoneEvent {
@@ -1603,7 +1606,6 @@ async fn finish_turn(
             status: status.clone(),
         },
     );
-    drop_turn(&req.turn_id);
     turn_service_settle();
     // Instant replace, never a blank gap: the settle above drops
     // Reply coming and a backgrounded done turn pings in the same
@@ -1702,6 +1704,14 @@ pub fn turn_stop(turn_id: String) -> Result<bool, String> {
     Ok(with_turn(&turn_id, |live| {
         live.stop.store(true, Ordering::Relaxed);
     }))
+}
+
+/// Whether a turn's runner is still going in this process. A streaming
+/// file alone can't tell a dead process's turn from one still running
+/// under a rebuilt WebView, or from one whose done event just landed.
+#[tauri::command]
+pub fn turn_alive(turn_id: String) -> Result<bool, String> {
+    Ok(with_turn(&turn_id, |_| {}))
 }
 
 /// The page marks a turn seen when its done event lands in a visible
@@ -1866,6 +1876,16 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn a_turn_reads_alive_only_while_its_runner_holds_it() {
+        let id = "alive-check-turn".to_string();
+        assert!(!turn_alive(id.clone()).unwrap());
+        let _live = live_turn(&id);
+        assert!(turn_alive(id.clone()).unwrap());
+        drop_turn(&id);
+        assert!(!turn_alive(id).unwrap());
+    }
 
     #[test]
     fn ping_only_for_unseen_backgrounded_done_turns() {

@@ -397,7 +397,9 @@ describe("NativeTurns.reconcile", () => {
 		const h = harness();
 		const chat = placeholderChat(h, false);
 		const { calls } = stubInvoke({
-			turn_scan: () => [file(chat.id, "streaming")]
+			turn_scan: () => [file(chat.id, "streaming")],
+			turn_alive: () => false,
+			turn_poll: () => file(chat.id, "streaming")
 		});
 		await h.turns.reconcile();
 		const req = startArgs(calls);
@@ -407,9 +409,76 @@ describe("NativeTurns.reconcile", () => {
 		expect(h.state.sendingChatIds).toEqual([chat.id]);
 		expect(calls.map((c) => c.cmd)).toEqual([
 			"turn_scan",
+			"turn_alive",
+			"turn_poll",
 			"turn_start",
 			"turn_dismiss"
 		]);
+	});
+
+	it("a turn whose done landed while the scan waited is never sent again", async () => {
+		const { calls } = stubInvoke();
+		const h = harness();
+		await sendOne(h);
+		const chat = activeChat(h.state);
+		const req = startArgs(calls);
+		const done: NativeTurnFile = {
+			turn_id: req.turn_id,
+			chat_id: chat.id,
+			message_id: req.message_id,
+			status: "done",
+			content: "Fertig",
+			finished_at: 1
+		};
+		let gone = false;
+		const scan = stubInvoke({
+			// Read while the turn still streamed; an older file first.
+			turn_scan: () => [
+				{ ...file("other" as ChatId, "done"), turn_id: "older" as TurnId },
+				{ ...done, status: "streaming", content: "" }
+			],
+			// The done event lands while the scan dismisses the older file.
+			turn_dismiss: async (args) => {
+				const id = (args as { turnId: TurnId }).turnId;
+				if (id === "older")
+					await h.turns.onDone({ turn_id: req.turn_id } as never);
+				if (id === req.turn_id) gone = true;
+				return true;
+			},
+			turn_alive: () => false,
+			turn_poll: () => {
+				if (gone) throw new Error("unknown turn");
+				return done;
+			}
+		});
+		await h.turns.reconcile();
+		expect(scan.calls.filter((c) => c.cmd === "turn_start")).toHaveLength(0);
+		expect(chat.messages[1]?.content).toBe("Fertig");
+		expect(chat.messages[1]?.error).toBeNull();
+		expect(h.state.sendingChatIds).toEqual([]);
+		expect(h.calls.afterSend).toEqual([chat.id]);
+	});
+
+	it("a turn still running under a rebuilt page is taken back, not sent again", async () => {
+		const h = harness();
+		const chat = placeholderChat(h, false);
+		const { calls } = stubInvoke({
+			turn_scan: () => [file(chat.id, "streaming")],
+			turn_alive: () => true,
+			turn_poll: () => file(chat.id, "done")
+		});
+		await h.turns.reconcile();
+		expect(calls.map((c) => c.cmd)).toEqual(["turn_scan", "turn_alive"]);
+		expect(h.turns.live.has(chat.id)).toBe(true);
+		expect(h.state.sendingChatIds).toEqual([chat.id]);
+		// Its start went with the old page: dots until done.
+		h.turns.onToken({ turn_id: "old" as TurnId, token: "tig" });
+		expect(chat.messages[1]?.content).toBe("");
+		expect(h.state.replyStartedChatIds).toEqual([]);
+		await h.turns.onDone({ turn_id: "old" as TurnId } as never);
+		expect(chat.messages[1]?.content).toBe("Fertig");
+		expect(h.state.sendingChatIds).toEqual([]);
+		expect(h.calls.afterSend).toEqual([chat.id]);
 	});
 
 	it("overlapping scans resume a dead turn once, never mark it interrupted", async () => {
@@ -418,6 +487,8 @@ describe("NativeTurns.reconcile", () => {
 		let dismissed = false;
 		const { calls } = stubInvoke({
 			turn_scan: () => (dismissed ? [] : [file(chat.id, "streaming")]),
+			turn_alive: () => false,
+			turn_poll: () => file(chat.id, "streaming"),
 			turn_dismiss: () => {
 				dismissed = true;
 				return true;
@@ -433,7 +504,11 @@ describe("NativeTurns.reconcile", () => {
 	it("marks a dead turn interrupted when it cannot be rebuilt", async () => {
 		const h = harness({ facts: { mock: true } });
 		const chat = placeholderChat(h, false);
-		stubInvoke({ turn_scan: () => [file(chat.id, "streaming")] });
+		stubInvoke({
+			turn_scan: () => [file(chat.id, "streaming")],
+			turn_alive: () => false,
+			turn_poll: () => file(chat.id, "streaming")
+		});
 		await h.turns.reconcile();
 		expect(chat.messages[1]?.error).toBe(INTERRUPTED_COPY);
 	});
