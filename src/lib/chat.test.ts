@@ -141,6 +141,36 @@ describe("chat", () => {
 		expect(state.sending).toBe(false);
 	});
 
+	it("files a capture made while a reply is coming above that reply", async () => {
+		const { state, store } = stateWith(freshStore());
+		newChat(state, store);
+		let release: () => void = () => undefined;
+		const gate = new Promise<void>((r) => (release = r));
+		const provider: ChatProvider = {
+			id: "gated",
+			chat: async () => ({ content: "", usage: null }),
+			stream: async (_messages, callbacks) => {
+				await gate;
+				callbacks.onToken("Antwort");
+				return { content: "Antwort", usage: null };
+			}
+		};
+		const sending = sendMessage(state, provider, "sys", "Frage", {}, store);
+		await Promise.resolve();
+		const chat = activeChat(state);
+		expect(state.sendingChatIds).toEqual([chat.id]);
+		fileAssistantMessage(state, "次の行", store);
+		appendAssistantMessage(state, chat.id, "もう一行", store);
+		release();
+		await sending;
+		expect(chat.messages.map((m) => m.content)).toEqual([
+			"Frage",
+			"次の行",
+			"もう一行",
+			"Antwort"
+		]);
+	});
+
 	it("files into a fresh chat and ignores blanks", () => {
 		const { state, store } = stateWith(freshStore());
 		expect(fileAssistantMessage(state, "   ", store)).toBe(null);

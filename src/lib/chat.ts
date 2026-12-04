@@ -426,6 +426,20 @@ export function importHomeAsks(
 }
 
 /**
+ * A message filed outside a reply (a capture, a game line, a page
+ * excerpt), added wholesale. While the chat's reply is still coming it
+ * goes just above that reply, which stays last: the send's tail reads
+ * the last message as the reply (readback, title, notification).
+ */
+function fileMessage(state: ChatState, chat: Chat, msg: ChatMsg): void {
+	const last = chat.messages[chat.messages.length - 1];
+	chat.messages =
+		state.sendingChatIds.includes(chat.id) && last?.role === "assistant"
+			? [...chat.messages.slice(0, -1), msg, last]
+			: [...chat.messages, msg];
+}
+
+/**
  * Append an assistant message to one chat by id, replacing the
  * messages array (never pushing — proxy signals need the swap).
  * Returns the new message id, or null on a missing chat or empty
@@ -441,10 +455,13 @@ export function appendAssistantMessage(
 	const trimmed = text.trim();
 	if (!target || !trimmed) return null;
 	const id = newChatMsgId();
-	target.messages = [
-		...target.messages,
-		{ id, role: "assistant", content: trimmed, usage: null, error: null }
-	];
+	fileMessage(state, target, {
+		id,
+		role: "assistant",
+		content: trimmed,
+		usage: null,
+		error: null
+	});
 	persistChats(state, store);
 	return id;
 }
@@ -1479,10 +1496,13 @@ export function fileAssistantMessage(
 	if (!state.activeChatId) newChat(state, store);
 	const chat = activeChat(state);
 	const id = newChatMsgId();
-	chat.messages = [
-		...chat.messages,
-		{ id, role: "assistant", content: trimmed, usage: null, error: null }
-	];
+	fileMessage(state, chat, {
+		id,
+		role: "assistant",
+		content: trimmed,
+		usage: null,
+		error: null
+	});
 	persistChats(state, store);
 	return id;
 }
