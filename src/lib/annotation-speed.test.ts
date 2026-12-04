@@ -99,9 +99,52 @@ describe("faster notes", () => {
 
 	it("matches senses by their words, little words aside", () => {
 		expect(senseMatch("to retreat", "retreat, move back")).toBe(true);
+		expect(senseMatch("move back or retreat", "to retreat")).toBe(true);
 		expect(senseMatch("lose ground", "lose seats")).toBe(false);
 		expect(senseMatch("calling into question", "questioning")).toBe(false);
 		expect(senseMatch("", "x")).toBe(false);
+	});
+
+	it("tells a sense from a longer one that contains it", () => {
+		expect(senseMatch("to pass", "to pass away")).toBe(false);
+		expect(senseMatch("not happy", "happy")).toBe(false);
+		expect(senseMatch("to run", "to run out of")).toBe(false);
+	});
+
+	it("a card reused from another sentence drops what that sentence said", async () => {
+		const earlier: AnnotationReply = {
+			answer: "old",
+			card: {
+				meaning: "to move back",
+				inSentence: "the vote fell",
+				parts: [],
+				facts: [],
+				construction: {
+					name: "infinitive",
+					words: "voir … reculer",
+					gloss: "see … fall"
+				},
+				phrase: { words: "a vu ses voix reculer", meaning: "lost votes" },
+				here: "After voir, the infinitive.",
+				watch: "Not recueillir.",
+				sense: "retreat, move back",
+				lang: "fr"
+			}
+		};
+		const reply = await annotationAnswer(provider(card, 5000), q, undefined, {
+			lang: "fr",
+			quickThinking: "minimal",
+			sameSense: () => earlier
+		});
+		expect(reply.card).toEqual({
+			meaning: "to move back",
+			parts: [],
+			facts: [],
+			watch: "Not recueillir.",
+			sense: "to retreat",
+			lang: "fr"
+		});
+		expect(reply.answer).toBe("to move back\nWatch: Not recueillir.");
 	});
 
 	it("keeps a quick answer to one short line", () => {
