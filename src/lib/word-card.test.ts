@@ -6,6 +6,7 @@ import {
 	buildWordCardMessages,
 	cardWordRow,
 	isWordQuote,
+	listWord,
 	posTag,
 	shortGrammar,
 	parseWordCard,
@@ -539,5 +540,63 @@ describe("posTag", () => {
 		expect(posTag("adj")).toBe("adj");
 		expect(posTag("noun")).toBe("n");
 		expect(posTag("proper noun")).toBe("name");
+	});
+});
+
+describe("listWord", () => {
+	const card = (
+		parts: {
+			text: string;
+			label: string;
+			kind: WordCard["parts"][number]["kind"];
+		}[]
+	): WordCard => ({ meaning: "", parts, facts: [] });
+
+	it("saves an inflected word as its base form", () => {
+		expect(
+			listWord(
+				card([
+					{ text: "franch", label: "franchir", kind: "core" },
+					{ text: "i", label: "past participle", kind: "tense" }
+				]),
+				"franchi"
+			)
+		).toBe("franchir");
+	});
+
+	it("saves a derived word as itself, not its stem", () => {
+		expect(
+			listWord(
+				card([
+					{ text: "Frei", label: "frei", kind: "core" },
+					{ text: "heit", label: "makes a noun", kind: "derive" }
+				]),
+				"Freiheit"
+			)
+		).toBe("Freiheit");
+	});
+
+	it("saves a prefixed verb as itself, not its stem", () => {
+		expect(
+			listWord(
+				card([
+					{ text: "ver", label: "prefix", kind: "voice" },
+					{ text: "stehen", label: "stehen", kind: "core" }
+				]),
+				" verstehen "
+			)
+		).toBe("verstehen");
+	});
+
+	it("keeps the base form past a voice ending", () => {
+		expect(
+			listWord(
+				card([
+					{ text: "食べ", label: "食べる", kind: "core" },
+					{ text: "ない", label: "negative", kind: "voice" }
+				]),
+				"食べない"
+			)
+		).toBe("食べる");
 	});
 });

@@ -1248,10 +1248,18 @@ export function buildWordCardMessages(
 /**
  * The word a card stands for in the shared word list: its base form
  * where the card names one (fragilisant: fragiliser), else the quote.
+ * A derived or prefixed word is its own entry: the core's label there
+ * is the stem (Freiheit: frei, verstehen: stehen), not its base form.
+ * A voice piece after the core is an ending (食べない: 食べる) and keeps
+ * the base form.
  */
 export function listWord(card: WordCard, quote: string): string {
+	const core = card.parts.findIndex((p) => p.kind === "core");
 	const cores = card.parts.filter((p) => p.kind === "core");
-	const base = cores.length === 1 ? cores[0]!.label.trim() : "";
+	const derived = card.parts.some(
+		(p, i) => p.kind === "derive" || (p.kind === "voice" && i < core)
+	);
+	const base = cores.length === 1 && !derived ? cores[0]!.label.trim() : "";
 	return base && !/\s/.test(base) ? base : quote.trim();
 }
 
