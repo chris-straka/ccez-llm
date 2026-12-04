@@ -26,4 +26,16 @@ describe("a reply's own HTML can't run code or load from elsewhere", () => {
 		expect(remoteUrl("data:image/png;base64,AAAA")).toBe(false);
 		expect(remoteUrl("blob:https://x/1")).toBe(false);
 	});
+	it("drops remote SVG images, keeps SVG links", () => {
+		const html = renderMessage(
+			'<svg><image href="https://evil.example/i.png?c=1"/><image xlink:href="https://evil.example/x.png"/>' +
+				'<filter id="f"><feImage href="//evil.example/f.png"/></filter>' +
+				'<rect fill="url(https://evil.example/p.svg#g)" mask="url(#local)"/>' +
+				'<a href="https://example.fr"><text>lien</text></a></svg>',
+			false
+		).html;
+		expect(html).not.toContain("evil.example");
+		expect(html).toContain('href="https://example.fr"');
+		expect(html).toContain('mask="url(#local)"');
+	});
 });

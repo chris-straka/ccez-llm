@@ -443,7 +443,7 @@ export function sanitize(dirty: string): string {
 			)
 				node.parentNode?.removeChild(node);
 		});
-		purifier.addHook("uponSanitizeAttribute", (_node, data) => {
+		purifier.addHook("uponSanitizeAttribute", (node, data) => {
 			if (
 				data.attrName === "style" &&
 				/position\s*:\s*(fixed|absolute|sticky)|z-index|url\s*\(|image-set|@import/i.test(
@@ -461,6 +461,19 @@ export function sanitize(dirty: string): string {
 					data.attrName === "poster" ||
 					data.attrName === "background") &&
 				remoteUrl(data.attrValue)
+			)
+				data.keepAttr = false;
+			// SVG loads by href too (<image>, <feImage>, a pattern's or
+			// gradient's), and by url() in its paint and filter attributes.
+			if (
+				(data.attrName === "href" || data.attrName === "xlink:href") &&
+				node.localName !== "a" &&
+				remoteUrl(data.attrValue)
+			)
+				data.keepAttr = false;
+			if (
+				data.attrName !== "style" &&
+				/url\s*\(\s*['"]?\s*(https?:)?\/\//i.test(data.attrValue)
 			)
 				data.keepAttr = false;
 		});
