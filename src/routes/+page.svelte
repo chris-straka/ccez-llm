@@ -2969,7 +2969,8 @@
 						annotateMode.answerContextFor(ann, ann.quote, ann.at ?? 0),
 						replyLanguageFor(lang)?.name ?? lang
 					),
-					{}
+					// A hung call would leave the star lit and taps ignored.
+					{ signal: AbortSignal.timeout(20_000) }
 				);
 				form = cleanPhraseForm(reply.content, ann.quote);
 			}
