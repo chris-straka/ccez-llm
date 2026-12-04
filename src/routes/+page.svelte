@@ -15,7 +15,6 @@
 		selectChat,
 		ensureGameChat,
 		appendAssistantMessage,
-		abortSend,
 		newChatMsgId,
 		setChatReplyLang,
 		setChatCorrection,
@@ -8060,7 +8059,9 @@
 	function converseStopAll(): void {
 		converseHaltListen();
 		stopVoice();
-		if (converseOriginId) abortSend(converseOriginId);
+		// Both engines (a native turn has no abort controller), and the
+		// partial reply stays as it is.
+		if (converseOriginId) void stopReply(converseOriginId);
 		converseUtterance = "";
 	}
 
@@ -9780,7 +9781,7 @@
 		flashToast(`Restarted at ${level}`, () => {
 			const chatNow = chatState.chats.find((c) => c.id === chatId);
 			if (!chatNow) return;
-			if (isSending(chatState, chatId)) abortSend(chatId);
+			if (isSending(chatState, chatId)) void stopReply(chatId);
 			restoreChatMessages(chatState, chatId, before);
 		});
 	}
