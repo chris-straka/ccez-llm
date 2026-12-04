@@ -123,6 +123,9 @@ export class NativeTurns {
 	private readonly stopped = new SvelteSet<TurnId>();
 	private reconciling: Promise<void> | null = null;
 	private rescan = false;
+	/** Per turn, the frame that shows its streamed text (see onToken). */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- frame ids, never rendered.
+	private readonly frames = new Map<TurnId, number>();
 
 	constructor(deps: NativeTurnsDeps) {
 		this.deps = deps;
@@ -265,6 +268,7 @@ export class NativeTurns {
 			} catch {
 				// Settling releases locally either way below.
 			}
+			this.flush(turnId);
 			releaseNativeTurn(this.own, turnId, chatId);
 		}
 		if (owned.length > 0) settleNativeSend(this.state, chatId);
@@ -314,10 +318,34 @@ export class NativeTurns {
 		};
 	}
 
-	/** Live-token event: accumulate per turn and swap the placeholder
-	content wholesale (never mutate in place — same discipline as the
-	TypeScript stream). Unknown turns (settled by a scan while
-	suspended) are ignored. */
+	/** Show a turn's streamed text on its placeholder, wholesale (never
+	mutated in place: same discipline as the TypeScript stream). */
+	private show(turnId: TurnId): void {
+		const owned = this.turns.get(turnId);
+		const full = this.texts.get(turnId);
+		if (!owned || full === undefined) return;
+		const target = this.chatById(owned.chatId);
+		if (!target) return;
+		target.messages = target.messages.map((m) =>
+			m.id === owned.replyId ? { ...m, content: full } : m
+		);
+	}
+
+	/** A turn's text waiting for its frame shows now: before the turn is
+	released, so a kept or failed reply has every token that came. */
+	private flush(turnId: TurnId): void {
+		const frame = this.frames.get(turnId);
+		if (frame === undefined) return;
+		this.frames.delete(turnId);
+		cancelAnimationFrame(frame);
+		this.show(turnId);
+	}
+
+	/** Live-token event: accumulate per turn and show it once a frame:
+	each show renders the whole reply (markdown, sanitizer, bidi), so
+	one per token grew with the square of a long answer (as the
+	TypeScript stream does). No frames (tests, a hidden page): at once.
+	Unknown turns (settled by a scan while suspended) are ignored. */
 	onToken({ turn_id, token }: TurnTokenEvent): void {
 		const owned = this.turns.get(turn_id);
 		if (!owned) return;
@@ -335,8 +363,20 @@ export class NativeTurns {
 				this.state.activeChatId === owned.chatId && this.deps.isVisible()
 			);
 		}
-		target.messages = target.messages.map((m) =>
-			m.id === owned.replyId ? { ...m, content: full } : m
+		if (this.frames.has(turn_id)) return;
+		if (
+			typeof requestAnimationFrame !== "function" ||
+			(typeof document !== "undefined" && document.visibilityState === "hidden")
+		) {
+			this.show(turn_id);
+			return;
+		}
+		this.frames.set(
+			turn_id,
+			requestAnimationFrame(() => {
+				this.frames.delete(turn_id);
+				this.show(turn_id);
+			})
 		);
 	}
 
@@ -368,6 +408,7 @@ export class NativeTurns {
 		const owned = this.turns.get(turn_id);
 		if (!owned) return;
 		this.texts.set(turn_id, "");
+		this.flush(turn_id);
 		// A cleared reply goes back to thinking dots — for transport
 		// retries and tool-round retracts alike (same wire event).
 		unmarkReplyStarted(this.state, owned.chatId);
@@ -394,6 +435,7 @@ export class NativeTurns {
 			}
 			return;
 		}
+		this.flush(turn_id);
 		releaseNativeTurn(this.own, turn_id, owned.chatId);
 		let file: NativeTurnFile;
 		try {
@@ -512,6 +554,7 @@ export class NativeTurns {
 				}
 				continue;
 			}
+			this.flush(file.turn_id);
 			releaseNativeTurn(this.own, file.turn_id, file.chat_id);
 			const wasLive = isSending(this.state, file.chat_id);
 			if (file.status === "streaming") {

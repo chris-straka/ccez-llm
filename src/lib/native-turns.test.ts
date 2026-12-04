@@ -171,6 +171,40 @@ describe("NativeTurns send → stream → done", () => {
 		expect(h.state.replyStartedChatIds).toEqual([]);
 	});
 
+	it("shows tokens once a frame, and a stop keeps every token that came", async () => {
+		const frames = new Map<number, FrameRequestCallback>();
+		let next = 0;
+		vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+			frames.set(++next, cb);
+			return next;
+		});
+		vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+		try {
+			const { calls } = stubInvoke();
+			const h = harness();
+			await sendOne(h);
+			const { turn_id } = startArgs(calls);
+			const chat = activeChat(h.state);
+			const before = chat.messages;
+			h.turns.onToken({ turn_id, token: "Gu" });
+			h.turns.onToken({ turn_id, token: "ten" });
+			expect(chat.messages).toBe(before);
+			expect(frames.size).toBe(1);
+			for (const [id, cb] of [...frames]) {
+				frames.delete(id);
+				cb(0);
+			}
+			expect(chat.messages[1]?.content).toBe("Guten");
+			h.turns.onToken({ turn_id, token: " Tag" });
+			expect(chat.messages[1]?.content).toBe("Guten");
+			await h.turns.stopChat(chat.id);
+			expect(chat.messages[1]?.content).toBe("Guten Tag");
+			expect(frames.size).toBe(0);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("done renders the file, settles, marks seen, and runs the tail", async () => {
 		const { calls } = stubInvoke({
 			turn_poll: (args) => {
