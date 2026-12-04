@@ -176,6 +176,15 @@ describe("the shared word list", () => {
 		await list.toggleLearning("fr", "Trump");
 		expect(list.status("fr", "Trump")).toBe("new");
 		expect(posted.some((p) => p.word === "Trump")).toBe(false);
+		// A phrase the dictionary has no headword for goes in as it is.
+		await list.toggleLearning("fr", "avoir 20 ans");
+		expect(list.status("fr", "avoir 20 ans")).toBe("learning");
+		expect(posted.at(-1)).toMatchObject({
+			word: "avoir 20 ans",
+			status: "learning"
+		});
+		await list.toggleLearning("fr", "avoir 20 ans");
+		expect(list.status("fr", "avoir 20 ans")).toBe("new");
 	});
 
 	it("brings in other apps' stars while it stays open", async () => {

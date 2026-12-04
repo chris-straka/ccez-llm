@@ -158,13 +158,15 @@ export class WordList {
 	async toggleLearning(lang: string, word: string): Promise<void> {
 		// Saved under its headword, the same form in every app; a word
 		// with none saves nothing (unstarring one kept from before the
-		// move still works, by the form it was kept in).
+		// move still works, by the form it was kept in). A phrase with
+		// none ("avoir 20 ans") goes in as it is.
 		// The direction is what the star showed when it was tapped: a star
 		// drawn empty before the headword was known must never clear the
 		// word once the headword turns out to be Learning.
 		const shown = this.status(lang, word);
 		const asked = await this.headword(lang, word);
-		if (asked === null && shown !== "learning") return;
+		const phrase = /\s/u.test(word.trim());
+		if (asked === null && shown !== "learning" && !phrase) return;
 		const w = asked ?? word.trim();
 		const next: WordStatus = shown === "learning" ? "new" : "learning";
 		const key = wordKey(lang, w);
