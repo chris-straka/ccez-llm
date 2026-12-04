@@ -136,7 +136,11 @@ the record). Screenshots the owner attached are in
 
 ## Bug review, 2026-11-13
 
-Findings in docs/review-2026-11-13.md. Fixed that day: see the commits of 2026-11-13; everything else there is still open.
+Findings in docs/review-2026-11-13.md, with each one's status (checked
+again 2026-12-04). Still open, none hitting the owner in practice:
+fetch_url abort (4), two web tabs (7), Arabic drafts (8), the shell's CSP
+(9), the settings file's key (11), the unsaved placeholder (15), pasted
+key saves (16), 19a-d and L10.
 
 ## Owner decisions, 2026-11-13
 
