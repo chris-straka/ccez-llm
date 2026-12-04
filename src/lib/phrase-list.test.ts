@@ -25,6 +25,18 @@ describe("cleanPhraseForm", () => {
 			"s'éloigner"
 		);
 	});
+	it("drops a gloss the model adds", () => {
+		expect(cleanPhraseForm("s'éloigner (to move away)", "s'est éloigné")).toBe(
+			"s'éloigner"
+		);
+		expect(cleanPhraseForm("s'éloigner — to move away", "s'est éloigné")).toBe(
+			"s'éloigner"
+		);
+		expect(
+			cleanPhraseForm('"se rendre compte" - to realize', "s'en rend compte")
+		).toBe("se rendre compte");
+		expect(cleanPhraseForm("peut-être", "peut-être")).toBe("peut-être");
+	});
 	it("falls back to the quote when the reply rambles", () => {
 		expect(cleanPhraseForm("", "s'est éloigné")).toBe("s'est éloigné");
 		expect(

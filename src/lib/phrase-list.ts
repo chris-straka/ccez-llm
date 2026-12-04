@@ -46,10 +46,13 @@ export function phraseFormMessages(
 	];
 }
 
-/** The model's reply as a list form: its first line, quotes and
- * trailing stops off; the quote itself when the reply is unusable. */
+/** The model's reply as a list form: its first line, any gloss after
+ * it ("s'éloigner (to move away)", "s'éloigner — to move away") and
+ * quotes and trailing stops off; the quote itself when the reply is
+ * unusable. */
 export function cleanPhraseForm(reply: string, quote: string): string {
 	const line = (reply.split("\n").find((l) => l.trim()) ?? "")
+		.split(/\s(?:\(|[—–-]\s)/u)[0]!
 		.trim()
 		.replace(/^[*_"'«»“”‘’\s]+|[*_"'«»“”‘’.\s]+$/gu, "")
 		.trim();
