@@ -17,6 +17,12 @@ export class MockProvider implements ChatProvider {
 	readonly id = "mock";
 
 	async chat(messages: ChatMessage[]): Promise<ChatResult> {
+		// Test hook: count one-shot calls so specs can prove an early
+		// card is taken over rather than asked for again.
+		if (typeof window !== "undefined") {
+			const w = window as unknown as { __ccezMockChats?: number };
+			w.__ccezMockChats = (w.__ccezMockChats ?? 0) + 1;
+		}
 		// Test hook: slow the one-shot reply (ms) so specs can catch
 		// mid-flight states (annotation answer badges). Unset keeps it
 		// instant.

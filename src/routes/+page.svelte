@@ -4322,17 +4322,21 @@
 		});
 	});
 	/** A reply just finished in a learning chat: a few of its words get
-	 * their cards started (learning ones first, then long unknown ones). */
-	let replyWasSending = false;
+	 * their cards started (learning ones first, then long unknown ones).
+	 * The open chat's own reply only: switching away from a chat that is
+	 * still sending isn't a reply landing in the one opened. */
+	let replyWasSending: ChatId | null = null;
 	$effect(() => {
-		const sending = chatState.sendingChatIds.includes(chat.id);
-		if (replyWasSending && !sending) untrack(prefetchReply);
-		replyWasSending = sending;
+		const id = chat.id;
+		const sending = chatState.sendingChatIds.includes(id);
+		if (replyWasSending === id && !sending) untrack(prefetchReply);
+		replyWasSending = sending ? id : null;
 	});
 	function prefetchReply(): void {
 		const lang = chat.replyLang;
 		const message = chat.messages.at(-1);
-		if (!lang || !message || message.role !== "assistant") return;
+		if (!lang || !message || message.role !== "assistant" || message.error)
+			return;
 		const provider = providerKeys.resolve();
 		if (!provider) return;
 		const text = aidDisplayText(message.content);
@@ -4371,12 +4375,33 @@
 		const hit = hoverWordRange();
 		if (!hit || [...hit.word].length < 3) return;
 		if (wordList.status(lang, hit.word) === "known") return;
+		// The hovered occurrence, as A will file it: its paragraph is the
+		// note's context, so the key matches the real ask.
+		const range = document.createRange();
+		range.setStart(hit.node, hit.start);
+		range.setEnd(hit.node, hit.end);
+		const at = annotateMode.occurrenceFromSelection(
+			message.id,
+			hit.word,
+			range
+		);
+		// Already answered there: A opens that note, nothing asks.
+		if (
+			drafts.list.some(
+				(a) =>
+					a.messageId === message.id &&
+					a.quote === hit.word &&
+					(a.at ?? 0) === at &&
+					a.answer !== undefined
+			)
+		)
+			return;
 		const provider = providerKeys.resolve();
 		if (!provider) return;
-		const context = paragraphForQuote(
-			aidDisplayText(message.content),
+		const context = annotateMode.answerContextFor(
+			{ messageId: message.id },
 			hit.word,
-			0
+			at
 		);
 		const q = { quote: hit.word, question: "", context, lang };
 		notePrefetch.start(noteKey(q), (signal, onPartial) =>

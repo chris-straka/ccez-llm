@@ -99,6 +99,80 @@ test("hovered word plus A sends at once", async ({ page }) => {
 	await expect(page.locator(".sel-menu")).toHaveCount(0);
 });
 
+/** A word rested on starts its card for the occurrence under the
+pointer, so A takes that card over instead of asking again; once its
+note is answered, resting on it asks nothing. */
+test("a rested-on word's early card is the one A files", async ({ page }) => {
+	await seedChat(
+		page,
+		[
+			{
+				role: "assistant",
+				content: "Das Haus steht am Fluss.\n\nWir kaufen das Haus morgen."
+			}
+		],
+		"de"
+	);
+	await page.goto("/");
+	await expect(page.locator("article.assistant")).toBeVisible({
+		timeout: 60_000
+	});
+	await page.keyboard.press("Escape");
+	await page.evaluate(() => window.getSelection()?.removeAllRanges());
+	// The second "Haus": its own paragraph is the note's context.
+	const point = () =>
+		page.evaluate(() => {
+			const el = document.querySelector("article.assistant .rendered");
+			if (!el) return null;
+			const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+			let node: Node | null;
+			let seen = 0;
+			while ((node = walker.nextNode())) {
+				const text = node.textContent ?? "";
+				for (
+					let i = text.indexOf("Haus");
+					i >= 0;
+					i = text.indexOf("Haus", i + 1)
+				) {
+					if (seen++ < 1) continue;
+					const r = document.createRange();
+					r.setStart(node, i + 1);
+					r.setEnd(node, i + 2);
+					const rect = r.getBoundingClientRect();
+					return {
+						x: rect.left + rect.width / 2,
+						y: rect.top + rect.height / 2
+					};
+				}
+			}
+			return null;
+		});
+	const chats = () =>
+		page.evaluate(
+			() =>
+				(window as unknown as { __ccezMockChats?: number }).__ccezMockChats ?? 0
+		);
+	const pt = await point();
+	if (!pt) throw new Error("word has no caret rect");
+	await page.mouse.move(pt.x, pt.y);
+	await expect.poll(chats, { timeout: 5_000 }).toBeGreaterThan(0);
+	await page.waitForTimeout(500);
+	const early = await chats();
+	await page.keyboard.press("a");
+	await expect(page.locator("button.ccez-ann-badge.ans-ready")).toHaveCount(1, {
+		timeout: 10_000
+	});
+	expect(await chats()).toBe(early);
+	// Rest on it again: its note is answered, nothing asks.
+	await page.keyboard.press("Escape");
+	await page.mouse.move(1, 1);
+	const again = await point();
+	if (!again) throw new Error("word has no caret rect");
+	await page.mouse.move(again.x, again.y);
+	await page.waitForTimeout(1_200);
+	expect(await chats()).toBe(early);
+});
+
 /** Hovering a Japanese word plus A files it and hangs its
 furigana above the kanji — never stranded at the viewport corner
 (a zero-area anchor rect must never place a panel). */
