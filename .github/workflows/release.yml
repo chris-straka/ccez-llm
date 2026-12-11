@@ -221,12 +221,8 @@ jobs:
         run: bunx tauri build ${{ matrix.tauri_target_flag }}
       - name: Build signed APK with Tauri CLI
         if: matrix.android == true
-        # wry writes the WebView class itself; this line is how keyboard
-        # pictures reach ImageInsert.kt (src-tauri/.cargo/config.toml
-        # carries the same line for local builds). The grep fails the leg
-        # if the generated class came out without it.
-        env:
-          WRY_RUSTWEBVIEW_CLASS_EXTENSION: "override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? = ImageInsert.connect(this, outAttrs, super.onCreateInputConnection(outAttrs))"
+        # The WebView class must carry ImageInsert's hook (.cargo/config.toml):
+        # the leg fails when the generated class or the APK lacks it.
         run: |
           bunx tauri android build --apk --target aarch64
           grep -q "ImageInsert.connect" src-tauri/gen/android/app/src/main/java/studio/ccez/app/generated/RustWebView.kt

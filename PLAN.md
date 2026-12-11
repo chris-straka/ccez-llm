@@ -12,7 +12,7 @@
   click) ticks like other buttons.
 - Done: pictures come in on Android. Keyboards may commit images into
   any field (`ImageInsert.kt`, hooked into wry's WebView class through
-  `src-tauri/.cargo/config.toml`), and a long-press in an empty field
+  the repo's `.cargo/config.toml`), and a long-press in an empty field
   shows the OS Paste menu again (it was swapped for the empty one), so
   a clipboard picture pastes as an attachment.
 

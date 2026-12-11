@@ -21,7 +21,7 @@ import org.json.JSONObject
  * Every field the WebView opens now takes images; a committed one is
  * read here and handed to the page (`window.__ccezImagesIn`), which
  * attaches it like a picked file. RustWebView calls [connect] from its
- * onCreateInputConnection (the WRY_RUSTWEBVIEW_CLASS_EXTENSION in
+ * onCreateInputConnection (WRY_RUSTWEBVIEW_CLASS_EXTENSION in the repo's
  * .cargo/config.toml), since wry writes that class itself.
  */
 object ImageInsert {
