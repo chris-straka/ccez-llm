@@ -1,0 +1,5 @@
+# wry writes the Android WebView class (gen/android/.../generated/
+# RustWebView.kt) itself on every build; this line is how code gets into
+# it. Keyboards may commit pictures into any field (ImageInsert.kt).
+[env]
+WRY_RUSTWEBVIEW_CLASS_EXTENSION = "override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? = ImageInsert.connect(this, outAttrs, super.onCreateInputConnection(outAttrs))"

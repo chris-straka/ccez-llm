@@ -23,8 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static PROMPT_MENU_ALLOWED: AtomicBool = AtomicBool::new(false);
 
 /// Frontend transition report: true while a live (non-collapsed)
-/// selection sits inside the composer, false on collapse, focus
-/// departure, or page hide. Stale-true only ever shows one native
+/// selection sits inside the composer, or a caret in a text field (its
+/// Paste menu), false otherwise. Stale-true only ever shows one native
 /// menu in the wrong place; stale-false only ever shows the dummy.
 #[tauri::command]
 pub fn set_prompt_menu_allowed(allowed: bool) {

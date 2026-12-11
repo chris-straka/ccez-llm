@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+	answerFitsView,
+	dockAnswerPopover,
 	annPopBlurAction,
 	annPopCancelKind,
 	annPopSaveKind,
@@ -257,6 +259,87 @@ describe("placeAnnAnswer", () => {
 			x: 8,
 			y: 334
 		});
+	});
+});
+
+describe("phone reply docking", () => {
+	const anchor = { left: 100, top: 300, right: 160, bottom: 320 };
+	it("keeps the card by its word while word, card and buttons all show", () => {
+		const place = {
+			x: 10,
+			y: 331,
+			side: "below" as const,
+			maxHeight: 400,
+			tailX: 20
+		};
+		expect(
+			answerFitsView(place, {
+				anchor,
+				cardHeight: 200,
+				outside: 40,
+				top: 24,
+				bottom: 600
+			})
+		).toBe(true);
+	});
+	it("docks when the keyboard covers the word", () => {
+		// The card above a word that slid under a 400px keyboard top.
+		const place = {
+			x: 10,
+			y: 90,
+			side: "above" as const,
+			maxHeight: 400,
+			tailX: 20
+		};
+		expect(
+			answerFitsView(place, {
+				anchor: { ...anchor, top: 480, bottom: 500 },
+				cardHeight: 300,
+				outside: 40,
+				top: 24,
+				bottom: 400
+			})
+		).toBe(false);
+	});
+	it("docks when the button row would run under the keyboard", () => {
+		const place = {
+			x: 10,
+			y: 331,
+			side: "below" as const,
+			maxHeight: 400,
+			tailX: 20
+		};
+		expect(
+			answerFitsView(place, {
+				anchor,
+				cardHeight: 200,
+				outside: 40,
+				top: 24,
+				bottom: 560
+			})
+		).toBe(false);
+	});
+	it("sits on the keyboard, centred, buttons above, capped to the room", () => {
+		expect(
+			dockAnswerPopover({
+				cardWidth: 380,
+				cardHeight: 900,
+				viewportWidth: 412,
+				top: 24,
+				bottom: 500,
+				outside: 40
+			})
+		).toEqual({ x: 16, y: 72, side: "above", maxHeight: 420, tailX: 190 });
+		// A short card keeps its own height, still on the keyboard.
+		const short = dockAnswerPopover({
+			cardWidth: 380,
+			cardHeight: 150,
+			viewportWidth: 412,
+			top: 24,
+			bottom: 500,
+			outside: 40
+		});
+		expect(short.y + 150).toBe(492);
 	});
 });
 

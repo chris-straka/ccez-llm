@@ -9,7 +9,8 @@ import { tauriBackendAvailable } from "./secrets";
  * except while a live selection sits inside the main prompt, the
  * settings panel, or the annotation answer card: then the real OS
  * menu (Copy / Cut / Paste / Select All) shows, since selectable
- * labels are only honest with a menu behind them. Chat text matches
+ * labels are only honest with a menu behind them; so does a bare
+ * caret in any text field, whose menu is Paste. Chat text matches
  * none. The page owns the anchor fact and reports transitions to
  * Rust, which the Activity reads synchronously at menu time.
  */
@@ -28,6 +29,33 @@ export function fieldSelectionLive(
 	end: number | null
 ): boolean {
 	return start !== null && end !== null && start !== end;
+}
+
+/**
+ * True for a field that takes typed text (a textarea, a text-like
+ * input): a long-press there brings the OS Paste menu even with a
+ * bare caret, so a picture or text on the clipboard can come in.
+ * Checkboxes, radios and buttons have no caret (selectionStart null).
+ */
+export function isTextField(el: Element | null): boolean {
+	if (el === null) return false;
+	if (
+		typeof HTMLTextAreaElement !== "undefined" &&
+		el instanceof HTMLTextAreaElement
+	)
+		return !el.disabled && !el.readOnly;
+	if (
+		typeof HTMLInputElement !== "undefined" &&
+		el instanceof HTMLInputElement
+	) {
+		if (el.disabled || el.readOnly) return false;
+		try {
+			return el.selectionStart !== null;
+		} catch {
+			return false;
+		}
+	}
+	return false;
 }
 
 const EDITABLE_SELECTOR = "input, textarea, [contenteditable='true']";

@@ -513,7 +513,11 @@
 		type HanOverlayLang
 	} from "$lib/reading";
 	import { isFuriganaCached } from "$lib/furigana";
-	import { fieldSelectionLive, reportOsMenu } from "$lib/promptmenu";
+	import {
+		fieldSelectionLive,
+		isTextField,
+		reportOsMenu
+	} from "$lib/promptmenu";
 	import {
 		buildSearchDocs,
 		collectSearchAnnotations,
@@ -594,6 +598,8 @@
 		STEP_GAP_MS,
 		beatAllowed
 	} from "$lib/uiHaptics";
+	import { backLayer, type BackLayer } from "$lib/androidBack";
+	import { filesFromNative } from "$lib/imageIn";
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import {
 		phraseIndexAtOffset,
@@ -10576,7 +10582,153 @@
 		}
 	}
 
+	/**
+	 * Android's back closes the topmost open layer (androidBack.ts)
+	 * before the app. The shell's back listener is held only while
+	 * something is open: with nothing open, Tauri runs the system back
+	 * and the app closes as before.
+	 */
+	const backTarget = $derived(
+		androidUI
+			? backLayer({
+					"settings-sub": dictManager.open || licensesView.open,
+					inspect: inspectChar !== null,
+					shortcuts: shortcutsOpen,
+					"chat-switcher": chatSwitcherOpen,
+					palette: palette.open,
+					find: find.open,
+					rename: renamingChatId !== null,
+					capture: captureStaged !== null,
+					"capture-menu": captureMenu.open,
+					answer:
+						annotateMode.answerPop !== null && !annotateMode.answerClosing,
+					note: annPop !== null && !annPopClosing,
+					"lang-menu": openLangMenu !== null,
+					selection: annotateMode.selMenu !== null,
+					review: reviewOpen,
+					refs: refsPopOpen !== null,
+					tags: expandedTags.length > 0,
+					"news-pick": newsMode.staged !== null && !newsMode.newsBusy,
+					reader: reader !== null,
+					edit: editingMsgId !== null,
+					settings: settingsOpen,
+					chats: !settings.sidebarCollapsed
+				})
+			: null
+	);
+	const backHeld = $derived(backTarget !== null);
+	function closeBackLayer(layer: BackLayer): void {
+		switch (layer) {
+			case "settings-sub":
+				dictManager.open = false;
+				licensesView.open = false;
+				return;
+			case "inspect":
+				if (inspectHistory.length > 0) inspectBack();
+				else closeInspect();
+				return;
+			case "shortcuts":
+				shortcutsOpen = false;
+				return;
+			case "chat-switcher":
+				closeChatSwitcher();
+				return;
+			case "palette":
+				closeSearch();
+				return;
+			case "find":
+				closeFind();
+				return;
+			case "rename":
+				cancelRename();
+				return;
+			case "capture":
+				dismissCaptureStaged();
+				return;
+			case "capture-menu":
+				captureMenu = { open: false };
+				return;
+			case "answer":
+				annotateMode.closeAnswerPop();
+				return;
+			case "note":
+				// As a tap away: typed text saves, an empty note goes.
+				if (annPopBlurAction(annDraft) === "cancel") cancelAnnPop();
+				else saveAnnPop();
+				return;
+			case "lang-menu":
+				openLangMenu = null;
+				return;
+			case "selection":
+				annotateMode.selMenu = null;
+				annotateMode.clearSelection();
+				dismissSelPanels();
+				return;
+			case "review":
+				reviewOpen = false;
+				return;
+			case "refs":
+				if (refsEditing) cancelRefsEdit();
+				else refsPopOpen = null;
+				return;
+			case "tags":
+				expandedTags = [];
+				return;
+			case "news-pick":
+				newsMode.unpick();
+				return;
+			case "reader":
+				closeReader();
+				return;
+			case "edit":
+				cancelMessageEdit();
+				return;
+			case "settings":
+				settingsOpen = false;
+				return;
+			case "chats":
+				settings.sidebarCollapsed = true;
+				persistSettings();
+				return;
+		}
+	}
+	$effect(() => {
+		if (!backHeld || !tauriBackendAvailable()) return;
+		let held: { unregister: () => Promise<void> } | null = null;
+		let released = false;
+		void (async () => {
+			try {
+				const { onBackButtonPress } = await import("@tauri-apps/api/app");
+				const listener = await onBackButtonPress(() => {
+					const layer = untrack(() => backTarget);
+					if (layer) closeBackLayer(layer);
+				});
+				if (released) void listener.unregister().catch(() => {});
+				else held = listener;
+			} catch {
+				// No shell back listener: the system back keeps its default.
+			}
+		})();
+		return () => {
+			released = true;
+			void held?.unregister().catch(() => {});
+		};
+	});
+
 	onMount(() => {
+		// A keyboard's picture (ImageInsert.kt on Android) attaches like
+		// a pasted one: to the message being edited when its field has
+		// the caret, else to the composer.
+		const imagesIn = (items: unknown): void => {
+			const files = filesFromNative(items);
+			if (files.length === 0) return;
+			const at = document.activeElement;
+			if (editingMsgId && at instanceof Element && !at.closest(".prompt"))
+				onInlineImagesPasted(files);
+			else onImagesPasted(files);
+		};
+		(window as unknown as { __ccezImagesIn?: typeof imagesIn }).__ccezImagesIn =
+			imagesIn;
 		// What other apps starred or knew since last time, and as they do.
 		const stopWords = wordList.watch();
 		// Chats and the key that unlocks the API keys stay: Safari
@@ -12268,22 +12420,24 @@
 		// and no compositor layer games (no tap ghost).
 		editor = createTextareaEditor(promptEl, promptOptions());
 		promptGlide = createPromptGlide(promptEl);
-		// Ambient haptics: bubble phase, so a handler's own explicit
-		// beat lands first and the tick behind it stands down.
+		// Ambient haptics: seen in the capture phase, so a control whose
+		// own handler stops the click (the note card's star) still ticks,
+		// and fired after the click's handlers, so a handler's own
+		// explicit beat lands first and the tick behind it stands down.
 		const onPressHaptic = (event: MouseEvent): void => {
 			const control =
 				event.target instanceof Element
 					? event.target.closest(PRESS_SELECTOR)
 					: null;
 			if (!control || control.matches(":disabled")) return;
-			ambientBeat("tap", AMBIENT_GAP_MS);
+			setTimeout(() => ambientBeat("tap", AMBIENT_GAP_MS), 0);
 		};
 		const onStepHaptic = (event: Event): void => {
 			const el = event.target;
 			if (el instanceof HTMLInputElement && el.type === "range")
 				ambientBeat("step", STEP_GAP_MS);
 		};
-		document.addEventListener("click", onPressHaptic);
+		document.addEventListener("click", onPressHaptic, true);
 		document.addEventListener("input", onStepHaptic);
 		// Desktop lands in the prompt on launch; phones don't — popping
 		// the keyboard on every cold start is the mobile annoyance.
@@ -14203,6 +14357,11 @@
 		// is read too. The select event covers field selections
 		// where selectionchange never fires. Transitions only —
 		// handle drags stay silent on the bridge.
+		const notePromptPress = (event: TouchEvent): void => {
+			const target = event.target instanceof Element ? event.target : null;
+			const field = target?.closest("textarea, input");
+			reportOsMenu([], null, true, undefined, isTextField(field ?? null));
+		};
 		const notePromptSelection = (): void => {
 			const live = window.getSelection();
 			const focused = document.activeElement;
@@ -14212,10 +14371,11 @@
 				focused instanceof HTMLTextAreaElement
 			) {
 				try {
-					fieldLive = fieldSelectionLive(
-						focused.selectionStart,
-						focused.selectionEnd
-					);
+					// A range in the field, or its bare caret (the Paste menu)
+					// while nothing outside it is selected.
+					fieldLive =
+						fieldSelectionLive(focused.selectionStart, focused.selectionEnd) ||
+						(isTextField(focused) && (live?.isCollapsed ?? true));
 				} catch {
 					fieldLive = false;
 				}
@@ -15367,6 +15527,14 @@
 		// Native fields fire select on their own range (capture: the
 		// event never bubbles).
 		document.addEventListener("select", notePromptSelection, true);
+		// A press in a text field may bring its Paste menu (a caret, no
+		// range): the OS menu is let through for it. A press anywhere
+		// else takes that back before a long-press could select chat
+		// text under the old answer.
+		document.addEventListener("touchstart", notePromptPress, {
+			capture: true,
+			passive: true
+		});
 		// Secondary scrollers share the main chat's fade: scroll events
 		// don't bubble, so catch them on the way down and toggle the
 		// same .scrolling class with the same short hold.
@@ -15575,7 +15743,7 @@
 			stopWords();
 			promptGlide?.detach();
 			promptGlide = null;
-			document.removeEventListener("click", onPressHaptic);
+			document.removeEventListener("click", onPressHaptic, true);
 			document.removeEventListener("input", onStepHaptic);
 			window.visualViewport?.removeEventListener("resize", onViewportResize);
 			window.visualViewport?.removeEventListener("scroll", onViewportResize);
@@ -15615,6 +15783,7 @@
 			document.removeEventListener("selectionchange", notePromptSelection);
 
 			document.removeEventListener("select", notePromptSelection, true);
+			document.removeEventListener("touchstart", notePromptPress, true);
 			window.removeEventListener("scroll", onFadeScroll, true);
 			window.removeEventListener("scroll", trackSelPinyin, true);
 			window.removeEventListener("resize", trackSelPinyin);

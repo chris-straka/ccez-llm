@@ -85,6 +85,8 @@ export async function seedMockShell(
 			};
 			const callbacks: Array<(payload: unknown) => void> = [];
 			const listeners: Record<string, number[]> = {};
+			const pluginListeners: Record<string, number[]> = {};
+			const channelIndex: Record<number, number> = {};
 			const shell = {
 				invoke: async (
 					cmd: string,
@@ -160,6 +162,21 @@ export async function seedMockShell(
 						return listeners[name].length;
 					}
 					if (cmd === "plugin:event|unlisten") return null;
+					// Plugin listeners (Android's back button): the channel's
+					// callback id, kept while registered.
+					if (cmd === "plugin:app|register_listener") {
+						const name = String(args["event"] ?? "");
+						const handler = args["handler"] as { id: number };
+						(pluginListeners[name] ??= []).push(handler.id);
+						return null;
+					}
+					if (cmd === "plugin:app|remove_listener") {
+						const name = String(args["event"] ?? "");
+						pluginListeners[name] = (pluginListeners[name] ?? []).filter(
+							(id) => id !== Number(args["channelId"])
+						);
+						return null;
+					}
 					throw new Error(`mock-shell: unhandled ${cmd}`);
 				},
 				transformCallback: (fn?: (payload: unknown) => void): number => {
@@ -177,6 +194,19 @@ export async function seedMockShell(
 				for (const id of listeners[event] ?? [])
 					callbacks[id]?.({ event, id, payload });
 			};
+			// Android's back, as Tauri's app plugin sends it: to the app's
+			// listener when one is held, else the system's (the app closes).
+			(window as unknown as Record<string, unknown>).__pressBack =
+				(): boolean => {
+					const held = pluginListeners["back-button"] ?? [];
+					if (held.length === 0) return false;
+					for (const id of held) {
+						const index = channelIndex[id] ?? 0;
+						channelIndex[id] = index + 1;
+						callbacks[id]?.({ index, message: { canGoBack: false } });
+					}
+					return true;
+				};
 			(window as unknown as Record<string, unknown>).__ccezMockShell = true;
 			(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ =
 				shell;
@@ -199,5 +229,13 @@ export async function emitShellEvent(
 				}
 			).__emitShellEvent(e as string, p),
 		[event, payload] as const
+	);
+}
+
+/** Android's back press: true when the app took it, false when the
+system's back ran (the app would close). */
+export async function pressAndroidBack(page: Page): Promise<boolean> {
+	return page.evaluate(() =>
+		(window as unknown as { __pressBack: () => boolean }).__pressBack()
 	);
 }

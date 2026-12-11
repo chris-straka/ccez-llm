@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
 import { seedChat, setSettingValue } from "./helpers";
-import { seedMockShell } from "./mock-shell";
+import { pressAndroidBack, seedMockShell } from "./mock-shell";
 
 test.use({
 	hasTouch: true,
@@ -3934,4 +3934,232 @@ test("a phone reply hides the prompt and keeps the note readable", async ({
 			.locator(".prompt")
 			.evaluate((el) => getComputedStyle(el).visibility)
 	).toBe("visible");
+});
+
+/** Back closes what is open before the app (owner, 2026-12-10: back
+on an open note closed the app). */
+test("back closes an open note card, then leaves the app", async ({ page }) => {
+	await seedMockShell(page);
+	await seedChat(page, [
+		{ role: "assistant", content: "Il en a marre de tout ça." }
+	]);
+	await page.addInitScript(() => {
+		localStorage.setItem(
+			"ccez-llm-annotations-v1",
+			JSON.stringify({
+				"e2e-chat": [
+					{
+						id: "ann-fr",
+						messageId: "e2e-m0",
+						quote: "marre",
+						comment: "",
+						answer: "fed up",
+						at: 0
+					}
+				]
+			})
+		);
+	});
+	await page.goto("/");
+	const badge = page.locator("button.ccez-ann-badge.ans-ready");
+	await expect(badge).toHaveCount(1, { timeout: 15_000 });
+	// Nothing open: the system's back runs.
+	expect(await pressAndroidBack(page)).toBe(false);
+	const box = await badge.boundingBox();
+	if (!box) throw new Error("badge has no box");
+	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+	const card = page.locator(".ann-answer");
+	await expect(card).toBeVisible({ timeout: 15_000 });
+	// Replying, too: back takes the card, field and all.
+	await card.locator(".ann-answer-reply").tap();
+	await expect(
+		card.getByRole("textbox", { name: "Reply to this answer" })
+	).toBeVisible();
+	await expect.poll(() => pressAndroidBack(page)).toBe(true);
+	await expect(card).toHaveCount(0);
+	await expect.poll(() => pressAndroidBack(page)).toBe(false);
+	// The chat list closes the same way.
+	await page.evaluate(() => {
+		const touch = (x: number, y: number) =>
+			new Touch({
+				identifier: 7,
+				target: document.body,
+				clientX: x,
+				clientY: y
+			});
+		window.dispatchEvent(
+			new TouchEvent("touchstart", {
+				bubbles: true,
+				cancelable: true,
+				composed: true,
+				touches: [touch(4, 600)]
+			})
+		);
+		window.dispatchEvent(
+			new TouchEvent("touchend", {
+				bubbles: true,
+				cancelable: true,
+				composed: true,
+				touches: [],
+				changedTouches: [touch(140, 604)]
+			})
+		);
+	});
+	await expect(page.locator("aside button.side-settings")).toBeVisible();
+	await expect.poll(() => pressAndroidBack(page)).toBe(true);
+	await expect(page.locator("aside button.side-settings")).not.toBeInViewport();
+	await expect.poll(() => pressAndroidBack(page)).toBe(false);
+});
+
+/** The card's star ticks like every other button (owner, 2026-12-10:
+it gave no haptics; its click never reached the press listener). */
+test("the note card's star ticks", async ({ page }) => {
+	await seedChat(page, [
+		{ role: "assistant", content: "Il en a marre de tout ça." }
+	]);
+	await page.route("https://words.test/**", (route) =>
+		route.fulfill({
+			status: 200,
+			headers: { "access-control-allow-origin": "*" },
+			contentType: "application/json",
+			body: JSON.stringify({ words: [], seq: 0 })
+		})
+	);
+	await page.addInitScript(() => {
+		localStorage.setItem("ccez-words-server", "https://words.test");
+		localStorage.setItem(
+			"ccez-llm-annotations-v1",
+			JSON.stringify({
+				"e2e-chat": [
+					{
+						id: "ann-fr",
+						messageId: "e2e-m0",
+						quote: "marre",
+						comment: "",
+						answer: "fed up",
+						card: {
+							meaning: "fed up",
+							lang: "fr",
+							parts: [{ text: "marre", label: "marre", kind: "core" }]
+						},
+						at: 0
+					}
+				]
+			})
+		);
+	});
+	await page.goto("/");
+	const badge = page.locator("button.ccez-ann-badge.ans-ready");
+	await expect(badge).toHaveCount(1, { timeout: 15_000 });
+	const box = await badge.boundingBox();
+	if (!box) throw new Error("badge has no box");
+	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+	const star = page.locator(".ann-answer-star");
+	await expect(star).toBeVisible({ timeout: 15_000 });
+	await page.evaluate(() => {
+		const w = window as unknown as { __vib: unknown[] };
+		w.__vib = [];
+		(navigator as unknown as { vibrate: (p: unknown) => boolean }).vibrate = (
+			p: unknown
+		) => {
+			w.__vib.push(p);
+			return true;
+		};
+	});
+	await page.waitForTimeout(150);
+	await star.tap();
+	await expect(star).toHaveAttribute("aria-pressed", "true");
+	await expect
+		.poll(() =>
+			page.evaluate(() =>
+				JSON.stringify((window as unknown as { __vib: unknown[] }).__vib)
+			)
+		)
+		.toBe(JSON.stringify([[15]]));
+});
+
+/** The keyboard rising over the word being replied about (owner,
+2026-12-10: the field hid behind it and only the keyboard's own strip
+showed the typing): the card sits on the keyboard, field in sight. */
+test("a phone reply stays above the keyboard when the word goes under it", async ({
+	page
+}) => {
+	const lines = Array.from(
+		{ length: 40 },
+		(_, n) => `entry ${n} of a long assistant reply`
+	).join("\n");
+	await seedChat(page, [{ role: "assistant", content: lines }]);
+	await page.addInitScript(() => {
+		window.localStorage.setItem(
+			"ccez-llm-annotations-v1",
+			JSON.stringify({
+				"e2e-chat": [
+					{
+						id: "ann-mid",
+						messageId: "e2e-m0",
+						quote: "entry 30 of a long assistant reply",
+						comment: "?",
+						answer:
+							"deadlines, time limits\nthe dates a filing is due by\nsaid of taxes and forms alike",
+						at: 0
+					}
+				]
+			})
+		);
+	});
+	await page.setViewportSize({ width: 412, height: 700 });
+	await page.goto("/");
+	const badge = page.locator("button.ccez-ann-badge.ans-ready");
+	await expect(badge).toHaveCount(1, { timeout: 15_000 });
+	// The word low on the screen, where a keyboard will cover it.
+	await page.evaluate(() => {
+		const scroller = document.querySelector(".messages");
+		const b = document.querySelector("button.ccez-ann-badge.ans-ready");
+		if (!(scroller instanceof HTMLElement) || !(b instanceof HTMLElement))
+			return;
+		scroller.scrollTo({
+			top: Math.max(0, b.getBoundingClientRect().top + scroller.scrollTop - 520)
+		});
+	});
+	let last = -1;
+	await expect
+		.poll(async () => {
+			const y = (await badge.boundingBox())?.y ?? -1;
+			const still = y === last && y > 0;
+			last = y;
+			return still;
+		})
+		.toBe(true);
+	const box = await badge.boundingBox();
+	if (!box) throw new Error("badge has no box");
+	expect(box.y).toBeGreaterThan(420);
+	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+	const card = page.locator(".ann-answer");
+	await expect(card).toBeVisible({ timeout: 15_000 });
+	await card.locator(".ann-answer-reply").tap();
+	const field = card.getByRole("textbox", { name: "Reply to this answer" });
+	await expect(field).toBeVisible({ timeout: 15_000 });
+	// The keyboard comes up: the WebView shrinks to what it leaves.
+	await page.setViewportSize({ width: 412, height: 380 });
+	await field.fill("Marre c'est littéralement quoi ?");
+	await expect
+		.poll(async () => {
+			const r = await field.boundingBox();
+			return r !== null && r.y >= 0 && r.y + r.height <= 380;
+		})
+		.toBe(true);
+	await expect(card).toHaveClass(/docked/);
+	const geo = await page.evaluate(() => {
+		const c = document.querySelector(".ann-answer")!.getBoundingClientRect();
+		const star = document
+			.querySelector(".ann-answer-star")
+			?.getBoundingClientRect();
+		return { top: c.top, bottom: c.bottom, starTop: star?.top ?? 0 };
+	});
+	expect(geo.bottom).toBeLessThanOrEqual(380);
+	expect(geo.starTop).toBeGreaterThanOrEqual(0);
+	// The keyboard goes down and the reply closes: back by its word.
+	await page.setViewportSize({ width: 412, height: 700 });
+	await card.locator(".ann-answer-reply").tap();
+	await expect(card).not.toHaveClass(/docked/);
 });

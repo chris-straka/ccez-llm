@@ -24,6 +24,8 @@ where it was left. -->
 <script lang="ts">
 	import { tick, untrack } from "svelte";
 	import {
+		answerFitsView,
+		dockAnswerPopover,
 		placeAnswerPopover,
 		type AnchorRect,
 		type NoteColumn
@@ -182,7 +184,7 @@ where it was left. -->
 			return;
 		}
 		replyingFor = badgeId;
-		void tick().then(() => field?.focus());
+		void tick().then(() => field?.focus({ preventScroll: true }));
 	}
 	// R on desktop: each bump opens the reply field (the first value
 	// is the page's count so far, not a press).
@@ -192,7 +194,7 @@ where it was left. -->
 		seenReplyRequest = replyRequest;
 		if (!onReply || replying) return;
 		replyingFor = badgeId;
-		void tick().then(() => field?.focus());
+		void tick().then(() => field?.focus({ preventScroll: true }));
 	});
 	const waiting = $derived(thread.some((t) => t.a === undefined));
 	const splitLines = (text: string): string[] =>
@@ -306,8 +308,38 @@ where it was left. -->
 		safeTop = probe.offsetHeight;
 		probe.remove();
 	});
+	/** Phones: the bottom of what the keyboard leaves showing. The
+	WebView usually shrinks (vh follows); where the keyboard only
+	overlays it, the visual viewport still says where it starts. */
+	let visibleBottom = $state(untrack(() => vh));
+	$effect(() => {
+		if (!replyButton) return;
+		const vv = window.visualViewport;
+		const read = (): void => {
+			visibleBottom = vv
+				? Math.min(window.innerHeight, vv.offsetTop + vv.height)
+				: window.innerHeight;
+			// The document never scrolls (app.css); a focus reveal that
+			// panned it anyway would carry the field off with it.
+			if (
+				replyingFor !== null &&
+				(window.scrollY !== 0 || window.scrollX !== 0)
+			)
+				window.scrollTo(0, 0);
+		};
+		read();
+		vv?.addEventListener("resize", read);
+		vv?.addEventListener("scroll", read);
+		window.addEventListener("resize", read);
+		return () => {
+			vv?.removeEventListener("resize", read);
+			vv?.removeEventListener("scroll", read);
+			window.removeEventListener("resize", read);
+		};
+	});
+	const viewBottom = $derived(replyButton ? Math.min(vh, visibleBottom) : vh);
 	const bottomEdge = $derived(
-		floor !== null && floor > anchor.bottom + 24 ? floor : vh
+		floor !== null && floor > anchor.bottom + 24 ? floor : viewBottom
 	);
 
 	/** The word's spot when this note opened (or the window last
@@ -323,7 +355,7 @@ where it was left. -->
 		});
 	});
 
-	const place = $derived(
+	const besideWord = $derived(
 		size
 			? placeAnswerPopover({
 					home,
@@ -341,6 +373,34 @@ where it was left. -->
 					...(column ? { column } : {})
 				})
 			: null
+	);
+	/** A phone reply whose word (or card) the keyboard pushed off
+	screen sits on the keyboard instead, so the field stays in sight
+	while typing (owner, 2026-12-10). */
+	const docked = $derived(
+		replying &&
+			replyButton &&
+			besideWord !== null &&
+			size !== null &&
+			!answerFitsView(besideWord, {
+				anchor,
+				cardHeight: size.h,
+				outside: actionsH,
+				top: safeTop,
+				bottom: viewBottom
+			})
+	);
+	const place = $derived(
+		docked && size
+			? dockAnswerPopover({
+					cardWidth: size.w,
+					cardHeight: size.h,
+					viewportWidth: vw,
+					top: safeTop,
+					bottom: viewBottom,
+					outside: actionsH
+				})
+			: besideWord
 	);
 
 	/** The row hangs from the card's right edge, or its left when a
@@ -470,6 +530,7 @@ where it was left. -->
 	class:closing
 	class:above={place?.side === "above"}
 	class:replying
+	class:docked
 	class:placed={place !== null}
 	style:left="{place?.x ?? 0}px"
 	style:top="{place?.y ?? 0}px"
@@ -917,6 +978,10 @@ where it was left. -->
 		border-bottom-color: transparent;
 		border-radius: 2px 0 0 0;
 		transform: rotate(45deg);
+	}
+	/* Docked on the keyboard, the card points at nothing. */
+	.ann-answer.docked::before {
+		display: none;
 	}
 	.ann-answer.above::before {
 		top: auto;

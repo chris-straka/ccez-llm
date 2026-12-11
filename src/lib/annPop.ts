@@ -297,6 +297,77 @@ export function placeAnswerPopover(facts: {
 }
 
 /**
+ * True when a placed answer card, its button row and its word all
+ * show between `top` and `bottom` (the part of the screen the keyboard
+ * leaves). A phone reply whose word went under the keyboard fails
+ * this and docks instead (dockAnswerPopover). Pure.
+ */
+export function answerFitsView(
+	place: AnswerPlacement,
+	facts: {
+		anchor: AnchorRect;
+		cardHeight: number;
+		/** Height hung outside the card's far edge (its button row). */
+		outside: number;
+		top: number;
+		bottom: number;
+	}
+): boolean {
+	const shown = Math.min(Math.ceil(facts.cardHeight), place.maxHeight);
+	const cardTop = place.side === "above" ? place.y - facts.outside : place.y;
+	const cardBottom =
+		place.y + shown + (place.side === "below" ? facts.outside : 0);
+	const slack = 1;
+	return (
+		facts.anchor.top >= facts.top - slack &&
+		facts.anchor.bottom <= facts.bottom + slack &&
+		cardTop >= facts.top - slack &&
+		cardBottom <= facts.bottom + slack
+	);
+}
+
+/**
+ * A phone reply's card when its word has no room on screen: centred,
+ * sitting on the keyboard with its button row above it, as tall as the
+ * room allows (the body scrolls past that), so the field being typed
+ * in stays in sight. Pure.
+ */
+export function dockAnswerPopover(facts: {
+	cardWidth: number;
+	cardHeight: number;
+	viewportWidth: number;
+	/** Where the usable screen starts (a phone's status bar height). */
+	top: number;
+	/** Where it ends: the keyboard's top edge. */
+	bottom: number;
+	/** Height hung above the card (its button row). */
+	outside: number;
+	margin?: number;
+}): AnswerPlacement {
+	const m = facts.margin ?? 8;
+	const w = facts.cardWidth;
+	const x = Math.max(
+		m,
+		Math.min(
+			Math.round((facts.viewportWidth - w) / 2),
+			facts.viewportWidth - w - m
+		)
+	);
+	const maxHeight = Math.max(
+		48,
+		Math.floor(facts.bottom - m - (facts.top + m + facts.outside))
+	);
+	const shown = Math.min(Math.max(1, Math.ceil(facts.cardHeight)), maxHeight);
+	return {
+		x,
+		y: Math.floor(facts.bottom - m - shown),
+		side: "above",
+		maxHeight,
+		tailX: Math.round(w / 2)
+	};
+}
+
+/**
  * Note editor width (create pill and edit card): the note's natural
  * width (its longest line plus the card chrome) between an 18em floor
  * and the article column, never narrower than the widest it has been

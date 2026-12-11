@@ -1,3 +1,21 @@
+# Owner notes, 2026-12-10 (Android, from the S24)
+
+- Done: back with a note card open closes the card, not the app. Back
+  closes the topmost open layer first (note card and its reply, note
+  editor, selection bar, menus, Inspect, search, settings, chat list:
+  `src/lib/androidBack.ts`); with nothing open the system back runs.
+- Done: replying to a note keeps the field above the keyboard. When the
+  keyboard covers the word, the card sits on the keyboard instead of by
+  the word (`dockAnswerPopover`). The "Apple (on-device)" model no
+  longer lists on Android.
+- Done: the card's star (and every button whose handler stops the
+  click) ticks like other buttons.
+- Done: pictures come in on Android. Keyboards may commit images into
+  any field (`ImageInsert.kt`, hooked into wry's WebView class through
+  `src-tauri/.cargo/config.toml`), and a long-press in an empty field
+  shows the OS Paste menu again (it was swapped for the empty one), so
+  a clipboard picture pastes as an attachment.
+
 # Bug review, 2026-11-13: left for later (v0.72.3 fixed six)
 
 - A phrase's quick one-line answer counts as answered: backgrounded or

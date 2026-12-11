@@ -344,6 +344,15 @@ describe("visibleProviderIds", () => {
 			visibleProviderIds(all, { android: true, online: true, local: false })
 		).toEqual(CLOUD);
 	});
+	it("keeps Apple's model off Android", () => {
+		const all = [...CLOUD, "apple"];
+		expect(
+			visibleProviderIds(all, { android: true, online: true, local: false })
+		).toEqual(CLOUD);
+		expect(
+			visibleProviderIds(all, { android: false, online: true, local: false })
+		).toEqual(all);
+	});
 	it("lists the site's login route on the website only", () => {
 		const apps = CLOUD.filter((id) => id !== "deepseek-login");
 		expect(
