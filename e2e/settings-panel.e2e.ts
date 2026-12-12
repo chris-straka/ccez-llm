@@ -532,3 +532,37 @@ test("vim keys scroll settings", async ({ page }) => {
 	await expect(panel.locator("textarea").first()).toHaveValue(/j$/);
 	expect(await top()).toBe(before);
 });
+
+/** Every action in Settings is the choices' pill: one shape, one
+height, thumb-sized on a phone. */
+test("settings actions share the choices' pill", async ({ page }) => {
+	const panel = page.locator(".settings-panel");
+	await panel
+		.locator(".provider-row")
+		.getByRole("radio", { name: "DeepSeek", exact: true })
+		.click();
+	const look = (name: string) =>
+		panel.getByRole("button", { name, exact: true }).evaluate((el) => {
+			const cs = getComputedStyle(el);
+			return {
+				radius: cs.borderTopLeftRadius,
+				border: cs.borderTopColor,
+				size: cs.fontSize,
+				weight: cs.fontWeight
+			};
+		});
+	const choice = await panel
+		.locator('.segmented[aria-label="Thinking level"] button:not(.selected)')
+		.first()
+		.evaluate((el) => {
+			const cs = getComputedStyle(el);
+			return {
+				radius: cs.borderTopLeftRadius,
+				border: cs.borderTopColor,
+				size: cs.fontSize,
+				weight: cs.fontWeight
+			};
+		});
+	for (const name of ["Refresh", "Paste", "Play sample"])
+		expect(await look(name), name).toEqual(choice);
+});

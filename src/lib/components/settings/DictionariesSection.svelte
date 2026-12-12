@@ -47,7 +47,7 @@ switch, a one-line summary and the way in. -->
 		>
 		<button
 			type="button"
-			class="dict-manage"
+			class="set-action"
 			onclick={() => (dictManager.open = true)}>Manage dictionaries</button
 		>
 	</div>
@@ -65,23 +65,5 @@ switch, a one-line summary and the way in. -->
 		font-size: 0.88rem;
 		font-variant-numeric: tabular-nums;
 		color: var(--muted);
-	}
-	.dict-manage {
-		min-height: 2.6rem;
-		padding: 0 0.9rem;
-		font: inherit;
-		font-size: 0.88rem;
-		color: inherit;
-		background: var(--bg-raised);
-		border: 1px solid var(--line);
-		border-radius: 8px;
-		cursor: pointer;
-		transition: border-color 0.15s ease;
-	}
-	.dict-manage:hover {
-		border-color: var(--strong);
-	}
-	:global(.app[data-android]) .dict-manage {
-		min-height: 2.9rem;
 	}
 </style>

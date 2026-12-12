@@ -244,31 +244,10 @@ select them. */
 }
 .settings-inner .model-row button {
 	flex-shrink: 0;
-	/* Fixed floor: "…" must not reflow the row while refreshing. */
-	min-width: 4.6rem;
+	/* Fixed floor: "…" must not reflow the row while refreshing, and
+	Refresh and Paste leave their fields the same width. */
+	min-width: 5.4rem;
 	text-align: center;
-	font-size: 0.81rem;
-	border: 1px solid #c7c7cc;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: #fff;
-	background: var(--bg-raised);
-	cursor: pointer;
-	padding: 0.2rem 0.7rem;
-	color: inherit;
-	transition:
-		border-color 0.15s ease,
-		background-color 0.15s ease,
-		color 0.15s ease,
-		opacity 0.15s ease;
-}
-.settings-inner .model-row button:not(:disabled):hover {
-	border-color: #1c1c1e;
-	border-color: var(--strong);
-}
-.settings-inner .model-row button:disabled {
-	opacity: 0.5;
-	cursor: default;
 }
 .settings-inner .note {
 	font-size: 0.84rem;
@@ -283,7 +262,7 @@ select them. */
 	color: #1c1c1e;
 	color: var(--ink);
 }
-.settings-inner .note button {
+.settings-inner .note button:not(.set-action) {
 	font: inherit;
 	color: inherit;
 	text-decoration: underline;
@@ -294,7 +273,7 @@ select them. */
 	padding: 0;
 	transition: color 0.15s ease;
 }
-.settings-inner .note button:hover {
+.settings-inner .note button:not(.set-action):hover {
 	color: #1c1c1e;
 	color: var(--ink);
 }
@@ -317,25 +296,6 @@ ellipsis on the narrowest screens instead of wrapping. */
 }
 .settings-inner .key-state code {
 	font-family: ui-monospace, monospace;
-}
-.settings-inner .key-state button {
-	font-size: 0.81rem;
-	border: 1px solid #c7c7cc;
-	border: 1px solid var(--line);
-	border-radius: 6px;
-	background: #fff;
-	background: var(--bg-raised);
-	cursor: pointer;
-	padding: 0.2rem 0.6rem;
-	color: inherit;
-	transition:
-		border-color 0.15s ease,
-		background-color 0.15s ease,
-		color 0.15s ease;
-}
-.settings-inner .key-state button:hover {
-	border-color: #1c1c1e;
-	border-color: var(--strong);
 }
 .settings-inner .provider-row,
 .settings-inner .segmented {
@@ -513,8 +473,12 @@ each side. */
 .settings-inner .theme-tile[aria-pressed="true"] .theme-name {
 	font-weight: 600;
 }
+/* One pill for every button in Settings: the choices (provider,
+segmented) and the actions (.set-action: Refresh, Paste, Replace, Play
+sample, Manage dictionaries, …) are the same control. */
 .settings-inner .provider-row button,
-.settings-inner .segmented button {
+.settings-inner .segmented button,
+.settings-inner .set-action {
 	min-height: 2.25rem;
 	padding: 0.35rem 0.8rem;
 	font: inherit;
@@ -577,9 +541,19 @@ a hollow dot (no color). */
 	border: 1px solid var(--muted);
 }
 .settings-inner .provider-row button:not(.selected):not(:disabled):hover,
-.settings-inner .segmented button:not(.selected):not(:disabled):hover {
+.settings-inner .segmented button:not(.selected):not(:disabled):hover,
+.settings-inner .set-action:not(:disabled):hover {
 	border-color: #1c1c1e;
 	border-color: var(--strong);
+}
+/* Ink at the choices' weight, even inside a muted note or a label. */
+.settings-inner .set-action {
+	color: var(--ink);
+	font-weight: 400;
+}
+.settings-inner .set-action:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 .settings-inner .segmented button:disabled {
 	background: #f3f3f4;
@@ -614,32 +588,6 @@ this renders exactly as the bare text did. */
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
 	gap: 0.55rem 1.2rem;
 }
-
-.settings-inner section > button {
-	padding: 0.45rem 1rem;
-	font: inherit;
-	font-size: 0.87rem;
-	border: 1px solid #c7c7cc;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: #fff;
-	background: var(--bg-raised);
-	cursor: pointer;
-	color: inherit;
-	transition:
-		border-color 0.15s ease,
-		background-color 0.15s ease,
-		color 0.15s ease,
-		opacity 0.15s ease;
-}
-.settings-inner section > button:not(:disabled):hover {
-	border-color: #1c1c1e;
-	border-color: var(--strong);
-}
-.settings-inner section > button:disabled {
-	opacity: 0.5;
-	cursor: default;
-}
 .settings-inner .result {
 	font-size: 0.87rem;
 	padding: 0.6rem 0.8rem;
@@ -659,9 +607,7 @@ html[data-theme="dark"] .settings-inner input[type="password"],
 html[data-theme="dark"] .settings-inner select,
 html[data-theme="dark"] .settings-inner textarea,
 html[data-theme="dark"] .settings-inner .provider-row button,
-html[data-theme="dark"] .settings-inner .segmented button,
-html[data-theme="dark"] .settings-inner .key-state button,
-html[data-theme="dark"] .settings-inner section > button {
+html[data-theme="dark"] .settings-inner .segmented button {
 	background: #1c1c1e;
 	background: var(--bg-raised);
 	border-color: #48484a;
@@ -677,9 +623,7 @@ html[data-theme="dark"]
 	.settings-inner
 	.segmented
 	button:not(.selected):not(:disabled):hover,
-html[data-theme="dark"] .settings-inner .key-state button:hover,
-html[data-theme="dark"] .settings-inner section > button:not(:disabled):hover,
-html[data-theme="dark"] .settings-inner .note button:hover {
+html[data-theme="dark"] .settings-inner .note button:not(.set-action):hover {
 	border-color: #aeaeb2;
 	border-color: var(--focus);
 	color: #f2f2f7;
@@ -705,18 +649,6 @@ html[data-theme="dark"] .settings-inner input[type="text"]:focus,
 html[data-theme="dark"] .settings-inner input[type="password"]:focus,
 html[data-theme="dark"] .settings-inner select:focus,
 html[data-theme="dark"] .settings-inner textarea:focus {
-	border-color: #aeaeb2;
-	border-color: var(--focus);
-}
-html[data-theme="dark"] .settings-inner .model-row button {
-	background: #1c1c1e;
-	background: var(--bg-raised);
-	border-color: #48484a;
-	border-color: var(--line);
-	color: #f2f2f7;
-	color: var(--ink);
-}
-html[data-theme="dark"] .settings-inner .model-row button:not(:disabled):hover {
 	border-color: #aeaeb2;
 	border-color: var(--focus);
 }
@@ -1112,7 +1044,6 @@ size an auto-fill grid inside it (Enable) at its narrowest. */
 .settings-inner .stepper {
 	width: 8.75rem;
 	margin: 0;
-	border-color: var(--line-soft);
 }
 .settings-inner .step-btn {
 	width: 2.1rem;
@@ -1172,13 +1103,15 @@ line under the name, and a thumb-sized hit row. */
 }
 /* Pills: compact on desktop, thumb-sized on phones. */
 .settings-inner .segmented button,
-.settings-inner .provider-row button {
+.settings-inner .provider-row button,
+.settings-inner .set-action {
 	min-height: 1.95rem;
 	padding: 0.25rem 0.75rem;
 	font-size: 0.86rem;
 }
 .app[data-android] .settings-inner .segmented button,
-.app[data-android] .settings-inner .provider-row button {
+.app[data-android] .settings-inner .provider-row button,
+.app[data-android] .settings-inner .set-action {
 	min-height: 2.5rem;
 	padding: 0.35rem 0.85rem;
 	font-size: 0.92rem;
@@ -1195,11 +1128,6 @@ line under the name, and a thumb-sized hit row. */
 .settings-inner .toggle-grid {
 	grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
 	gap: 0.6rem 1.2rem;
-}
-.settings-inner .dict-manage {
-	min-height: 2rem;
-	padding: 0 0.85rem;
-	font-size: 0.86rem;
 }
 /* The seven message colors keep to one line in the window column. */
 .settings-inner .segmented.swatches {
@@ -1309,7 +1237,16 @@ button, a chevron at its end; no boxed buttons (owner, 2026-11-04). */
 	border: 0;
 	background: none;
 	color: var(--muted);
+	font: inherit;
 	font-size: 0.9rem;
+	cursor: pointer;
+	transition:
+		color 0.15s ease,
+		opacity 0.15s ease;
+}
+.settings-inner .keys-updates > section > button.row-go:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 .settings-inner .keys-updates > section > button.row-go::after {
 	content: "›";

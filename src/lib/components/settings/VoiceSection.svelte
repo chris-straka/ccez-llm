@@ -50,7 +50,7 @@ ear); speed steps in 0.05× rungs. -->
 		<SettingRow name="Test voice">
 			<button
 				type="button"
-				class="voice-test"
+				class="set-action voice-test"
 				aria-pressed={voiceTesting}
 				onclick={onTestVoice}
 			>
@@ -189,20 +189,13 @@ ear); speed steps in 0.05× rungs. -->
 		gap: 0.6rem;
 	}
 
+	/* The shared action pill (panels.css), with its icon; lit while
+	the sample plays. */
 	.voice-test {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4em;
-		padding: 0.35em 0.85em;
-		border: 1px solid var(--line-soft);
-		border-radius: 999px;
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
-		transition: border-color 0.15s ease;
 	}
-	.voice-test:hover,
 	.voice-test[aria-pressed="true"] {
 		border-color: var(--accent);
 	}

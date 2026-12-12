@@ -182,6 +182,20 @@
 	const showKeyField = $derived(
 		!active.apiKey.trim() || editingKey[settings.activeProviderId]
 	);
+	/** The chosen provider stays in sight: the row scrolls sideways,
+	and a custom one sits past its end. */
+	let providerRow: HTMLElement | undefined = $state();
+	$effect(() => {
+		void settings.activeProviderId;
+		void listedProviders;
+		const row = providerRow;
+		const pill = row?.querySelector<HTMLElement>("button.selected");
+		if (!row || !pill || typeof row.scrollTo !== "function") return;
+		const left = pill.offsetLeft - row.offsetLeft;
+		if (left < row.scrollLeft) row.scrollTo({ left: left - 8 });
+		else if (left + pill.offsetWidth > row.scrollLeft + row.clientWidth)
+			row.scrollTo({ left: left + pill.offsetWidth - row.clientWidth + 8 });
+	});
 	function switchProvider(id: ProviderId) {
 		settings.activeProviderId = id;
 		maybeFetchModels();
@@ -364,7 +378,12 @@
 
 <section id="settings-model" aria-labelledby="provider-heading">
 	<h2 id="provider-heading">Model provider</h2>
-	<div class="provider-row" role="radiogroup" aria-label="Active provider">
+	<div
+		class="provider-row"
+		role="radiogroup"
+		aria-label="Active provider"
+		bind:this={providerRow}
+	>
 		{#each listedProviders as def (def.id)}
 			<button
 				type="button"
@@ -378,9 +397,9 @@
 		{/each}
 	</div>
 	{#if activeCustom}
-		<p class="note">
+		<p class="key-state">
 			Custom provider.
-			<button type="button" onclick={removeCustomProvider}
+			<button type="button" class="set-action" onclick={removeCustomProvider}
 				>Remove {activeDef.label}</button
 			>
 		</p>
@@ -430,7 +449,7 @@
 				/>
 			</label>
 			{#if customError}<span class="hint" role="alert">{customError}</span>{/if}
-			<button type="submit">Add provider</button>
+			<button type="submit" class="set-action">Add provider</button>
 		</form>
 	</details>
 
@@ -458,6 +477,7 @@
 				/>
 				<button
 					type="button"
+					class="set-action"
 					title="Fetch the model list from this base URL"
 					disabled={modelLoading || browserOnlyBlocked}
 					onclick={() => void refreshModels()}
@@ -499,6 +519,7 @@
 					model without closing Settings. -->
 				<button
 					type="button"
+					class="set-action"
 					title="Check the on-device model again"
 					disabled={onDeviceProbing}
 					onclick={() => void probeOnDevice()}
@@ -511,8 +532,10 @@
 					in the store): the button deep-links its page by
 					package id. -->
 				<p class="note">
-					<button type="button" onclick={() => void openAICoreOnce()}
-						>Update AI Core</button
+					<button
+						type="button"
+						class="set-action"
+						onclick={() => void openAICoreOnce()}>Update AI Core</button
 					>
 					{#if aicoreOpenError}<span class="hint" role="alert"
 							>{aicoreOpenError}</span
@@ -522,7 +545,11 @@
 		{/if}
 	{:else if showKeyField}
 		<label>
-			API key <span class="hint">{activeDef.keyHint}</span>
+			API key
+			<!-- A custom provider's hint is the label again. -->
+			{#if activeDef.keyHint !== "API key"}<span class="hint"
+					>{activeDef.keyHint}</span
+				>{/if}
 			<span class="model-row">
 				<input
 					type="password"
@@ -547,7 +574,9 @@
 					// instead of inserting at the cursor.
 					onfocus={(e) => e.currentTarget.select()}
 				/>
-				<button type="button" onclick={() => void pasteKey()}>Paste</button>
+				<button type="button" class="set-action" onclick={() => void pasteKey()}
+					>Paste</button
+				>
 			</span>
 		</label>
 	{:else}
@@ -555,6 +584,7 @@
 			Key loaded: <code>{maskKey(active.apiKey)}</code>
 			<button
 				type="button"
+				class="set-action"
 				onclick={() => (editingKey[settings.activeProviderId] = true)}
 			>
 				Replace
