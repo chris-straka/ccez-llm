@@ -21,8 +21,9 @@ chats stay local.
   voices exist; highlights keep one voice across sentence fragments),
   word-level reads, dictation, and macOS system voices
   with downloadable-voice inventory.
-- **Touch UI (Android).** Bottom-sheet chat list, swipe right (or two
-  fingers) to open it, two-finger swipe to step chats, long-press
+- **Touch UI (Android).** Chat list drawer on a swipe right (or two
+  fingers), a quick switcher on a two-finger hold, three-finger swipe
+  to step chats, double-tap a word to annotate it, long-press
   selection with an in-app Annotate/Copy bar and Speak/Inspect dock —
   the OS text menu stays out of the way except inside the main prompt,
   which keeps its native Copy/Cut/Paste. Tap-to-reveal message modes

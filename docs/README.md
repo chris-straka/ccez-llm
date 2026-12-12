@@ -11,7 +11,7 @@ Root keeps what every session needs: `README.md` (what the app is),
 - `design/colors.md` — palette rules (pinned by
   `src/routes/color-tokens.test.ts`).
 - `design/plugins.md` — Tauri plugin inventory and skipped candidates.
-- `design/settings.md` — why settings is a wide docked panel, its
+- `design/settings.md` — the settings window and phone sheet, its
   groups, and which control each setting gets.
 - `design/word-cards.md` — word cards: dictionary first, notes short,
   packs per language.

@@ -8,7 +8,7 @@ TTS/OCR/dictation, page fetch, Android background turns).
 
 ## Repo map
 
-- `src/routes/+page.svelte` — the app: state, effects, wiring (~13k lines
+- `src/routes/+page.svelte` — the app: state, effects, wiring (~16k lines
   of script; markup lives in components). See "Structural debt".
 - `src/lib/components/` — markup + CSS per surface (Composer, ThreadView,
   MessageArticle, NewsPanel, settings panels, …).

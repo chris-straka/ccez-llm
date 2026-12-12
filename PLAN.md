@@ -1,3 +1,20 @@
+# Review, 2026-12-11: the owner's call
+
+Settings' action buttons are now the choices' pill (`set-action`,
+`docs/design/settings.md`). Left for the owner, since each is taste:
+
+- Back on the phone with the News or Listen panel open still closes the
+  app: they are not back layers (`src/lib/androidBack.ts`).
+- The chat list's Settings button is twice the height of + (88px, by a
+  September decision: `Sidebar.svelte`, "impossible to miss").
+- Big-word reader is the only switch in Settings; every other on/off is
+  a checkbox.
+- The voice notes in Settings are sentences with a link inside ("You
+  can add voices in the Text-to-speech settings."): a pill alone would
+  do (the helper text row below).
+- Phone sliders start 10px in from the names' left edge (room for the
+  thumb at zero).
+
 # Owner notes, 2026-12-10 (Android, from the S24)
 
 - Done: back with a note card open closes the card, not the app. Back

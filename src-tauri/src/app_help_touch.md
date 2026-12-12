@@ -22,7 +22,7 @@ A chat app for language learners: bring your own API key, chat with the model, a
 - Picking a reply language turns Correct on, so your own messages in that language get corrected; Settings → Chat → "Correct me in a language" sets that default.
 
 ## Settings
-- Settings has six pages: Reading, Voice, Layout, Look, Chat, and Model (provider, API key, model, thinking level). API keys are stored securely, never in plain settings.
+- Settings has six pages: Reading, Voice, Layout, Look, Chat (system prompt, thinking level, dictionaries), and Model (provider, API key, model). API keys are stored securely, never in plain settings.
 - The full shortcut or gesture list is at the bottom of Settings.
 
 ## Gestures (phone)

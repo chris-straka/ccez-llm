@@ -4,28 +4,29 @@ Decided 2026-10-15, after the owner's report that the sliders were too
 easy to misclick and the sidebar was small and hard to read
 (`docs/owner-shots/2026-10-15-settings-sidebar.png`).
 
-## Form: a wider right-hand panel, not a page or modal
+## Form: a window over the chat, a sheet on phones
 
-Settings stays a panel docked on the right, now up to 30rem wide (was
-22rem) with larger type, and a full-screen sheet on phones as before.
-On smaller windows it narrows (down to 24rem) so the default chat
-column stays visible beside it.
+On desktop Settings is a window centred over the dimmed chat (owner,
+2026-10-24; it began as a panel docked on the right), up to 52rem wide,
+with the groups listed down its left side. A click on the chat closes
+it. Most settings change how the chat looks (text size, spacing,
+widths, theme, message color) and the chat around the window shows
+each change as it happens, so the window has no sample of its own.
 
-Why not a full settings page or a centered modal: most settings change
-how the chat looks (text size, spacing, widths, theme, message color),
-and the chat itself is the best preview. A page or modal would cover
-exactly what you are tuning. The docked panel keeps the chat visible
-beside it on desktop. On phones the sheet covers the chat anyway, so
-the Reading group opens with a live sample (message size, spacing,
-gap, and message color as currently set).
+On phones it is a full-screen sheet that covers the chat, so the
+Reading group opens with a live sample (message size, spacing, gap,
+and message color as currently set).
 
 ## Groups
 
-One scroll, six groups, with a sticky bar at the top that jumps
-between them and marks the current one: Reading, Voice, Layout, Look,
-Chat, Model. Everything stays in one scroll so you can still find a
-setting by scrolling. An opening with no usable API key lands on Model,
-because nothing sends without one.
+One scroll, six groups, with a bar that jumps between them and marks
+the current one (a sticky row of tabs on the sheet, the list down the
+window's left): Reading, Voice, Layout, Look, Chat, Model, and Updates
+where the app can update itself. Everything stays in one scroll so you
+can still find a setting by scrolling. An opening whose provider needs
+an API key and has none lands on Model, because nothing sends without
+one; a keyless provider (DeepSeek through the Mac or the site's login)
+opens on Reading.
 
 ## Controls
 
@@ -43,7 +44,13 @@ because nothing sends without one.
   nothing, the wheel is never read (scrolling past leaves them alone),
   and vertical strokes on a phone scroll the sheet.
 - **Segmented choices** for small sets: theme, style tiles, message
-  color, thinking level, big-word reader.
+  color, thinking level, big-word reader, and the provider row.
+- **Actions** (Refresh, Paste, Replace, Add provider, Play sample,
+  Manage dictionaries, …) are the same pill as an unselected choice:
+  the class `set-action` in `panels.css`, one rule shared with the
+  choices. A new button in Settings takes that class, never a look of
+  its own. Links inside a sentence stay links; Gestures, Updates and
+  Licenses are whole rows with a chevron.
 
 The value is shown once, inside the stepper or at the right of the
 slider's name. Reset is a small link beside the name that only
@@ -53,5 +60,6 @@ gesture is gone: it was a misclick source.
 Interface size steps rather than slides because the panel zooms with
 it; a slider thumb would move out from under the pointer mid-drag.
 
-Targets are at least 2.6rem (about 42px) on desktop and 2.9rem (about
-46px) on phones.
+Phones get thumb-sized targets: pills 2.5rem (40px) tall, stepper
+buttons 2.9rem (about 46px). The desktop window is compact: pills
+1.95rem, stepper buttons 2.1rem.
