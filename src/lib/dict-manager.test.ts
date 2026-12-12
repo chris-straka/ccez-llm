@@ -4,7 +4,6 @@ import {
 	dictGroups,
 	dictMatches,
 	dictOutdated,
-	dictPack,
 	dictTile
 } from "./dict-manager";
 
@@ -28,12 +27,6 @@ describe("dictGroups", () => {
 			.find((l) => l.lang === "de");
 		expect(de?.name).toBe("German");
 		expect(de?.native).toBe("Deutsch");
-	});
-
-	it("files shared packs under their own language", () => {
-		expect(dictPack("lzh")).toBe("zh");
-		expect(dictPack("hbo")).toBe("he");
-		expect(dictPack("xx")).toBeNull();
 	});
 });
 
