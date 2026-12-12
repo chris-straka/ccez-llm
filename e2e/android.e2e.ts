@@ -4011,6 +4011,44 @@ test("back closes an open note card, then leaves the app", async ({ page }) => {
 	await expect.poll(() => pressAndroidBack(page)).toBe(false);
 });
 
+/** The empty chat's panels close on back like everything else that
+opens (owner, 2026-12-11: back with News or Listen open closed the
+app). The chat keeps its language. */
+test("back closes the News panel and the Listen panel before the app", async ({
+	page
+}) => {
+	await seedMockShell(page);
+	await page.addInitScript(() => {
+		window.localStorage.setItem("ccez-mock-provider", "1");
+		window.localStorage.setItem("ccez-llm-settings-v1", JSON.stringify({}));
+		window.localStorage.setItem(
+			"ccez-llm-chats-v1",
+			JSON.stringify([
+				{ id: "e2e-chat", createdAt: 1, replyLang: "fr", messages: [] }
+			])
+		);
+	});
+	await page.goto("/");
+	const ways = page.locator(".empty-state .study-modes");
+	await expect(ways).toBeVisible({ timeout: 60_000 });
+	expect(await pressAndroidBack(page)).toBe(false);
+	for (const [tab, panel] of [
+		["News", ".news-panel"],
+		["Listen", ".listen-panel"]
+	] as const) {
+		await ways.getByRole("tab", { name: tab }).tap();
+		await expect(page.locator(panel), tab).toBeVisible({ timeout: 10_000 });
+		await expect.poll(() => pressAndroidBack(page), tab).toBe(true);
+		await expect(page.locator(panel), tab).toHaveCount(0);
+		// Nothing left open: the next back is the system's.
+		await expect.poll(() => pressAndroidBack(page), tab).toBe(false);
+		await expect(page.locator(".send-btn")).toHaveAttribute(
+			"aria-label",
+			"Send in French"
+		);
+	}
+});
+
 /** The card's star ticks like every other button (owner, 2026-12-10:
 it gave no haptics; its click never reached the press listener). */
 test("the note card's star ticks", async ({ page }) => {

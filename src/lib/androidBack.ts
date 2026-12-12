@@ -28,7 +28,10 @@ export const BACK_LAYERS = [
 	"reader",
 	"edit",
 	"settings",
-	"chats"
+	"chats",
+	// The empty chat's panels, under everything that can cover them.
+	"listen",
+	"news"
 ] as const;
 
 export type BackLayer = (typeof BACK_LAYERS)[number];

@@ -10612,7 +10612,9 @@
 					reader: reader !== null,
 					edit: editingMsgId !== null,
 					settings: settingsOpen,
-					chats: !settings.sidebarCollapsed
+					chats: !settings.sidebarCollapsed,
+					listen: listenMode.open,
+					news: newsMode.news !== null
 				})
 			: null
 	);
@@ -10689,6 +10691,13 @@
 			case "chats":
 				settings.sidebarCollapsed = true;
 				persistSettings();
+				return;
+			// The panel goes; the chat keeps its language.
+			case "listen":
+				listenMode.close();
+				return;
+			case "news":
+				newsMode.close();
 				return;
 		}
 	}

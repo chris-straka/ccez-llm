@@ -26,8 +26,9 @@ chats stay local.
   to step chats, double-tap a word to annotate it, long-press
   selection with an in-app Annotate/Copy bar and Speak/Inspect dock —
   the OS text menu stays out of the way except inside the main prompt,
-  which keeps its native Copy/Cut/Paste. Tap-to-reveal message modes
-  and light/dark/system themes.
+  which keeps its native Copy/Cut/Paste. Back closes what is open (a
+  note, Settings, the chat list, the News or Listen panel) before the
+  app. Tap-to-reveal message modes and light/dark/system themes.
 - **Image text.** The OCR button reads pasted or attached images into
   selectable text: native Vision/WinRT recognition on desktop, an
   offline-cached fallback elsewhere that detects the image's own script

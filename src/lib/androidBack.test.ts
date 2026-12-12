@@ -18,4 +18,12 @@ describe("backLayer", () => {
 		expect(backLayer({ settings: true, chats: true })).toBe("settings");
 		expect(backLayer({ selection: true, edit: true })).toBe("selection");
 	});
+	it("closes the News or Listen panel last, before the app", () => {
+		expect(backLayer({ news: true })).toBe("news");
+		expect(backLayer({ listen: true })).toBe("listen");
+		// What covers a panel goes first.
+		expect(backLayer({ news: true, settings: true })).toBe("settings");
+		expect(backLayer({ listen: true, chats: true })).toBe("chats");
+		expect(backLayer({ news: true, "news-pick": true })).toBe("news-pick");
+	});
 });
