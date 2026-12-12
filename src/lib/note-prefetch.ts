@@ -73,10 +73,14 @@ export class NotePrefetch {
 	}
 
 	/** The answer for `key` if one was started: what has landed is replayed
-	 * at once, the rest follows; null when nothing was asked early. */
+	 * at once, the rest follows; null when nothing was asked early. The
+	 * taker's `signal` stops the early ask as it would its own, and ends
+	 * the wait even when that ask never settles (a request the system
+	 * suspended). */
 	take(
 		key: string,
-		onPartial?: (reply: AnnotationReply) => void
+		onPartial?: (reply: AnnotationReply) => void,
+		signal?: AbortSignal
 	): Promise<AnnotationReply> | null {
 		this.sweep();
 		const entry = this.entries.get(key);
@@ -86,7 +90,26 @@ export class NotePrefetch {
 			if (entry.last) onPartial(entry.last);
 			entry.listeners.add(onPartial);
 		}
-		return entry.promise;
+		if (!signal) return entry.promise;
+		return new Promise<AnnotationReply>((resolve, reject) => {
+			const stop = (): void => {
+				entry.controller.abort();
+				if (onPartial) entry.listeners.delete(onPartial);
+				reject(
+					signal.reason instanceof Error
+						? signal.reason
+						: new DOMException("Aborted", "AbortError")
+				);
+			};
+			if (signal.aborted) {
+				stop();
+				return;
+			}
+			signal.addEventListener("abort", stop, { once: true });
+			entry.promise
+				.then(resolve, reject)
+				.finally(() => signal.removeEventListener("abort", stop));
+		});
 	}
 
 	private sweep(): void {

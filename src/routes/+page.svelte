@@ -1120,7 +1120,7 @@
 		getChatIds: () => chatState.chats.map((c) => c.id),
 		resolveProvider: () => providerKeys.resolveActive(),
 		answerQuestion: (provider, q, signal, onPartial) =>
-			notePrefetch.take(noteKey(q), onPartial) ??
+			notePrefetch.take(noteKey(q), onPartial, signal) ??
 			annotationAnswer(provider, q, signal, {
 				...noteSpeed,
 				inPassageLang: settings.annotationAnswersInPassageLang,

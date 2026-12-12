@@ -21,6 +21,34 @@ describe("cards asked before the note", () => {
 		expect(p.take("k")).toBeNull();
 	});
 
+	it("the taker's stop ends the early ask and the wait", async () => {
+		const p = new NotePrefetch();
+		let aborted = false;
+		// An ask that never settles: a request the system suspended.
+		p.start("k", (signal) => {
+			signal.addEventListener("abort", () => (aborted = true));
+			return new Promise(() => undefined);
+		});
+		const taker = new AbortController();
+		const seen: string[] = [];
+		const taken = p.take("k", (r) => seen.push(r.answer), taker.signal)!;
+		taker.abort();
+		await expect(taken).rejects.toMatchObject({ name: "AbortError" });
+		expect(aborted).toBe(true);
+		// Already stopped when it takes one: the same.
+		p.start("k2", () => new Promise(() => undefined));
+		await expect(p.take("k2", undefined, taker.signal)).rejects.toMatchObject({
+			name: "AbortError"
+		});
+	});
+
+	it("a taken answer still lands with a signal that never fires", async () => {
+		const p = new NotePrefetch();
+		p.start("k", () => Promise.resolve(reply("réponse")));
+		const taken = p.take("k", undefined, new AbortController().signal)!;
+		expect((await taken).answer).toBe("réponse");
+	});
+
 	it("starts a word once, and nothing when not asked early", () => {
 		const p = new NotePrefetch();
 		let runs = 0;
