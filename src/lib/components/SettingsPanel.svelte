@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { licensesView } from "$lib/overlays.svelte";
 	import { activeProviderSettings, type AppSettings } from "$lib/settings";
-	import { getProviderDef } from "$lib/providers/registry";
+	import { getProviderDef, providerKeyMissing } from "$lib/providers/registry";
 	import type { VoiceLangFollow } from "$lib/voiceTiers";
 	import { tauriBackendAvailable } from "$lib/secrets";
 	import { updateRouteFor } from "$lib/updates";
@@ -163,7 +163,8 @@
 		});
 	}
 	/** Nothing sends without a key, so an opening that lacks one
-	starts on the key field instead of Reading. */
+	starts on the key field instead of Reading. A keyless provider
+	(DeepSeek through the Mac or the site's login) lacks nothing. */
 	let wasOpen = false;
 	$effect(() => {
 		const opening = open && !wasOpen;
@@ -173,7 +174,13 @@
 			settings.activeProviderId,
 			settings.customProviders
 		);
-		if (!activeProviderSettings(settings).apiKey.trim() && !def.publicModels)
+		if (
+			providerKeyMissing(
+				activeProviderSettings(settings).apiKey,
+				def.keyless === true
+			) &&
+			!def.publicModels
+		)
 			jump("model", true);
 	});
 	$effect(() => {

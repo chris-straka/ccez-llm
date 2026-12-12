@@ -51,6 +51,15 @@ async function openSettings(page: Page): Promise<void> {
 	});
 	await page.keyboard.press("ControlOrMeta+,");
 	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
+	// The window scales in (the sheet slides): rows are measured at rest.
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					getComputedStyle(document.querySelector(".settings-panel")!).transform
+			)
+		)
+		.toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
 }
 
 test.describe("desktop window", () => {

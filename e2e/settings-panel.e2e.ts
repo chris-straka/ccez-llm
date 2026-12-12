@@ -190,6 +190,35 @@ test("section bar jumps between groups", async ({ page }) => {
 	await expect(nav.getByRole("button", { name: "Updates" })).toHaveCount(0);
 });
 
+/** Settings opens on Reading unless the chosen provider lacks a key it
+needs: a keyless one (DeepSeek through the site's login, the web
+default) lacks nothing. */
+test("a keyless provider opens on Reading, a missing key on Model", async ({
+	page
+}) => {
+	const panel = page.locator(".settings-panel");
+	const nav = panel.locator(".settings-nav");
+	await expect(nav.getByRole("button", { name: "Reading" })).toHaveAttribute(
+		"aria-current",
+		"true"
+	);
+	await expect(page.locator("#reading-heading")).toBeInViewport();
+	// DeepSeek with a key of its own, and none stored.
+	await panel
+		.locator(".provider-row")
+		.getByRole("radio", { name: "DeepSeek", exact: true })
+		.click();
+	await page.keyboard.press("Escape");
+	await expect(panel).toHaveClass(/closed/);
+	await page.keyboard.press("Meta+,");
+	await expect(panel).not.toHaveClass(/closed/);
+	await expect(nav.getByRole("button", { name: "Model" })).toHaveAttribute(
+		"aria-current",
+		"true"
+	);
+	await expect(page.locator("#provider-heading")).toBeInViewport();
+});
+
 /** The app shell's Updates group sits at the bottom: the sidebar
 reaches it in one click, no scrolling. */
 test("sidebar jumps to updates in the app shell", async ({ page }) => {
