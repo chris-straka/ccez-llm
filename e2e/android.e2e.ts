@@ -74,6 +74,21 @@ test.describe("gestures", () => {
 		expect(await layout()).toEqual(before);
 	});
 
+	/** Settings sits under + at the same height (owner, 2026-12-11: it
+	was twice as tall). */
+	test("the chat list's Settings button is as tall as +", async ({ page }) => {
+		await swipeFromLeftEdge(page);
+		await expect(page.locator("aside button.side-settings")).toBeVisible();
+		const height = (selector: string): Promise<number> =>
+			page
+				.locator(selector)
+				.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+		const plus = await height("aside button.new");
+		expect(await height("aside button.side-settings")).toBe(plus);
+		// Still a thumb's target.
+		expect(plus).toBeGreaterThanOrEqual(44);
+	});
+
 	/** Synthetic edge swipe (untrusted TouchEvents still hit window listeners). */
 	async function swipeFromLeftEdge(page: Page): Promise<void> {
 		await page.evaluate(() => {

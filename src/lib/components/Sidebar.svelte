@@ -861,10 +861,10 @@ only this drawer through scoping. -->
 		min-height: 0;
 		overflow-y: auto;
 	}
-	/* Settings owns the bottom edge at double height: the last child
-	of the pile, impossible to miss. Desktop keeps its inline row. */
+	/* Settings sits under + at the same height (owner, 2026-12-11; it
+	was double height since September). Desktop keeps its inline row. */
 	:global(.app[data-android]) aside:not(.settings-panel) .side-settings {
-		min-height: 5.5rem;
+		min-height: 2.75rem;
 		font-size: 1.15rem;
 		margin-top: 0.6rem;
 	}
