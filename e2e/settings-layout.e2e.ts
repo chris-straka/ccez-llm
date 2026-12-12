@@ -72,7 +72,6 @@ test.describe("desktop window", () => {
 			"Voice speed",
 			"Voice volume",
 			"Chat width",
-			"Big-word reader",
 			"Color scheme",
 			"Thinking level",
 			"Fold older msgs",
@@ -88,30 +87,41 @@ test.describe("desktop window", () => {
 		}
 	});
 
-	test("the big-word reader is a switch: its ways only while it's on", async ({
+	/** A checkbox like every other on/off (owner, 2026-12-11: it was the
+	one switch in Settings). */
+	test("the big-word reader is a checkbox: its ways only while it's on", async ({
 		page
 	}) => {
-		const sw = page.getByRole("switch", { name: "Big-word reader" });
+		const box = page.getByRole("checkbox", { name: "Big-word reader" });
 		const ways = page.getByRole("radiogroup", { name: "How it moves on" });
-		await sw.scrollIntoViewIfNeeded();
-		await expect(sw).toHaveAttribute("aria-checked", "true");
+		await box.scrollIntoViewIfNeeded();
+		await expect(box).toBeChecked();
+		await expect(page.locator(".settings-panel [role=switch]")).toHaveCount(0);
 		await page.getByRole("radio", { name: "Tap for next" }).click();
 		await page.waitForTimeout(250);
 		await page
 			.locator(".reader-setting")
-			.screenshot({ path: ".screenshots/reader-switch-on.png" });
-		await sw.click();
-		await expect(sw).toHaveAttribute("aria-checked", "false");
+			.screenshot({ path: ".screenshots/reader-check-on.png" });
+		await box.click();
+		await expect(box).not.toBeChecked();
 		await expect(ways).toHaveCount(0);
 		await page.waitForTimeout(250);
 		await page
 			.locator(".reader-setting")
-			.screenshot({ path: ".screenshots/reader-switch-off.png" });
+			.screenshot({ path: ".screenshots/reader-check-off.png" });
 		// Back on: the way it had.
-		await sw.click();
+		await box.click();
 		await expect(
 			page.getByRole("radio", { name: "Tap for next" })
 		).toHaveAttribute("aria-checked", "true");
+		// It lines up with the other lone checkbox rows.
+		const left = (name: string) =>
+			page
+				.getByRole("checkbox", { name })
+				.evaluate((el) => Math.round(el.getBoundingClientRect().left));
+		expect(await left("Big-word reader")).toBe(
+			await left("Scale msg icons with text size")
+		);
 	});
 
 	test("stacked rows put the control under the name", async ({ page }) => {
