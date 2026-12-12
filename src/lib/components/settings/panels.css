@@ -75,12 +75,6 @@
 .settings-inner input[type="checkbox"]:hover {
 	box-shadow: 0 0 0 3px rgba(142, 142, 147, 0.45);
 }
-/* The picker hangs below the install note with room to breathe, then
-	hands off tightly to Voice language (the fieldset adds its own 0.9rem). */
-.settings-inner .voice-pick {
-	margin-top: 0.9rem;
-	margin-bottom: 0.4rem;
-}
 /* Refresh rides on the picker row (beside the select, never a
 	paragraph of its own): a borderless ghost icon, so neither theme
 	can clash with it. Fixed square, never stretched. */
@@ -276,16 +270,6 @@ select them. */
 .settings-inner .note button:not(.set-action):hover {
 	color: #1c1c1e;
 	color: var(--ink);
-}
-/* Android empty-inventory note: one line, never wrapped. Slightly
-smaller so the full sentence fits a phone column; clips with an
-ellipsis on the narrowest screens instead of wrapping. */
-.settings-inner .voice-note-oneline {
-	white-space: nowrap;
-	font-size: 0.78rem;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .settings-inner .key-state {
 	font-size: 0.87rem;

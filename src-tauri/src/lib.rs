@@ -210,8 +210,8 @@ fn keychain_set(account: String, secret: String) -> Result<(), String> {
 /// Speech → Manage voices); Android text-to-speech settings. macOS uses
 /// the `open` CLI directly: no plugin scope to misconfigure, and opening
 /// Settings needs no user permission. No public Apple API goes deeper
-/// (sub-anchors are swallowed), so the UI always prints the in-pane path
-/// alongside.
+/// (sub-anchors are swallowed), so the Add voices pill's tooltip names
+/// the in-pane path.
 #[tauri::command]
 fn open_voice_settings() -> Result<(), String> {
     #[cfg(target_os = "macos")]

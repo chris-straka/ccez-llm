@@ -2,7 +2,7 @@
 	import type { AppSettings } from "$lib/settings";
 	import { langNameForTag } from "$lib/languages";
 	import { tauriBackendAvailable } from "$lib/secrets";
-	import { currentPlatform } from "$lib/platform";
+	import { currentPlatform, isIOSUserAgent } from "$lib/platform";
 	import {
 		nativeTtsSupported,
 		nativeTtsLastError,
@@ -37,18 +37,17 @@
 		androidUI,
 		followVoice = null
 	}: Props = $props();
-	/** Native macOS voice engine present (Tauri shell on macOS). */
+	/** The system's voice engine answers (the app shell: macOS,
+	Windows, Linux, Android, iOS). */
 	let nativeVoice = $state(false);
-	/** Plain browser on a Mac: no inventory API, but download guidance applies. */
-	let isMacBrowser = $state(false);
-	/** Plain browser on Windows: same, with the Windows install path. */
-	let isWindowsBrowser = $state(false);
 	/** Tauri shell on Windows: the Rust opener lands on Speech
 	settings (Manage voices lives there). */
 	let isWindowsShell = $state(false);
-	/** Tauri shell on Linux: same, with the Linux note. */
+	/** Tauri shell on Linux: voices come from the desktop's speech
+	engine, with no settings page to open. */
 	let isLinuxShell = $state(false);
-	let voiceSetupError = $state("");
+	/** The system's voice settings didn't open. */
+	let voiceSetupError = $state(false);
 	/** Inventory probe failed (bridge error, not "no voices"): keep the toggle usable. */
 	let voiceLoadError = $state("");
 	/** Full installed inventory behind the voice picker. */
@@ -56,7 +55,7 @@
 	let voicesLoaded = $state(false);
 	/** Picker options follow the Latin-script voice language field. */
 	const voiceLangTag = $derived(settings.voiceLang?.trim() || "en-US");
-	/** Human language name for the empty-voice note (falls back to the tag). */
+	/** Human language name for the follow-chat row (falls back to the tag). */
 	const voiceLangName = $derived(langNameForTag(voiceLangTag));
 	/* Desktop picker source: macOS tiers premium/enhanced out of the
 	registry, but Windows (SAPI) and Linux (Speech Dispatcher/espeak)
@@ -71,6 +70,33 @@
 	/** Android picker: no quality gate — Android has no premium/enhanced tiers. */
 	const androidVoiceOptions = $derived(
 		allVoicesForLang(installedVoices, voiceLangTag)
+	);
+	/** The voices the picker lists on this platform. */
+	const pickerOptions = $derived(
+		androidUI ? androidVoiceOptions : voiceOptions
+	);
+	/** Phones stack a picker under its name; their ids differ so both
+	layouts can be told apart. */
+	const rowLayout = $derived(androidUI ? "stacked" : "inline");
+	const idSuffix = $derived(androidUI ? "-android" : "");
+	/** macOS lists only premium and enhanced voices; the rest list all. */
+	const noVoicesNote = $derived(
+		androidUI || isWindowsShell || isLinuxShell
+			? `No ${voiceLangTag} voices installed.`
+			: `No premium or enhanced ${voiceLangTag} voices installed.`
+	);
+	/** Linux and iOS have no voice settings page the app can open. */
+	const canOpenSetup = $derived(
+		androidUI ? !isIOSUserAgent(navigator.userAgent) : !isLinuxShell
+	);
+	/** Where the pill lands, and on the Mac the way on from there (no
+	link reaches deeper than the Accessibility pane). */
+	const setupTitle = $derived(
+		androidUI
+			? "Open text-to-speech settings"
+			: isWindowsShell
+				? "Speech → Manage voices → Add voices"
+				: "Accessibility → Read & Speak → System Voice → Manage Voices"
 	);
 	/** Follow-chat target, resolved: the pill locale from the page,
 	else the current tag (choosing it unpins back to automatic). */
@@ -125,10 +151,9 @@
 		// pick briefly matches an empty inventory, and a failed probe is
 		// not evidence the voice is gone (speak time falls back to Auto).
 		if (!voicesLoaded || voiceLoadError) return;
-		const options = androidUI ? androidVoiceOptions : voiceOptions;
 		if (
 			settings.nativeVoiceId &&
-			!options.some((v) => v.id === settings.nativeVoiceId)
+			!pickerOptions.some((v) => v.id === settings.nativeVoiceId)
 		) {
 			settings.nativeVoiceId = null;
 		}
@@ -185,7 +210,7 @@
 				const found = installed.length - before;
 				voiceRefreshNote =
 					found > 0
-						? `Found ${found} new voice${found === 1 ? "" : "s"} — list updated.`
+						? `Found ${found} new voice${found === 1 ? "" : "s"}.`
 						: "Voice list is up to date.";
 			}
 		} finally {
@@ -193,27 +218,22 @@
 		}
 	}
 	async function openVoiceSetup() {
-		voiceSetupError = "";
+		voiceSetupError = false;
 		try {
 			// Own Rust command (`open` CLI): no plugin scope to misconfigure.
 			await openVoiceSettings();
 		} catch (error) {
-			// Persistent (no auto-clear): a failure must stay readable long
-			// enough to copy. The manual path is in the note above.
-			console.warn("Could not open System Settings:", error);
-			voiceSetupError = "x";
+			// Stays until the next try: the pill's tooltip names the way.
+			console.warn("Could not open the voice settings:", error);
+			voiceSetupError = true;
 		}
 	}
 	onMount(() => {
 		try {
 			const { isMac, isWindows } = currentPlatform();
-			isMacBrowser = !inShell && isMac;
-			isWindowsBrowser = !inShell && !isMac && isWindows;
-			isWindowsShell = inShell && !isMac && isWindows;
-			isLinuxShell = inShell && !isMac && !isWindows;
+			isWindowsShell = inShell && !androidUI && !isMac && isWindows;
+			isLinuxShell = inShell && !androidUI && !isMac && !isWindows;
 		} catch {
-			isMacBrowser = false;
-			isWindowsBrowser = false;
 			isWindowsShell = false;
 			isLinuxShell = false;
 		}
@@ -221,155 +241,66 @@
 	});
 </script>
 
-{#if nativeVoice && androidUI}
-	<!-- Android has exactly one engine (forced native on boot), so
-		there is no heading and no pill to pick — just the voice
-		choice itself. -->
-	{#if voiceLoadError}
-		<p class="note" role="alert">
-			Couldn't load the voice list: {voiceLoadError}
-		</p>
-	{/if}
-	{#if !voiceLoadError}
-		<!-- Language first: the picker below lists voices for this tag,
-			and the empty note sits directly under it. -->
-		<SettingRow
-			name="Voice language"
-			layout="stacked"
-			class="voice-pick"
-			labelId="voice-lang-label-android"
-		>
-			<div class="voice-pick-row">
-				<select
-					value={voiceLangTag}
-					aria-labelledby="voice-lang-label-android"
-					onchange={(e) => commitLangTag(e.currentTarget.value)}
-				>
-					{#each langOptions as option (option.value)}
-						<option value={option.value}>{option.label}</option>
-					{/each}
-				</select>
-			</div>
-		</SettingRow>
-		{#if androidVoiceOptions.length > 0}
-			<SettingRow
-				name="System voice ({voiceLangTag})"
-				layout="stacked"
-				class="voice-pick"
-				labelId="system-voice-label-android"
-			>
-				<div class="voice-pick-row">
-					<select
-						value={settings.nativeVoiceId ?? ""}
-						aria-labelledby="system-voice-label-android"
-						onchange={(e) => {
-							settings.nativeVoiceId = e.currentTarget.value || null;
-						}}
-					>
-						<option value="">{autoLabel}</option>
-						{#each androidVoiceOptions as option (option.id)}
-							<option value={option.id}>
-								{option.name}{option.lang.toLowerCase() ===
-								voiceLangTag.toLowerCase()
-									? ""
-									: ` · ${option.lang}`}
-							</option>
-						{/each}
-					</select>
-					<button
-						type="button"
-						class="voice-refresh"
-						title={refreshingVoices ? "Checking…" : "Check for new voices"}
-						aria-label={refreshingVoices
-							? "Checking for new voices"
-							: "Check for new voices"}
-						onclick={() => void loadVoices(true)}
-						disabled={refreshingVoices}
-					>
-						<ActionIcon kind="rerun" />
-					</button>
-				</div>
-			</SettingRow>
-		{:else if voicesLoaded}
-			<p class="note voice-note voice-note-oneline">
-				No {voiceLangTag} voices installed. Uses system voice by default.
-			</p>
-		{/if}
-	{/if}
-	{#if voiceRefreshNote !== ""}
-		<p class="note" role="status">{voiceRefreshNote}</p>
-	{/if}
-	<p class="note voice-add">
-		You can add voices in the
-		<button
-			type="button"
-			title="Open text-to-speech settings"
-			onclick={openVoiceSetup}>Text-to-speech</button
-		>
-		settings.
-		{#if voiceSetupError}<span role="alert">
-				(couldn't open it automatically)</span
-			>{/if}
-	</p>
-	<!-- The mic toggle lives with the other checkboxes in DefaultsPanel's
-		Messages group now, not buried here under the voice pickers. -->
-{/if}
-{#if nativeVoice && !androidUI}
-	<SettingRow name="System voice" layout="stacked" class="voice-engine">
-		<p class="note">
-			Messages always read with system voices (web voices only ever step in when
-			the native bridge is unavailable).
-			{#if isWindowsShell}
-				To add voices on Windows: open
-				<button
-					type="button"
-					title="Open Speech settings"
-					onclick={openVoiceSetup}>Speech settings</button
-				>
-				→ Manage voices → Add voices, then reload this page so the new voices appear.
-				{#if voiceSetupError}<span role="alert">
-						(couldn't open it automatically)</span
-					>{/if}
-			{:else if isLinuxShell}
-				To add voices on Linux: install your desktop's speech engine (eSpeak via
-				your package manager on most distros), then reload this page so the new
-				voices appear.
-			{:else if inShell}
-				To install system voices, go to
-				<button
-					type="button"
-					title="Open Accessibility settings"
-					onclick={openVoiceSetup}>a11y</button
-				>
-				→ Read &amp; Speak → System Voice → ⓘ to install new system voices.
-				{#if voiceSetupError}<span role="alert">
-						(couldn't open it automatically)</span
-					>{/if}
-			{:else}
-				<!-- No shell, so no Rust opener: the browser branch
-					below carries the OS-specific install path. -->
-				To install system voices, see the browser guidance below.
+{#snippet refreshButton()}
+	<button
+		type="button"
+		class="voice-refresh"
+		title={refreshingVoices ? "Checking…" : "Check for new voices"}
+		aria-label={refreshingVoices
+			? "Checking for new voices"
+			: "Check for new voices"}
+		onclick={() => void loadVoices(true)}
+		disabled={refreshingVoices}
+	>
+		<ActionIcon kind="rerun" />
+	</button>
+{/snippet}
+<!-- The way to more voices: the system's own settings page, one pill.
+With no voice for the language, the line says so and carries the
+re-check the picker row would have had. -->
+{#snippet addVoices(note: string)}
+	{#if note || canOpenSetup}
+		<div class="voice-add">
+			{#if note}
+				<span class="note" role="status">{note}</span>
+				{@render refreshButton()}
 			{/if}
-		</p>
-	</SettingRow>
+			{#if canOpenSetup}
+				<button
+					type="button"
+					class="set-action"
+					title={setupTitle}
+					onclick={openVoiceSetup}>Add voices</button
+				>
+			{/if}
+			{#if voiceSetupError}
+				<span class="note" role="alert">Couldn't open settings.</span>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+{#if nativeVoice}
+	<!-- One engine (system voices), so no heading and no engine pill:
+	the language, then its voice. Phones stack each under its name. -->
 	{#if voiceLoadError}
 		<p class="note" role="alert">
 			Couldn't load the voice list: {voiceLoadError}
 		</p>
-	{/if}
-	{#if !voiceLoadError}
+		{@render addVoices("")}
+	{:else}
 		<!-- Language first: the picker below lists voices for this tag.
-				Every option names an installed voice (or the follow-chat
-				target), so no tag ever needs typing. -->
+		Every option names an installed voice (or the follow-chat
+		target), so no tag ever needs typing. -->
 		<SettingRow
 			name="Voice language"
+			layout={rowLayout}
 			class="voice-pick"
-			labelId="voice-lang-label"
+			labelId="voice-lang-label{idSuffix}"
 		>
 			<div class="voice-pick-row">
 				<select
 					value={voiceLangTag}
-					aria-labelledby="voice-lang-label"
+					aria-labelledby="voice-lang-label{idSuffix}"
 					onchange={(e) => commitLangTag(e.currentTarget.value)}
 				>
 					{#each langOptions as option (option.value)}
@@ -378,24 +309,25 @@
 				</select>
 			</div>
 		</SettingRow>
-		{#if voiceOptions.length > 0}
+		{#if pickerOptions.length > 0}
 			<!-- A row, not a <label>: label clicks yank focus into
-					the select, which fights selecting this text. -->
+			the select, which fights selecting this text. -->
 			<SettingRow
 				name="System voice ({voiceLangTag})"
+				layout={rowLayout}
 				class="voice-pick"
-				labelId="system-voice-label"
+				labelId="system-voice-label{idSuffix}"
 			>
 				<div class="voice-pick-row">
 					<select
 						value={settings.nativeVoiceId ?? ""}
-						aria-labelledby="system-voice-label"
+						aria-labelledby="system-voice-label{idSuffix}"
 						onchange={(e) => {
 							settings.nativeVoiceId = e.currentTarget.value || null;
 						}}
 					>
 						<option value="">{autoLabel}</option>
-						{#each voiceOptions as option (option.id)}
+						{#each pickerOptions as option (option.id)}
 							<option value={option.id}>
 								{option.name}{option.lang.toLowerCase() ===
 								voiceLangTag.toLowerCase()
@@ -404,60 +336,36 @@
 							</option>
 						{/each}
 					</select>
-					<button
-						type="button"
-						class="voice-refresh"
-						title={refreshingVoices ? "Checking…" : "Check for new voices"}
-						aria-label={refreshingVoices
-							? "Checking for new voices"
-							: "Check for new voices"}
-						onclick={() => void loadVoices(true)}
-						disabled={refreshingVoices}
-					>
-						<ActionIcon kind="rerun" />
-					</button>
+					{@render refreshButton()}
 				</div>
 			</SettingRow>
+			{@render addVoices("")}
 		{:else if voicesLoaded}
-			{#if isWindowsShell || isLinuxShell}
-				<p class="note voice-note">
-					No {voiceLangName} voices installed — Auto uses the system default. Install
-					one following the steps above, then check again.
-				</p>
-			{:else}
-				<p class="note voice-note">
-					No premium or enhanced voices installed for {voiceLangTag} — Auto uses your
-					System Voice.
-				</p>
-			{/if}
+			{@render addVoices(noVoicesNote)}
 		{/if}
 	{/if}
 	{#if voiceRefreshNote !== ""}
 		<p class="note" role="status">{voiceRefreshNote}</p>
 	{/if}
+	<!-- The mic toggle lives with the other checkboxes in DefaultsPanel's
+	Messages group, not here under the voice pickers. -->
 {:else if inShell && voiceLoadError && !androidUI}
-	<SettingRow name="Voice engine" layout="stacked">
-		<p class="note" role="alert">
-			System voices are unavailable: {voiceLoadError}
-		</p>
-	</SettingRow>
+	<p class="note" role="alert">
+		System voices are unavailable: {voiceLoadError}
+	</p>
 {:else if !inShell && !androidUI}
-	<SettingRow name="Voice engine" layout="stacked">
-		<p class="note">
-			This browser preview can only use web voices — browsers cannot install
-			voices themselves.
-			{#if isMacBrowser}
-				To download more voices on your Mac: System Settings → Accessibility →
-				Read &amp; Speak → System Voice → Manage Voices, then reload this page.
-			{:else if isWindowsBrowser}
-				To add voices on Windows: Settings → Time &amp; language → Speech →
-				Manage voices → Add voices, then reload this page so the browser picks
-				them up.
-			{:else}
-				Chrome loads its voices over the network: stay online and reload this
-				page so new voices appear (on a managed device an admin may have to
-				allow them).
-			{/if}
-		</p>
-	</SettingRow>
+	<p class="note voice-web">Web voices only in the browser preview.</p>
 {/if}
+
+<style>
+	.voice-add {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem 0.6rem;
+	}
+	/* The window's controls sit at the row's far end. */
+	:global(.windowed) .voice-add {
+		justify-content: flex-end;
+	}
+</style>

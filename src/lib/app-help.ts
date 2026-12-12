@@ -34,7 +34,7 @@ A chat app for language learners: bring your own API key, chat with the model, a
 
 ## Voice
 - Messages can be read aloud with word-by-word highlighting, and dictation types what you say.
-- Voice speed and volume are in Settings → Voice. On a Mac, better voices are installed in System Settings → Accessibility → Read & Speak → System Voice → Manage Voices.
+- Voice speed and volume are in Settings → Voice, and Add voices there opens the system's voice settings. On a Mac, better voices are installed in System Settings → Accessibility → Read & Speak → System Voice → Manage Voices.
 
 ## Chats
 - Chats live in the chat list; messages can be folded, edited, deleted, rerun, or branched into a new chat.

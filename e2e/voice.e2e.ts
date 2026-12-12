@@ -1,5 +1,6 @@
 import { expect, test } from "./fixtures";
-import { seedChat } from "./helpers";
+import { pinMacPlatform, seedChat } from "./helpers";
+import { seedMockShell, seedMockVoices } from "./mock-shell";
 
 test.describe("voice-data", () => {
 	/**
@@ -217,15 +218,20 @@ test.describe("native-fallback", () => {
 		});
 	});
 
-	test("browser settings show the web-voices engine note, not the system picker", async ({
+	test("browser settings show the web-voices note, not the system picker", async ({
 		page
 	}) => {
 		await page.keyboard.press("Meta+,");
 		const panel = page.locator(".settings-panel");
 		await expect(panel).not.toHaveClass(/closed/);
+		// One short line, no install guide (owner, 2026-12-11: no helper text).
 		await expect(
-			panel.getByText("browser preview can only use web voices")
+			panel.getByText("Web voices only in the browser preview.")
 		).toBeVisible();
+		await expect(panel.getByText("System Settings")).toHaveCount(0);
+		await expect(panel.getByRole("button", { name: "Add voices" })).toHaveCount(
+			0
+		);
 		await expect(
 			panel.locator('select[aria-labelledby="system-voice-label"]')
 		).toHaveCount(0);
@@ -397,5 +403,145 @@ test.describe("ios-voice", () => {
 				'.settings-panel .voice-pick select[aria-labelledby="system-voice-label-android"]'
 			)
 		).toHaveValue("com.apple.ttsbundle.Daniel-compact");
+	});
+});
+
+/** More voices come from the system's own settings: one pill opens
+them, no sentence around it (owner, 2026-12-11). */
+test.describe("add-voices", () => {
+	const VOICES = [
+		{
+			id: "fr-fr-x-vlf-local",
+			name: "French (France) 1",
+			lang: "fr-FR",
+			quality: 1
+		},
+		{
+			id: "de-de-x-deb-local",
+			name: "German (Germany) 1",
+			lang: "de-DE",
+			quality: 1
+		}
+	];
+
+	/** Settings, open, in a chat of that language (the voice follows it). */
+	async function openVoiceSettings(
+		page: Parameters<typeof seedChat>[0],
+		lang: "fr" | "ja"
+	): Promise<void> {
+		const hello = { fr: "Bonjour.", ja: "こんにちは。" }[lang];
+		await seedChat(page, [{ role: "assistant", content: hello }], lang, {
+			// A provider that needs no key: Settings opens on Reading.
+			activeProviderId: "deepseek-mac"
+		});
+		await page.goto("/");
+		await expect(page.locator("article.assistant")).toBeVisible({
+			timeout: 60_000
+		});
+		await page.keyboard.press("Meta+,");
+		await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
+	}
+
+	test.describe("phone", () => {
+		test.use({
+			hasTouch: true,
+			userAgent:
+				"Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
+			viewport: { width: 412, height: 915 }
+		});
+
+		test("Add voices opens the text-to-speech settings", async ({ page }) => {
+			await seedMockShell(page);
+			await seedMockVoices(page, VOICES);
+			await openVoiceSettings(page, "fr");
+			const voice = page.locator("#settings-voice");
+			await expect(
+				voice.locator('select[aria-labelledby="system-voice-label-android"]')
+			).toBeVisible();
+			const pill = voice.getByRole("button", { name: "Add voices" });
+			await expect(pill).toHaveClass(/set-action/);
+			// The pill alone: no sentence around it, no note beside it.
+			await expect(voice.getByText("You can add voices")).toHaveCount(0);
+			await expect(voice.locator(".voice-add")).toHaveText("Add voices");
+			await pill.tap();
+			await expect
+				.poll(() =>
+					page.evaluate(
+						() =>
+							(window as unknown as { __voiceSetupOpened: number })
+								.__voiceSetupOpened
+					)
+				)
+				.toBe(1);
+			await expect(voice.getByRole("alert")).toHaveCount(0);
+		});
+
+		test("says so when the settings don't open", async ({ page }) => {
+			await seedMockShell(page);
+			await seedMockVoices(page, VOICES, { openFails: true });
+			await openVoiceSettings(page, "fr");
+			const voice = page.locator("#settings-voice");
+			await voice.getByRole("button", { name: "Add voices" }).tap();
+			await expect(voice.getByRole("alert")).toHaveText(
+				"Couldn't open settings."
+			);
+		});
+
+		test("a language with no voice says so, beside the re-check and the pill", async ({
+			page
+		}) => {
+			await seedMockShell(page);
+			await seedMockVoices(page, VOICES);
+			await openVoiceSettings(page, "ja");
+			const line = page.locator("#settings-voice .voice-add");
+			await expect(line.getByRole("status")).toHaveText(
+				"No ja-JP voices installed."
+			);
+			await expect(
+				line.getByRole("button", { name: "Check for new voices" })
+			).toBeVisible();
+			await expect(
+				line.getByRole("button", { name: "Add voices" })
+			).toBeVisible();
+			await expect(
+				page.locator(
+					'#settings-voice select[aria-labelledby="system-voice-label-android"]'
+				)
+			).toHaveCount(0);
+		});
+	});
+
+	/** The Mac's link only reaches the Accessibility pane: the pill's
+	tooltip names the way on from there, nothing on screen does. */
+	test("the Mac app's pill carries the way to Manage Voices as its tooltip", async ({
+		page
+	}) => {
+		await pinMacPlatform(page);
+		await seedMockShell(page);
+		await seedMockVoices(
+			page,
+			VOICES.map((v) => ({ ...v, quality: 3 }))
+		);
+		await openVoiceSettings(page, "fr");
+		const voice = page.locator("#settings-voice");
+		const pill = voice.getByRole("button", { name: "Add voices" });
+		await expect(pill).toHaveAttribute(
+			"title",
+			"Accessibility → Read & Speak → System Voice → Manage Voices"
+		);
+		await expect(voice.getByText("always read with system voices")).toHaveCount(
+			0
+		);
+		await expect(voice.getByText("Read & Speak")).toHaveCount(0);
+		await pill.click();
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						(window as unknown as { __voiceSetupOpened: number })
+							.__voiceSetupOpened
+				)
+			)
+			.toBe(1);
 	});
 });

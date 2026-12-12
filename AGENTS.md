@@ -176,9 +176,11 @@ metadata` after a dependency change (`licenses.test.ts` fails until
   Swift sidecar.
 - No API downloads Apple voices. The app picks the best installed voice per
   locale and deep-links
-  `x-apple.systempreferences:com.apple.preference.universalaccess`; UI copy
-  prints the in-pane path: Accessibility → Read & Speak → System Voice →
-  Manage Voices. Never write "Spoken Content" (pre-26 name).
+  `x-apple.systempreferences:com.apple.preference.universalaccess` from
+  Settings → Voice → Add voices; that pill's tooltip names the in-pane
+  path (Accessibility → Read & Speak → System Voice → Manage Voices), and
+  nothing on screen does (owner, 2026-12-11: no helper text). Never write
+  "Spoken Content" (pre-26 name).
 
 ## Conventions
 

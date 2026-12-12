@@ -215,6 +215,56 @@ export async function seedMockShell(
 	);
 }
 
+/** A system voice as the shell's `tts_voices` lists it. */
+export interface MockVoice {
+	id: string;
+	name: string;
+	lang: string;
+	quality: number;
+}
+
+/**
+ * The system's voice engine on top of `seedMockShell` (call it after):
+ * `tts_supported` and `tts_voices` answer, speech is accepted in
+ * silence, and `open_voice_settings` counts its calls in
+ * `window.__voiceSetupOpened` (or fails, with `openFails`).
+ */
+export async function seedMockVoices(
+	page: Page,
+	voices: MockVoice[],
+	options: { openFails?: boolean } = {}
+): Promise<void> {
+	await page.addInitScript(
+		(seed: { voices: MockVoice[]; openFails: boolean }) => {
+			const w = window as unknown as {
+				__voiceSetupOpened: number;
+				__TAURI_INTERNALS__: {
+					invoke: (
+						cmd: string,
+						args: Record<string, unknown>
+					) => Promise<unknown>;
+				};
+			};
+			w.__voiceSetupOpened = 0;
+			const shell = w.__TAURI_INTERNALS__;
+			const inner = shell.invoke;
+			shell.invoke = async (cmd, args) => {
+				if (cmd === "tts_supported") return true;
+				if (cmd === "tts_voices") return seed.voices;
+				if (cmd === "open_voice_settings") {
+					if (seed.openFails) throw new Error("settings did not open");
+					w.__voiceSetupOpened++;
+					return null;
+				}
+				if (cmd === "tts_speak") return 1;
+				if (cmd.startsWith("tts_")) return null;
+				return inner(cmd, args);
+			};
+		},
+		{ voices, openFails: options.openFails === true }
+	);
+}
+
 /** Sends the shell's `event` to the page, as the desktop shell would. */
 export async function emitShellEvent(
 	page: Page,
