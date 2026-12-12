@@ -1,17 +1,11 @@
 # Review, 2026-12-11: the owner's call
 
 Settings' action buttons are now the choices' pill (`set-action`,
-`docs/design/settings.md`). Left for the owner, since each is taste:
+`docs/design/settings.md`). The owner said yes to four of the five
+questions the review left (back closes News and Listen, Settings as
+tall as +, Big-word reader a checkbox, the voice notes a pill); they
+shipped the same day. Still his call:
 
-- Back on the phone with the News or Listen panel open still closes the
-  app: they are not back layers (`src/lib/androidBack.ts`).
-- The chat list's Settings button is twice the height of + (88px, by a
-  September decision: `Sidebar.svelte`, "impossible to miss").
-- Big-word reader is the only switch in Settings; every other on/off is
-  a checkbox.
-- The voice notes in Settings are sentences with a link inside ("You
-  can add voices in the Text-to-speech settings."): a pill alone would
-  do (the helper text row below).
 - Phone sliders start 10px in from the names' left edge (room for the
   thumb at zero).
 
@@ -19,8 +13,9 @@ Settings' action buttons are now the choices' pill (`set-action`,
 
 - Done: back with a note card open closes the card, not the app. Back
   closes the topmost open layer first (note card and its reply, note
-  editor, selection bar, menus, Inspect, search, settings, chat list:
-  `src/lib/androidBack.ts`); with nothing open the system back runs.
+  editor, selection bar, menus, Inspect, search, settings, chat list,
+  then the News or Listen panel: `src/lib/androidBack.ts`); with nothing
+  open the system back runs.
 - Done: replying to a note keeps the field above the keyboard. When the
   keyboard covers the word, the card sits on the keyboard instead of by
   the word (`dockAnswerPopover`). The "Apple (on-device)" model no
@@ -59,8 +54,8 @@ To fix:
 - A phrase over 64 characters is starred here and dropped by the server
   with a 204 (`src/lib/phrase-list.ts:21`): the star stays local.
 - Helper text: `DictionaryManager.svelte:157-161`,
-  `settings/VoicePanel.svelte:302-312, 319-321, 423-431`,
-  `ListenPanel.svelte:215-218`, `ReaderView.svelte:104-109`.
+  `ListenPanel.svelte:215-218`, `ReaderView.svelte:104-109` (Settings'
+  voice notes went on 2026-12-11).
 - English in language e2e specs (`e2e/annotation-answer.e2e.ts` and six
   more).
 

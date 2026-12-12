@@ -44,13 +44,26 @@ opens on Reading.
   nothing, the wheel is never read (scrolling past leaves them alone),
   and vertical strokes on a phone scroll the sheet.
 - **Segmented choices** for small sets: theme, style tiles, message
-  color, thinking level, big-word reader, and the provider row.
+  color, thinking level, the big-word reader's ways, and the provider
+  row.
+- **Checkboxes** for every on/off, the big-word reader included (owner,
+  2026-12-11: it was the one switch). No switches.
 - **Actions** (Refresh, Paste, Replace, Add provider, Play sample,
   Manage dictionaries, …) are the same pill as an unselected choice:
   the class `set-action` in `panels.css`, one rule shared with the
   choices. A new button in Settings takes that class, never a look of
-  its own. Links inside a sentence stay links; Gestures, Updates and
-  Licenses are whole rows with a chevron.
+  its own. Gestures, Updates and Licenses are whole rows with a
+  chevron.
+
+No helper text (owner, 2026-12-11). A sentence that only carried a
+button is that button: Voice has one pill, Add voices, which opens the
+system's voice settings (text-to-speech on Android, Speech on Windows,
+Accessibility on the Mac, where the pill's tooltip names the way on to
+Manage Voices, since no link reaches deeper). What stays is status
+and errors, in a few words: "No fr-FR voices installed." (beside the
+re-check and the pill), "Couldn't open settings.", a failed voice
+list. The browser preview, which can open nothing, says "Web voices
+only in the browser preview."
 
 The value is shown once, inside the stepper or at the right of the
 slider's name. Reset is a small link beside the name that only
