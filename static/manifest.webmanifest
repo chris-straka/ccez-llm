@@ -1,6 +1,6 @@
 {
-	"name": "CCEZ Studio",
-	"short_name": "CCEZ",
+	"name": "LLM",
+	"short_name": "LLM",
 	"description": "BYOK chat with language-learner aids",
 	"start_url": ".",
 	"scope": ".",
