@@ -42,10 +42,36 @@ const opts = {
 };
 const [cmd, ...rest] = argv;
 
-if (!cmd || cmd === "help" || cmd === "--help") {
-	console.log(
-		'usage: llm status | ask "text" [--provider id] | annotate "quote" [--in "sentence"] [--lang xx] [--question "…"] | settings …  [--dev] [--json]'
-	);
+if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") {
+	console.log(`Use the desktop app from the terminal without adding to chat history.
+
+Usage: bun scripts/llm.ts <command> [options]
+
+Commands:
+  status                      Check the running app
+  ask <text>                  Ask a question
+  lookup <word> --lang CODE   Search an installed dictionary
+  annotate <quote>            Explain a word or phrase
+  settings get [key]          Read saved settings
+  settings set <key> <value>  Change a setting
+
+Options:
+  --provider ID    Choose a provider for ask or annotate
+  --whole          Wait for the full answer to ask
+  --lang CODE      Set the language for lookup or annotate
+  --in TEXT        Give annotate the surrounding sentence
+  --question TEXT  Ask about a specific part of the quote
+  --json           Print each reply as JSON (except settings)
+  --dev            Use the development app
+  -h, --help       Show this guide
+
+Examples:
+  bun scripts/llm.ts lookup maison --lang fr
+  bun scripts/llm.ts annotate monde --in "Bonjour le monde" --lang fr
+  bun scripts/llm.ts ask "Bonjour" --provider apple
+
+Open the app for chat and dictionary commands. Settings use the local file.
+The Apple provider runs on this Mac. Other providers may receive your text.`);
 	process.exit(cmd ? 0 : 2);
 }
 
