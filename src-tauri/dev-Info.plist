@@ -8,6 +8,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Ccez LLM times the words in your listening drills.</string>
+	<string>LLM times the words in your listening drills.</string>
 </dict>
 </plist>

@@ -130,7 +130,7 @@ test("a follow-up carries the thread; a failure offers Retry", async ({
 	});
 });
 
-test("Esc hides; ⌘↵ opens the thread in Ccez LLM and starts over", async ({
+test("Esc hides; ⌘↵ opens the thread in LLM and starts over", async ({
 	page
 }) => {
 	await ask(page, "東京の天気は？");

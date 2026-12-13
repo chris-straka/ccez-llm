@@ -1,6 +1,6 @@
 /**
  * Build and open the debug app bundle `scripts/drive.ts` drives: a
- * separate "Ccez LLM Dev" app (its own identifier, so its own data and
+ * separate "LLM Dev" app (its own identifier, so its own data and
  * WebKit store, never the installed app's chats or keys), with no
  * link scheme (the installed app keeps ccez-llm:// links) and no
  * updater (it never replaces itself with a release). `open -g` starts
@@ -13,10 +13,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import process from "node:process";
 
-const APP = "src-tauri/target/debug/bundle/macos/Ccez LLM Dev.app";
+const APP = "src-tauri/target/debug/bundle/macos/LLM Dev.app";
 const config = {
 	identifier: "studio.ccez.app.dev",
-	productName: "Ccez LLM Dev",
+	productName: "LLM Dev",
 	// No signed update files: this copy never updates.
 	bundle: { createUpdaterArtifacts: false },
 	// The drive bridge reports back through window.__TAURI__, which
@@ -55,7 +55,7 @@ try {
 	// pgrep exits 1 when nothing matches: not running.
 }
 if (running) {
-	console.log("Ccez LLM Dev is already running; quit it first to relaunch");
+	console.log("LLM Dev is already running; quit it first to relaunch");
 	process.exit(0);
 }
 execFileSync("open", ["-g", APP], { stdio: "inherit" });

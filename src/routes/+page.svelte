@@ -4230,7 +4230,7 @@
 	 * shell the call resolves null — never a toast, never a throw.
 	 */
 	const setSleepClaim = createSleepClaim(
-		() => desktopSleepBlock("Ccez Studio speech or reply streaming"),
+		() => desktopSleepBlock("LLM speech or reply streaming"),
 		(id) => void desktopSleepUnblock(id)
 	);
 	$effect(() => {
@@ -4916,7 +4916,7 @@
 				() => "failed"
 			);
 			if (status === "needs-approval")
-				flashToast("Allow installs from Ccez LLM, then tap again");
+				flashToast("Allow installs from LLM, then tap again");
 		};
 		const maybeCheck = (): void => {
 			if (running || readyApk.path || document.visibilityState !== "visible")
@@ -10441,7 +10441,7 @@
 		}
 	}
 
-	/** Bring one chat up by id (links, the quick Ask's Open in Ccez LLM). */
+	/** Bring one chat up by id (links, the quick Ask's Open in LLM). */
 	function openChatById(chatId: string): void {
 		const exists = chatState.chats.some((c) => c.id === chatId);
 		if (!exists) return;
@@ -15815,7 +15815,7 @@
 </script>
 
 <svelte:head>
-	<title>Ccez LLM</title>
+	<title>LLM</title>
 	{#if devBuild}
 		<!-- Dev builds wear the red-dot logo in the tab so they never
 			read as the release build (release keeps the yellow-dot

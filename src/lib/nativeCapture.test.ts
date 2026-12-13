@@ -21,14 +21,14 @@ describe("capture errors", () => {
 
 	it("keeps the Screen Recording fix verbatim", () => {
 		const denial =
-			"screen capture failed: allow Screen Recording for Ccez LLM, then relaunch and retry";
+			"screen capture failed: allow Screen Recording for LLM, then relaunch and retry";
 		expect(friendlyCaptureError(denial)).toBe(denial);
 	});
 
 	it("arms the settings action only on the denial", () => {
 		expect(
 			isScreenRecordingDenial(
-				"screen capture failed: allow Screen Recording for Ccez LLM, then relaunch and retry"
+				"screen capture failed: allow Screen Recording for LLM, then relaunch and retry"
 			)
 		).toBe(true);
 		expect(isScreenRecordingDenial("no capturable window is on screen")).toBe(

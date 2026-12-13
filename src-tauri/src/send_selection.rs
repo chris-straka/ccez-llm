@@ -1,4 +1,4 @@
-//! Windows "send text to Ccez LLM": the desktop counterpart of
+//! Windows "send text to LLM": the desktop counterpart of
 //! Android's share target and PROCESS_TEXT actions. NSIS installs carry
 //! no package identity, so the Windows Share sheet cannot list the app
 //! (share targets need MSIX); a global chord does the job instead.

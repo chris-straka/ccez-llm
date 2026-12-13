@@ -69,14 +69,14 @@ fn sep<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<PredefinedMenuItem<R>> {
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let app_menu = Submenu::with_items(
         app,
-        "Ccez LLM",
+        "LLM",
         true,
         &[
             &PredefinedMenuItem::about(
                 app,
                 None,
                 Some(AboutMetadata {
-                    name: Some("Ccez LLM".into()),
+                    name: Some("LLM".into()),
                     ..Default::default()
                 }),
             )?,

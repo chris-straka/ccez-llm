@@ -1,4 +1,4 @@
-# Ccez LLM: how the app works
+# LLM: how the app works
 
 A chat app for language learners: bring your own API key, chat with the model, and study the replies.
 

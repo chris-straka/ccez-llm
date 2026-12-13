@@ -114,7 +114,7 @@ if (!DRY) {
 
 run(`git add ${versionFiles.join(" ")}`);
 run(`git commit -m "Release ${tag}"`);
-run(`git tag -a ${tag} -m "Ccez LLM ${tag}"`);
+run(`git tag -a ${tag} -m "LLM ${tag}"`);
 run(`git push origin HEAD`);
 run(`git push origin ${tag}`);
 console.log(

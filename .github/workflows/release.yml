@@ -255,7 +255,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           path: bundles
-      # Human-readable asset names: Tauri names bundles `Ccez LLM <ver> <arch>`
+      # Human-readable asset names: Tauri names bundles `LLM <ver> <arch>`
       # with a different arch word per OS (aarch64/amd64/x64/arm64), which no
       # downloader can decode at a glance. This step copies every bundle into
       # release-assets/ under its clean name. Signatures sign file contents,
@@ -278,11 +278,11 @@ jobs:
           # suffixes (not version-pinned regexes) survive version bumps.
           RULES = [
               ("bundle-macos-aarch64", "_aarch64.dmg", "CcezLLM-macos-apple-silicon.dmg"),
-              ("bundle-macos-aarch64", "Ccez LLM.app.tar.gz.sig", "CcezLLM-macos-apple-silicon.app.tar.gz.sig"),
-              ("bundle-macos-aarch64", "Ccez LLM.app.tar.gz", "CcezLLM-macos-apple-silicon.app.tar.gz"),
+              ("bundle-macos-aarch64", "LLM.app.tar.gz.sig", "CcezLLM-macos-apple-silicon.app.tar.gz.sig"),
+              ("bundle-macos-aarch64", "LLM.app.tar.gz", "CcezLLM-macos-apple-silicon.app.tar.gz"),
               ("bundle-macos-x86_64", "_x64.dmg", "CcezLLM-macos-intel.dmg"),
-              ("bundle-macos-x86_64", "Ccez LLM.app.tar.gz.sig", "CcezLLM-macos-intel.app.tar.gz.sig"),
-              ("bundle-macos-x86_64", "Ccez LLM.app.tar.gz", "CcezLLM-macos-intel.app.tar.gz"),
+              ("bundle-macos-x86_64", "LLM.app.tar.gz.sig", "CcezLLM-macos-intel.app.tar.gz.sig"),
+              ("bundle-macos-x86_64", "LLM.app.tar.gz", "CcezLLM-macos-intel.app.tar.gz"),
               ("bundle-windows-x64", "-setup.exe.sig", "CcezLLM-windows-x64-setup.exe.sig"),
               ("bundle-windows-x64", "-setup.exe", "CcezLLM-windows-x64-setup.exe"),
               ("bundle-windows-arm64", "-setup.exe.sig", "CcezLLM-windows-arm64-setup.exe.sig"),
@@ -341,7 +341,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          name: "Ccez LLM ${{ github.ref_name }}"
+          name: "LLM ${{ github.ref_name }}"
           draft: true
           files: release-assets/*
       # Updater manifest: `tauri build` writes no latest.json of its own

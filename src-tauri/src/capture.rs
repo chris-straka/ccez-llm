@@ -144,8 +144,7 @@ pub fn capture_failure_message(stderr: &str) -> String {
     {
         return "saved capture area is off screen: set it again with Shift+Cmd+U".to_string();
     }
-    "screen capture failed: allow Screen Recording for Ccez LLM, then relaunch and retry"
-        .to_string()
+    "screen capture failed: allow Screen Recording for LLM, then relaunch and retry".to_string()
 }
 
 /// Rect-path failure message: the same decision as
@@ -747,7 +746,7 @@ mod tests {
     fn rect_failure_keeps_recording_fix_for_denials() {
         assert_eq!(
             super::capture_rect_failure_message(10, 20, 300, 150, ""),
-            "screen capture failed: allow Screen Recording for Ccez LLM, then relaunch and retry"
+            "screen capture failed: allow Screen Recording for LLM, then relaunch and retry"
         );
     }
 
@@ -755,7 +754,7 @@ mod tests {
     fn failure_keeps_screen_recording_fix_for_denials() {
         assert_eq!(
             super::capture_failure_message(""),
-            "screen capture failed: allow Screen Recording for Ccez LLM, then relaunch and retry"
+            "screen capture failed: allow Screen Recording for LLM, then relaunch and retry"
         );
     }
 }

@@ -73,7 +73,7 @@ describe("studySheetMarkdown", () => {
 		const md = studySheetMarkdown("French verbs", lines);
 		expect(md).toContain("# French verbs");
 		expect(md).toContain("## You\n\nExplain être");
-		expect(md).toContain("## Ccez\n\nÊtre means to be.");
+		expect(md).toContain("## LLM\n\nÊtre means to be.");
 		expect(md).toContain("2 messages");
 	});
 

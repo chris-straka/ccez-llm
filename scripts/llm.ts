@@ -10,7 +10,7 @@
  *   bun scripts/llm.ts annotate "word or phrase" [--in "sentence"] [--lang fr] [--question "…"] [--provider id]
  *   bun scripts/llm.ts lookup "word" --lang fr   (the installed dictionary's hits)
  *   bun scripts/llm.ts settings get|set …      (scripts/settings.ts)
- *   --dev  the dev app (Ccez LLM Dev);  --json  every line as it comes
+ *   --dev  the dev app (LLM Dev);  --json  every line as it comes
  */
 import { homedir, platform } from "node:os";
 import { join } from "node:path";

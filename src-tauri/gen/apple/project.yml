@@ -10,7 +10,7 @@ configs:
 settingGroups:
   app:
     base:
-      PRODUCT_NAME: Ccez LLM
+      PRODUCT_NAME: LLM
       PRODUCT_BUNDLE_IDENTIFIER: studio.ccez.app
 targetTemplates:
   app:
@@ -98,7 +98,7 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
-  # Share sheet target: "Ccez LLM" in any app's Share menu sends the
+  # Share sheet target: "LLM" in any app's Share menu sends the
   # shared text or link into a new prompt, the iOS counterpart of
   # Android's ACTION_SEND share target and PROCESS_TEXT actions.
   ccez-llm_Share:
@@ -109,7 +109,7 @@ targets:
     info:
       path: ShareExtension/Info.plist
       properties:
-        CFBundleDisplayName: Ccez LLM
+        CFBundleDisplayName: LLM
         CFBundleShortVersionString: "0.78.0"
         CFBundleVersion: "0.78.0"
         NSExtension:

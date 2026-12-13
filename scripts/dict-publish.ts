@@ -61,7 +61,7 @@ const credits = [
 	.map((s) => `- ${s.name}, ${s.license}: ${s.url}`)
 	.join("\n");
 const notes =
-	"Dictionary packs for Ccez LLM's word cards. The app downloads a " +
+	"Dictionary packs for LLM's word cards. The app downloads a " +
 	"language's pack the first time a word in it is annotated; these are " +
 	"not app builds.\n\nSources:\n" +
 	credits;

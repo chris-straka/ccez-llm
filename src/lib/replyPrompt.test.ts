@@ -16,7 +16,7 @@ describe("replySystemPrompt", () => {
 		const prompt = replySystemPrompt(settings, null, undefined);
 		expect(prompt).toContain(LOOKUP_CAPABILITY_HINT);
 		// fetch_url serves the app's guide on demand there.
-		expect(prompt).not.toContain("# Ccez LLM: how the app works");
+		expect(prompt).not.toContain("# LLM: how the app works");
 	});
 
 	it("tells DeepSeek it searches itself and carries the app's guide", () => {
@@ -26,7 +26,7 @@ describe("replySystemPrompt", () => {
 			const prompt = replySystemPrompt(settings, null, undefined);
 			expect(prompt, id).toContain(DEEPSEEK_LOOKUP_HINT);
 			expect(prompt).not.toContain("fetch_url");
-			expect(prompt).toContain("# Ccez LLM: how the app works");
+			expect(prompt).toContain("# LLM: how the app works");
 		}
 	});
 

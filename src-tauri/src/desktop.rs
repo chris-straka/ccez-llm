@@ -363,7 +363,7 @@ pub fn study_sheet_markdown(title: &str, messages: &[StudyLine]) -> String {
         .map(|m| {
             let heading = match m.role.as_str() {
                 "user" => "You",
-                "assistant" => "Ccez",
+                "assistant" => "LLM",
                 other => other,
             };
             (heading, m.content.trim().to_string())
@@ -371,7 +371,7 @@ pub fn study_sheet_markdown(title: &str, messages: &[StudyLine]) -> String {
         .filter(|(_, text)| !text.is_empty())
         .collect();
     let mut out = format!(
-        "# {title}\n\n*Ccez LLM study sheet — {} message{}.*\n",
+        "# {title}\n\n*LLM study sheet — {} message{}.*\n",
         kept.len(),
         if kept.len() == 1 { "" } else { "s" }
     );
@@ -574,7 +574,7 @@ fn engage_sleep_guard(reason: &str) -> Result<(), String> {
         let child = std::process::Command::new("systemd-inhibit")
             .args([
                 "--what=sleep:idle",
-                "--who=Ccez LLM",
+                "--who=LLM",
                 "--why",
                 reason,
                 "--mode=block",
@@ -702,14 +702,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, TRAY_SHOW_ID, "Show Ccez LLM", true, None::<&str>)?,
+            &MenuItem::with_id(app, TRAY_SHOW_ID, "Show LLM", true, None::<&str>)?,
             &MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?,
         ],
     )?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
-        .tooltip(format!("Ccez LLM ({SUMMON_SHORTCUT_LABEL} to summon)"))
+        .tooltip(format!("LLM ({SUMMON_SHORTCUT_LABEL} to summon)"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -1070,7 +1070,7 @@ mod tests {
         );
         assert!(md.contains("# French verbs"), "{md}");
         assert!(md.contains("## You\n\nExplain être"), "{md}");
-        assert!(md.contains("## Ccez\n\nÊtre means to be."), "{md}");
+        assert!(md.contains("## LLM\n\nÊtre means to be."), "{md}");
         assert!(md.contains("2 messages"), "{md}");
     }
 

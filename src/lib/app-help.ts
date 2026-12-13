@@ -17,7 +17,7 @@ import {
 export const APP_HELP_URL = "https://ccez-llm.invalid/help";
 
 /** The part no registry holds: what the app is and how its flows go. */
-const GUIDE = `# Ccez LLM: how the app works
+const GUIDE = `# LLM: how the app works
 
 A chat app for language learners: bring your own API key, chat with the model, and study the replies.
 

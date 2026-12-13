@@ -1,7 +1,7 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Ccez LLM
+Name=LLM
 GenericName=Language-learning chat client
 Comment=BYOK desktop chatbot with language-learner aids (Tauri + SvelteKit)
 Exec=ccez-llm %U

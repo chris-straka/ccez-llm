@@ -11,9 +11,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Ccez LLM uses the microphone to dictate messages.</string>
+	<string>LLM uses the microphone to dictate messages.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Ccez LLM transcribes your dictation into the prompt and times the words in your listening drills.</string>
+	<string>LLM transcribes your dictation into the prompt and times the words in your listening drills.</string>
 	<!-- The browser pane (browser.rs) opens plain-http pages as Safari
 	does, marked Not secure; without this, App Transport Security
 	stopped them loading and the tab spun for good. Web views only:

@@ -1,6 +1,6 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
-	"productName": "Ccez LLM",
+	"productName": "LLM",
 	"version": "0.78.0",
 	"identifier": "studio.ccez.app",
 	"build": {
@@ -48,7 +48,7 @@
 		"createUpdaterArtifacts": true,
 		"category": "Education",
 		"shortDescription": "BYOK desktop chatbot with language-learner aids",
-		"longDescription": "Ccez LLM is a Tauri + SvelteKit desktop chatbot with language-learner aids.",
+		"longDescription": "LLM is a Tauri + SvelteKit desktop chatbot with language-learner aids.",
 		"macOS": {
 			"hardenedRuntime": false
 		},
@@ -75,7 +75,7 @@
 				"languages": ["English"],
 				"displayLanguageSelector": false,
 				"compression": "lzma",
-				"startMenuFolder": "Ccez LLM"
+				"startMenuFolder": "LLM"
 			}
 		},
 		"android": {

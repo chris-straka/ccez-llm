@@ -67,7 +67,7 @@ renders it and gives Escape to it first. -->
 	</div>
 
 	<section class="lic-group">
-		<h3>Ccez LLM</h3>
+		<h3>LLM</h3>
 		<p>{APP_LICENSE}</p>
 	</section>
 

@@ -17,12 +17,12 @@ a direct `.app` child so the print rule keeps matching. -->
 <section id="study-sheet-print" aria-hidden="true">
 	<h1>{title}</h1>
 	<p class="sheet-sub">
-		Ccez LLM study sheet — {messages.length} message{messages.length === 1
+		LLM study sheet — {messages.length} message{messages.length === 1
 			? ""
 			: "s"}.
 	</p>
 	{#each messages as msg (msg.id)}
-		<h2>{msg.role === "user" ? "You" : "Ccez"}</h2>
+		<h2>{msg.role === "user" ? "You" : "LLM"}</h2>
 		<p>{msg.content}</p>
 	{/each}
 </section>

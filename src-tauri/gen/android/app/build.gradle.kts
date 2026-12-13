@@ -49,8 +49,8 @@ android {
             // in tauri.conf.json): its own launcher label tells the two
             // icons apart. The CLI owns the suffix line above; it leaves
             // these alone.
-            resValue("string", "app_name", "Ccez LLM Dev")
-            resValue("string", "main_activity_title", "Ccez LLM Dev")
+            resValue("string", "app_name", "LLM Dev")
+            resValue("string", "main_activity_title", "LLM Dev")
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true

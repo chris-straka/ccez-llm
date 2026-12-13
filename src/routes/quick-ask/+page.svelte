@@ -3,7 +3,7 @@ of the screen, shaped like Spotlight. Empty, it is just the field; the window gr
 with the thread (up to a cap, then the thread scrolls). A question goes to
 the main window, which answers with the chosen provider and files the
 thread (`$lib/quickAsk`); this route only shows the thread and sends what
-is typed. Enter asks, ⌘Enter carries on in Ccez LLM, ⌘N starts over, Escape
+is typed. Enter asks, ⌘Enter carries on in LLM, ⌘N starts over, Escape
 hides; a thread left five minutes starts over when the window opens again.
 Outside the shell the route renders a note. -->
 <script lang="ts">
@@ -71,7 +71,7 @@ Outside the shell the route renders a note. -->
 		}).catch(() =>
 			update(id, (t) => ({
 				...t,
-				failed: "Ccez LLM isn't answering.",
+				failed: "LLM isn't answering.",
 				done: true
 			}))
 		);
@@ -355,7 +355,7 @@ Outside the shell the route renders a note. -->
 			</section>
 			<footer>
 				<button type="button" class="key" onclick={() => void carryOn()}
-					><kbd>{mac ? "⌘" : "Ctrl"}↵</kbd> Open in Ccez LLM</button
+					><kbd>{mac ? "⌘" : "Ctrl"}↵</kbd> Open in LLM</button
 				>
 				<button type="button" class="key" onclick={startOver}
 					><kbd>{mac ? "⌘" : "Ctrl"}N</kbd> New</button

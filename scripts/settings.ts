@@ -7,7 +7,7 @@
 //   bun scripts/settings.ts [--dev] set <key> <value>
 // Keys take dots for nesting (providers.openai.model). A value is read
 // as JSON when it parses (true, 1.5, "x", [..]) and as text otherwise;
-// it must keep the type the setting has. --dev targets "Ccez LLM Dev".
+// it must keep the type the setting has. --dev targets "LLM Dev".
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
