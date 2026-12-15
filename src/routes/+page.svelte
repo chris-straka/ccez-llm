@@ -70,6 +70,7 @@
 	import {
 		loadSettings,
 		saveSettings,
+		createSettingsSaver,
 		activeThinkingSupport,
 		activeThinkingId,
 		resolveTheme,
@@ -87,8 +88,7 @@
 		FULLBLEED_FONT_SCALE,
 		HYPHENATE_FONT_SCALE,
 		PROMPT_IDLE_ALWAYS,
-		PROMPT_IDLE_NEVER,
-		type AppSettings
+		PROMPT_IDLE_NEVER
 	} from "$lib/settings";
 	import { settingsFileEdit, settingsForFile } from "$lib/settings-file";
 	import { serveAgent } from "$lib/agent";
@@ -759,19 +759,16 @@
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
 	let skipFirstSave = true;
 	$effect(() => {
-		const snapshot = $state.snapshot(settings);
+		// Subscribe to nested changes now. The writer snapshots after hydration.
+		$state.snapshot(settings);
 		if (skipFirstSave) {
 			skipFirstSave = false;
 			return;
 		}
 		if (saveTimer) clearTimeout(saveTimer);
-		pendingSettings = snapshot;
 		saveTimer = setTimeout(() => {
 			saveTimer = null;
-			pendingSettings = null;
-			// The top-of-effect snapshot (a synchronous settings read, so
-			// the effect subscribes) freezes the debounced save.
-			saveSettingsNow(snapshot);
+			void saveSettingsNow();
 		}, 400);
 		return () => {
 			if (saveTimer) {
@@ -780,17 +777,13 @@
 			}
 		};
 	});
-	/** The debounced save still waiting, if any. */
-	let pendingSettings: AppSettings | null = null;
 	/** Leaving the app (quit, swipe-away, tab close) saves at once: a
 	change in the last 400ms would otherwise die with the page. */
 	function flushSettingsSave(): void {
-		if (!saveTimer || !pendingSettings) return;
+		if (!saveTimer) return;
 		clearTimeout(saveTimer);
 		saveTimer = null;
-		const snapshot = pendingSettings;
-		pendingSettings = null;
-		saveSettingsNow(snapshot);
+		void saveSettingsNow();
 	}
 
 	const useMock = mockProviderEnabled();
@@ -8140,8 +8133,8 @@
 	 * must use this: a bare saveSettings(settings) would write live
 	 * in-memory keys to disk next to the stored copy.
 	 */
-	function saveSettingsNow(source?: AppSettings): void {
-		const live = source ?? $state.snapshot(settings);
+	const saveSettingsNow = createSettingsSaver(providerKeys.ready, async () => {
+		const live = $state.snapshot(settings);
 		// Offline parking is session state: disk keeps the parked-from
 		// provider, so a reload while offline can't strand the user on
 		// the on-device fallback (the mount re-parks if still offline).
@@ -8150,14 +8143,12 @@
 			live.activeProviderId === OFFLINE_FALLBACK_ID
 				? { ...live, activeProviderId: offlineParkedFrom }
 				: live;
-		void (async () => {
-			await persistSecrets(snapshot);
-			saveSettings(
-				(await secretsSurviveReload()) ? withBlankedKeys(snapshot) : snapshot
-			);
-			void writeSettingsFile(settingsForFile(snapshot));
-		})();
-	}
+		await persistSecrets(snapshot);
+		saveSettings(
+			(await secretsSurviveReload()) ? withBlankedKeys(snapshot) : snapshot
+		);
+		await writeSettingsFile(settingsForFile(snapshot));
+	});
 
 	/**
 	 * Settings edited from the command line (`scripts/settings.ts`):
@@ -8170,16 +8161,17 @@
 			const edit = settingsFileEdit(raw, $state.snapshot(settings));
 			if (edit) Object.assign(settings, edit);
 		};
+		await providerKeys.ready;
 		const watched = await watchSettingsFile(apply);
 		if (!watched) return;
 		if (watched.now !== null) apply(watched.now);
 		// The file now matches the app (the backend skipped the saves
 		// made before this read).
-		saveSettingsNow();
+		void saveSettingsNow();
 	}
 
 	function persistSettings() {
-		saveSettingsNow();
+		void saveSettingsNow();
 	}
 
 	/**
@@ -15338,7 +15330,7 @@
 		void listenAreaPicked((pick: AreaPick) => {
 			if (pick.clear) {
 				settings.captureArea = null;
-				saveSettingsNow();
+				void saveSettingsNow();
 				flashToast("Capture area cleared.");
 				return;
 			}
@@ -15349,7 +15341,7 @@
 					width: Math.round(pick.rect.width),
 					height: Math.round(pick.rect.height)
 				};
-				saveSettingsNow();
+				void saveSettingsNow();
 				flashToast("Capture area saved.");
 			}
 		});

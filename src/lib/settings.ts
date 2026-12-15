@@ -1081,6 +1081,20 @@ export function loadSettings(store?: KeyValueStore): AppSettings {
 	}
 }
 
+/** A slow keychain write must finish before the next save can check
+the stored keys or replace the settings file. Read live settings inside
+the queued callback so even a launch-time save sees the hydrated keys. */
+export function createSettingsSaver(
+	ready: Promise<void>,
+	write: () => Promise<void>
+): () => Promise<void> {
+	let tail = ready;
+	return () => {
+		tail = tail.then(write).catch(() => reportSaveFailure());
+		return tail;
+	};
+}
+
 export function saveSettings(
 	settings: AppSettings,
 	store?: KeyValueStore

@@ -5,6 +5,7 @@ import {
 	envProviderDefaults,
 	loadSettings,
 	saveSettings,
+	createSettingsSaver,
 	memoryStore,
 	CHAT_WIDTH_DEFAULT,
 	CHAT_WIDTH_MAX,
@@ -51,6 +52,36 @@ function blankSettings() {
 }
 
 describe("settings", () => {
+	it("waits for key hydration and saves the latest state after a slow write", async () => {
+		let hydrate!: () => void;
+		let finish!: () => void;
+		const ready = new Promise<void>((resolve) => {
+			hydrate = resolve;
+		});
+		const slow = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		let current = "loading";
+		const writes: string[] = [];
+		const save = createSettingsSaver(ready, async () => {
+			const value = current;
+			if (value === "first") await slow;
+			writes.push(value);
+		});
+		const first = save();
+		await Promise.resolve();
+		expect(writes).toEqual([]);
+		current = "first";
+		hydrate();
+		await Promise.resolve();
+		current = "second";
+		const second = save();
+		await Promise.resolve();
+		finish();
+		await Promise.all([first, second]);
+		expect(writes).toEqual(["first", "second"]);
+	});
+
 	it("defaults text size to 1 and backfills/clamps old saves", () => {
 		expect(defaultSettings().fontScale).toBe(1);
 		const s = blankSettings();
