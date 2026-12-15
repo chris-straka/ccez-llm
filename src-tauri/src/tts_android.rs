@@ -121,6 +121,20 @@ pub fn supported() -> bool {
     .unwrap_or(false)
 }
 
+pub fn prewarm(lang: &str) {
+    let _ = with_env("prewarm", |env, cls| {
+        let lang = jstr(env, lang)?;
+        env.call_static_method(
+            cls,
+            "prewarm",
+            "(Ljava/lang/String;)V",
+            &[JValue::from(&lang)],
+        )
+        .map_err(|e| format!("prewarm() failed: {e:?}"))?;
+        Ok(())
+    });
+}
+
 pub fn speak(
     app: &AppHandle,
     text: String,

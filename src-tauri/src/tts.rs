@@ -1064,6 +1064,8 @@ mod rate_tests {
 pub fn tts_prewarm(app: AppHandle, lang: String, voice: Option<String>) {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     imp::prewarm(&app, lang, voice);
+    #[cfg(target_os = "android")]
+    super::tts_android::prewarm(&lang);
     #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let _ = (app, lang, voice);
 }

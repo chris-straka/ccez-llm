@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit
  */
 object Tts {
     private lateinit var appContext: Context
+    private val mac by lazy { uk.ccez.voice.MacVoice(appContext) }
     private val main = Handler(Looper.getMainLooper())
 
     /** Main thread only. Null until the first speak initializes it. */
@@ -153,6 +154,11 @@ object Tts {
         }
     }
 
+    @JvmStatic
+    fun prewarm(lang: String) {
+        uk.ccez.voice.MacVoice.warm(appContext, lang)
+    }
+
     /**
      * Queue [text] for speech, flushing anything in flight (Skip semantics).
      * Never blocks the caller; completion arrives via [nativeOnTtsDone].
@@ -161,50 +167,59 @@ object Tts {
     fun speak(text: String, lang: String, voiceName: String?, id: Long, rate: Float) {
         main.post {
             ensure()
-            val tts = engine
-            if (tts == null) {
-                nativeOnTtsDone(id, "engine unavailable")
-                return@post
+            runCatching { engine?.stop() }
+            val speed = if (Locale.forLanguageTag(lang).language == "zh") 0.9f * rate else rate
+            mac.say(text, lang, speed, done = { finished ->
+                nativeOnTtsDone(id, if (finished) null else "canceled")
+            }) { speakLocal(text, lang, voiceName, id, rate) }
+        }
+    }
+
+    private fun speakLocal(text: String, lang: String, voiceName: String?, id: Long, rate: Float) {
+        val tts = engine
+        if (tts == null) {
+            nativeOnTtsDone(id, "engine unavailable")
+            return
+        }
+        val locale = try {
+            Locale.forLanguageTag(lang)
+        } catch (_: Exception) {
+            Locale.getDefault()
+        }
+        try {
+            if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
+                tts.language = locale
             }
-            val locale = try {
-                Locale.forLanguageTag(lang)
-            } catch (_: Exception) {
-                Locale.getDefault()
-            }
+        } catch (_: Exception) {
+            // Engine default stands in; still speak.
+        }
+        tuneFor(tts, locale, rate)
+        if (voiceName != null) {
             try {
-                if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
-                    tts.language = locale
-                }
+                // The pinned voice only applies to its own language:
+                // assigning it blindly would drag every segment into
+                // one voice and kill multilingual switching. Other
+                // languages keep the locale routing above.
+                tts.voices
+                    ?.firstOrNull {
+                        it.name == voiceName && it.locale.language == locale.language
+                    }
+                    ?.let { tts.voice = it }
             } catch (_: Exception) {
-                // Engine default stands in; still speak.
+                // Named voice gone; engine default stands in.
             }
-            tuneFor(tts, locale, rate)
-            if (voiceName != null) {
-                try {
-                    // The pinned voice only applies to its own language:
-                    // assigning it blindly would drag every segment into
-                    // one voice and kill multilingual switching. Other
-                    // languages keep the locale routing above.
-                    tts.voices
-                        ?.firstOrNull {
-                            it.name == voiceName && it.locale.language == locale.language
-                        }
-                        ?.let { tts.voice = it }
-                } catch (_: Exception) {
-                    // Named voice gone; engine default stands in.
-                }
-            }
-            try {
-                tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id.toString())
-            } catch (_: Exception) {
-                nativeOnTtsDone(id, "speak failed")
-            }
+        }
+        try {
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id.toString())
+        } catch (_: Exception) {
+            nativeOnTtsDone(id, "speak failed")
         }
     }
 
     @JvmStatic
     fun stop() {
         main.post {
+            mac.stop()
             try {
                 engine?.stop()
             } catch (_: Exception) {
