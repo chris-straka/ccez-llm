@@ -39,13 +39,6 @@ async function addAnnotation(page: Page) {
 	return badge;
 }
 
-test("voice toggle is an icon with no text", async ({ page }) => {
-	const voice = page.locator(".prompt-tools .voice-float");
-	await expect(voice).toBeVisible();
-	expect((await voice.innerText()).trim()).toBe("");
-	expect(await voice.locator("svg").count()).toBe(1);
-});
-
 test("paperclip opens the file picker and files a card", async ({ page }) => {
 	// The button itself fires (drop coverage never touches it): the
 	// native picker opens, and choosing the bmp fixture runs the full

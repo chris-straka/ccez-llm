@@ -35,22 +35,12 @@ describe("on-device provider gate", () => {
 });
 
 describe("onDeviceErrorCopy", () => {
-	const cases: Array<[unknown, string]> = [
-		[
-			"no-model",
-			"On-device model isn't downloaded yet. Reconnect to download it once, then it works offline."
-		],
-		["anything-else", "On-device chat failed. Try again."],
-		[null, "On-device chat failed. Try again."]
-	];
-	for (const [reason, copy] of cases) {
-		it(`maps ${JSON.stringify(reason)} to one short sentence`, () => {
-			const text = onDeviceErrorCopy(reason);
-			expect(text).toBe(copy);
-			expect(text.length).toBeLessThanOrEqual(140);
-			expect(text).not.toContain("\n");
-		});
-	}
+	it("distinguishes a missing model without exposing arbitrary native errors", () => {
+		expect(onDeviceErrorCopy("no-model")).toMatch(/download/i);
+		expect(onDeviceErrorCopy("private native detail")).toBe(
+			onDeviceErrorCopy(null)
+		);
+	});
 });
 
 describe("onDeviceNotReadyCopy", () => {

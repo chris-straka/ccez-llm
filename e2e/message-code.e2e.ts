@@ -154,6 +154,8 @@ test("right-click toggles the code fold, left-click unfolds, staying silent", as
 	await pre.click({ button: "right" });
 	await expect(block).toHaveAttribute("data-folded", "1");
 	await expect(pre).toBeHidden();
+	await expect(block.locator(".ccez-code-copy")).toBeHidden();
+	await expect(block.locator(".ccez-code-run")).toBeHidden();
 	await page.waitForTimeout(500);
 	await expect(
 		page.locator("article.speaking, article.speaking-sel")

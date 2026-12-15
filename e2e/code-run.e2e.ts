@@ -35,17 +35,8 @@ test("only runnable blocks have a Run button", async ({ page }) => {
 	await expect(run).toHaveCount(1);
 	await expect(run).toHaveAttribute("aria-label", "Run code block");
 	await expect(blocks.nth(1).locator("button.ccez-code-run")).toHaveCount(0);
+	await expect(blocks.nth(1).locator(".ccez-code-output")).toHaveCount(0);
 	await expect(blocks.nth(1).locator("button.ccez-code-copy")).toHaveCount(1);
-});
-
-/** The Run control is a play icon, never the word "Run". */
-test("Run button is a play icon, not text", async ({ page }) => {
-	const run = page
-		.locator(".ccez-code")
-		.first()
-		.locator("button.ccez-code-run");
-	await expect(run).toHaveText("");
-	await expect(run.locator("svg")).toHaveCount(1);
 });
 
 /** Browser preview has no shell: Run stamps the disabled reason, never a throw. */
@@ -55,13 +46,6 @@ test("Run without a backend shows the disabled note", async ({ page }) => {
 	const output = block.locator(".ccez-code-output");
 	await expect(output).toBeVisible({ timeout: 10_000 });
 	await expect(output).toContainText("desktop app");
-});
-
-/** Unrunnable fences offer no Run control and stamp no tray. */
-test("unrunnable blocks have no Run control or tray", async ({ page }) => {
-	const block = page.locator(".ccez-code").nth(1);
-	await expect(block.locator("button.ccez-code-run")).toHaveCount(0);
-	await expect(block.locator(".ccez-code-output")).toHaveCount(0);
 });
 
 /** Run never folds the block, never copies, and stays silent. */

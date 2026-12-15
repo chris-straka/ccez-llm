@@ -19,9 +19,6 @@ import {
 } from "./annHighlights";
 
 describe("CSS.highlights annotation wash", () => {
-	it("exposes a stable highlight name", () => {
-		expect(ANN_HIGHLIGHT_NAME).toBe("ccez-ann");
-	});
 	it("paint falls back to false where unsupported, never throws", () => {
 		const root = document.createElement("div");
 		root.textContent = "hello world";

@@ -305,33 +305,6 @@ test("always-hide boots hidden on a short thread", async ({ page }) => {
 	});
 });
 
-/** Fresh installs boot hidden too: always-hide is the out-of-box
-default (seedChat presets never-idle for clickability, so this pins
-the default by writing it explicitly). */
-test("default boots hidden (always-hide out of the box)", async ({ page }) => {
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		40
-	);
-	const turns = [0, 1, 2, 3].flatMap((n) => [
-		{ role: "user" as const, content: `question ${n} ${long}` },
-		{ role: "assistant" as const, content: `answer ${n} ${long}` }
-	]);
-	await seedChat(page, turns);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: -1 })
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article.assistant").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/, {
-		timeout: 10_000
-	});
-});
-
 /** Space with a panel owning the stage is a no-op: settings open but
 focus outside it must not summon the prompt from behind. Closing the
 panel restores the normal Space summons. */

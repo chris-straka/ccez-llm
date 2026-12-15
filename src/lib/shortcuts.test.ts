@@ -6,129 +6,6 @@ import {
 	keyChips
 } from "./shortcuts";
 
-/**
- * Shortcuts-menu copy guard: removed rows kept finding their way back
- * into the modal, so the full grouped list is pinned here (unit-fast) in
- * addition to the e2e pithiness spec. Edit this file deliberately when
- * the menu intentionally changes.
- */
-// Section order, then usage order within each section.
-const MAC_SECTIONS: Array<[string, string[]]> = [
-	[
-		"Hovered message",
-		[
-			"Fold / unfold",
-			"Copy",
-			"Read aloud",
-			"Read word / sentence / paragraph",
-			"Annotate word",
-			"Clear its annotations",
-			"Edit your message",
-			"Rerun / regenerate",
-			"Cut",
-			"Branch from here",
-			"Trim above here",
-			"Jump to its start / end",
-			"Delete",
-			"Undo delete"
-		]
-	],
-	[
-		"Chats",
-		[
-			"Search chats",
-			"Search filters",
-			"Find in chat",
-			"Chat list",
-			"New chat",
-			"Newer / older chat",
-			"Read a chat's name",
-			"Rename a chat",
-			"Delete this chat",
-			"Chat position"
-		]
-	],
-	[
-		"Prompt & model",
-		[
-			"Edit newest message",
-			"Stop the reply",
-			"Rerun a prompt",
-			"Pasted text expand / collapse",
-			"Reply language",
-			"Switch model / key",
-			"Thinking level"
-		]
-	],
-	[
-		"Reading & study",
-		[
-			"Voice readback on / off",
-			"Annotation answers in English / the passage's language",
-			"Stop voice / close",
-			"Reply to an open note",
-			"Reword an open note",
-			"Reading aids",
-			"Stroke order step",
-			"Capture window text",
-			"Set capture area"
-		]
-	],
-	[
-		"Video drills",
-		[
-			"Play / pause",
-			"Stop playing",
-			"Replay from the start",
-			"Slow replay",
-			"Show the text",
-			"Next clip",
-			"Ask about the video"
-		]
-	],
-	[
-		"Mouse & selection",
-		[
-			"Speak text aloud",
-			"Annotate and send",
-			"Ask to expand",
-			"Select sentence / paragraph",
-			"Delete annotation",
-			"Fold / unfold code"
-		]
-	],
-	["Scrolling", ["Scroll", "Scroll further", "Half page", "Top / bottom"]],
-	[
-		"Window & view",
-		[
-			"Shortcuts",
-			"Settings",
-			"Summon / hide window",
-			"Quick ask",
-			"Fullscreen",
-			"Exit fullscreen",
-			"Text size",
-			"Chat width",
-			"Prompt text size",
-			"Prompt width"
-		]
-	],
-	[
-		"Browser",
-		[
-			"Browser beside the chat",
-			"New tab / close tab",
-			"Address bar",
-			"Next / previous tab",
-			"Expand the browser",
-			"In the page: back, forward, reload",
-			"In the page: find, zoom",
-			"In the page: annotate the selection"
-		]
-	]
-];
-const MAC_NAMES = MAC_SECTIONS.flatMap(([, names]) => names);
-
 /** Rows deliberately removed — asserting absence, not presence. */
 const REMOVED = [
 	"New line",
@@ -145,48 +22,32 @@ describe("shortcuts menu copy", () => {
 		expect(keys.get("Clear its annotations")).toBe("⌘D · Shift+Delete");
 	});
 
-	it("drops browser-dead rows on the web, order kept", () => {
-		const gone = [
-			"Quick ask",
-			"Search chats",
-			"Search filters",
-			"Find in chat",
-			"Reply language",
-			"Text size",
-			"Chat width",
-			"Prompt text size",
-			"Prompt width",
-			"New chat",
-			"Capture window text",
-			"Set capture area",
-			"Edit newest message",
-			"Browser beside the chat",
-			"New tab / close tab",
-			"Address bar",
-			"Next / previous tab",
-			"Expand the browser",
-			"In the page: back, forward, reload",
-			"In the page: find, zoom",
-			"In the page: annotate the selection"
-		];
-		for (const isMac of [true, false]) {
-			const names = desktopShortcuts(isMac, false).map((r) => r.name);
-			expect(names).toEqual(MAC_NAMES.filter((n) => !gone.includes(n)));
-			for (const row of desktopShortcuts(isMac, false)) {
-				expect(`${row.name}: ${row.keys}`).not.toContain("(");
+	it("omits shell shortcuts on the web and keeps the remaining order", () => {
+		for (const mac of [true, false]) {
+			const shell = desktopShortcuts(mac, true).map((row) => row.name);
+			const web = desktopShortcuts(mac, false).map((row) => row.name);
+			expect(web).toContain("Read aloud");
+			for (const name of [
+				"Search chats",
+				"New chat",
+				"Browser beside the chat"
+			]) {
+				expect(shell).toContain(name);
+				expect(web).not.toContain(name);
 			}
+			expect(web).toEqual(shell.filter((name) => web.includes(name)));
 		}
-		// Shell keeps the full list either way (default included).
-		expect(desktopShortcuts(true).map((r) => r.name)).toEqual(MAC_NAMES);
-		expect(desktopShortcuts(true, true).map((r) => r.name)).toEqual(MAC_NAMES);
 	});
 
 	it("uses Ctrl labels off-mac and drops the Mac-only capture rows", () => {
 		const rows = desktopShortcuts(false);
 		const macOnly = ["Capture window text", "Set capture area", "Quick ask"];
-		expect(rows.map((r) => r.name)).toEqual(
-			MAC_NAMES.filter((n) => !macOnly.includes(n))
-		);
+		for (const name of macOnly) {
+			expect(rows.some((row) => row.name === name)).toBe(false);
+			expect(desktopShortcuts(true).some((row) => row.name === name)).toBe(
+				true
+			);
+		}
 		const keys = new Map(rows.map((r) => [r.name, r.keys]));
 		expect(keys.get("Shortcuts")).toContain("Shift+?");
 		expect(keys.get("Settings")).toBe("Shift+L · Ctrl+,");

@@ -204,65 +204,6 @@ test("composer card is solid with no backdrop blur", async ({ page }) => {
 	expect(glass.blur).not.toMatch(/blur\(/);
 });
 
-/** The composer is solid by default: fully opaque, no backdrop blur
-(the frost experiments are gone; the card floats over the thread on
-the tail reserve, never ghosts through it). */
-test("composer card is solid by default", async ({ page }) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: 0 })
-		);
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-chat",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						{
-							id: "m",
-							role: "assistant",
-							content: "hi",
-							usage: null,
-							error: null
-						}
-					]
-				}
-			])
-		);
-	});
-	await page.goto("/");
-	const composer = page.locator("main .prompt");
-	await expect(composer).toBeVisible({ timeout: 60_000 });
-	await expect(composer).not.toHaveClass(/glass/);
-	const glass = await page.evaluate(() => {
-		const el = document.querySelector("main .prompt") as HTMLElement | null;
-		if (!el) throw new Error("no composer");
-		const style = getComputedStyle(el);
-		let alpha = 1;
-		const inner = style.backgroundColor.match(/^(?:rgba?|color)\(([^)]+)\)$/);
-		if (inner) {
-			const body = inner[1]!;
-			if (body.includes(",")) {
-				const parts = body.split(",").map((part) => part.trim());
-				alpha = parts.length === 4 ? parseFloat(parts[3]!) : 1;
-			} else {
-				alpha = parseFloat(body.match(/\/\s*([\d.]+)\s*$/)?.[1] ?? "1");
-			}
-		}
-		return {
-			alpha,
-			blur: `${style.backdropFilter} ${style.getPropertyValue("-webkit-backdrop-filter")}`
-		};
-	});
-	expect(glass.alpha).toBe(1);
-	// Absent filters serialize as "none" (either prefix), never blur().
-	expect(glass.blur).not.toMatch(/blur\(/);
-});
-
 /** The thread runs full-height behind the floating card: mid-thread
 text overlaps the composer's rect (the solid card covers it; the
 tail reserve keeps the last line clear). A main-level reserve would
