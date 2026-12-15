@@ -99,7 +99,11 @@ function startArgs(calls: { cmd: string; args: unknown }[]): {
 	return (start.args as { req: ReturnType<typeof startArgs> }).req;
 }
 
-async function sendOne(h: ReturnType<typeof harness>, text = "Hallo") {
+async function sendOne(
+	h: ReturnType<typeof harness>,
+	text = "Hallo",
+	onAnswered?: () => void
+) {
 	const config = h.turns.route([]);
 	if (!config) throw new Error("no route");
 	await h.turns.send({
@@ -107,7 +111,8 @@ async function sendOne(h: ReturnType<typeof harness>, text = "Hallo") {
 		kept: [],
 		pasteFolds: [],
 		config,
-		system: "sys"
+		system: "sys",
+		onAnswered
 	});
 }
 
@@ -221,7 +226,8 @@ describe("NativeTurns send → stream → done", () => {
 			}
 		});
 		const h = harness();
-		await sendOne(h);
+		const answered = vi.fn();
+		await sendOne(h, "Hallo", answered);
 		const { turn_id, chat_id } = startArgs(calls);
 		await h.turns.onDone({ turn_id } as never);
 		expect(activeChat(h.state).messages[1]?.content).toBe("Hallo zurück");
@@ -236,6 +242,8 @@ describe("NativeTurns send → stream → done", () => {
 		]);
 		expect(h.calls.dismissed).toBe(1);
 		expect(h.calls.afterSend).toEqual([chat_id]);
+		await h.turns.onDone({ turn_id } as never);
+		expect(answered).toHaveBeenCalledTimes(1);
 	});
 
 	it("a backgrounded done never marks the turn seen", async () => {
@@ -259,10 +267,12 @@ describe("NativeTurns send → stream → done", () => {
 			}
 		});
 		const h = harness();
-		await sendOne(h);
+		const answered = vi.fn();
+		await sendOne(h, "Hallo", answered);
 		await h.turns.onDone({ turn_id: startArgs(calls).turn_id } as never);
 		expect(activeChat(h.state).messages[1]?.error).toBe("Reply failed.");
 		expect(h.state.sendingChatIds).toEqual([]);
+		expect(answered).not.toHaveBeenCalled();
 	});
 
 	it("a late done for an unowned turn only dismisses its file", async () => {

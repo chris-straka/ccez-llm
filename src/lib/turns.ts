@@ -3,7 +3,6 @@ import {
 	apiContent,
 	apiMessage,
 	drillContextBlock,
-	lastUserText,
 	persistChats,
 	renderFoldText,
 	replyExtras,
@@ -16,7 +15,7 @@ import {
 	type ChatState
 } from "./chat";
 import { messageText } from "./providers/types";
-import { practiceFor } from "./weakSpots";
+import { practiceForHistory } from "./weakSpots";
 import type { Attachment } from "./attachments";
 import {
 	activeThinkingId,
@@ -228,7 +227,7 @@ export function nativeHistoryInput(
 	const messages = turnHistory(turns);
 	const drill = drillContextBlock(chat);
 	if (drill) messages.unshift({ role: "system", content: drill });
-	const practice = practiceFor(chat.replyLang, lastUserText(turns));
+	const practice = practiceForHistory(chat.replyLang, turns);
 	if (practice) messages.unshift({ role: "system", content: practice });
 	if (summary && fold.length === 0)
 		messages.unshift({ role: "system", content: summaryBlock(summary) });

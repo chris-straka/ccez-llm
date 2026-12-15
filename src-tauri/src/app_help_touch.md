@@ -20,6 +20,7 @@ A chat app for language learners: bring your own API key, chat with the model, a
 ## Chats
 - Chats live in the chat list; messages can be folded, edited, deleted, rerun, or branched into a new chat.
 - Picking a reply language turns Correct on, so your own messages in that language get corrected; Settings → Chat → "Correct me in a language" sets that default.
+- Replies can use due vocabulary and a grammar pattern you find difficult where it fits naturally. Even with Correct off, the same model can check your new writing in a separate request. The app keeps grammar scores on this device for each language. Correct uses lower the scores.
 
 ## Settings
 - Settings has six pages: Reading, Voice, Layout, Look, Chat (system prompt, thinking level, dictionaries), and Model (provider, API key, model). API keys are stored securely, never in plain settings.

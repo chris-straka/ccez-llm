@@ -16,6 +16,13 @@ chats stay local.
   shows furigana, hover peeks); highlight anything to annotate it, and
   the note folds into the next query. The selection menu reads the
   highlight aloud with a readings popup.
+- **Grammar practice in chat.** After a new message in a study language,
+  the same provider can make one extra, short grammar check on the writing,
+  even with Correct off. The check skips attachments, folded pastes and
+  reruns. Only construction names, scores and dates enter the local
+  practice history. Repeated mistakes raise priority, correct uses lower it,
+  and evidence expires after 60 days. Ordinary replies and news discussions
+  can model a relevant construction alongside due vocabulary when it fits.
 - **Speech throughout.** Voice readback with word tracking, per-sentence
   voice matching (Latin reads Italian, Sanskrit Hindi until dedicated
   voices exist; highlights keep one voice across sentence fragments),

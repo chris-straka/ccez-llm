@@ -611,6 +611,7 @@
 		type ReaderState
 	} from "$lib/reader";
 	import { WordList } from "$lib/wordList.svelte";
+	import { learnGrammar } from "$lib/grammarPractice";
 	import { useWordSource } from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
 	import {
@@ -8503,13 +8504,25 @@
 		// along; pasted ones are already prose).
 		const { stored, kept, pastedFolds } = spliceSendText(text, outgoing);
 		const baked = stored;
+		const pasteFolds = mergeFolds(folds, pastedFolds);
+		// Only fresh writing counts. Capture the provider and language here
+		// so a switch mid-reply can't send this text to a different model.
+		const grader =
+			outgoing.length || pasteFolds.length
+				? null
+				: (provider ?? providerKeys.resolve());
+		const language = sentFrom.replyLang;
+		const onAnswered = grader
+			? () => void learnGrammar(grader, language, baked)
+			: undefined;
 		// Native turns detach here and complete via turn-done (or the
 		// return/boot scan); the shared tail runs at completion, not here.
 		if (nativeConfig) {
 			await nativeTurns.send({
 				baked,
 				kept,
-				pasteFolds: mergeFolds(folds, pastedFolds),
+				pasteFolds,
+				onAnswered,
 				config: nativeConfig,
 				system: nativeSystem
 			});
@@ -8532,7 +8545,8 @@
 			{
 				attachments: kept,
 				thinking: activeThinkingId(settings),
-				pasteFolds: mergeFolds(folds, pastedFolds),
+				pasteFolds,
+				onAnswered,
 				// Haptic rumble as the reply starts arriving — only while
 				// its chat is still open. A mid-stream switch must not
 				// rumble the new chat for the old one's reply.

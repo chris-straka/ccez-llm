@@ -94,7 +94,11 @@ export class NativeTurns {
 	files on boot instead. */
 	readonly turns = new SvelteMap<
 		TurnId,
-		{ chatId: ChatId; replyId: ChatMsgId }
+		{
+			chatId: ChatId;
+			replyId: ChatMsgId;
+			onAnswered?: (() => void) | undefined;
+		}
 	>();
 	/** Streamed text per turn (a retry recompute clears its own). */
 	readonly texts = new SvelteMap<TurnId, string>();
@@ -161,10 +165,11 @@ export class NativeTurns {
 		replyId: ChatMsgId,
 		config: NativeTurnConfig,
 		system: string,
-		history: NativeHistoryInput
+		history: NativeHistoryInput,
+		onAnswered?: () => void
 	): Promise<void> {
 		const turnId = crypto.randomUUID() as TurnId;
-		this.turns.set(turnId, { chatId, replyId });
+		this.turns.set(turnId, { chatId, replyId, onAnswered });
 		this.texts.set(turnId, "");
 		this.live.add(chatId);
 		try {
@@ -211,6 +216,7 @@ export class NativeTurns {
 		baked: string;
 		kept: Attachment[];
 		pasteFolds: PasteFold[];
+		onAnswered?: (() => void) | undefined;
 		config: NativeTurnConfig;
 		system: string;
 	}): Promise<void> {
@@ -232,7 +238,8 @@ export class NativeTurns {
 			opened.replyId,
 			opts.config,
 			opts.system,
-			history
+			history,
+			opts.onAnswered
 		);
 	}
 
@@ -455,6 +462,12 @@ export class NativeTurns {
 			}
 			const outcome = applyTurnFile(this.state, file);
 			settleNativeSend(this.state, owned.chatId);
+			if (
+				outcome === "applied" &&
+				file.status === "done" &&
+				file.content.trim()
+			)
+				owned.onAnswered?.();
 			// A visible page marks the turn seen, which stands down the
 			// runner's background ping; backgrounded pages never call it.
 			// Either way a ping for a reply rendering in front of the user
@@ -620,6 +633,7 @@ export class NativeTurns {
 				}
 				file = now;
 			}
+			const owned = this.turns.get(file.turn_id);
 			this.flush(file.turn_id);
 			releaseNativeTurn(this.own, file.turn_id, file.chat_id);
 			const wasLive = isSending(this.state, file.chat_id);
@@ -639,6 +653,8 @@ export class NativeTurns {
 			} else {
 				if (applyTurnFile(this.state, file) === "applied") {
 					settleNativeSend(this.state, file.chat_id);
+					if (file.status === "done" && file.content.trim())
+						owned?.onAnswered?.();
 					if (wasLive) this.deps.afterSend(file.chat_id);
 				}
 			}

@@ -13,6 +13,8 @@
  * `quick-ask-retract` `{id}` (a tool round's text withdrawn), then
  * `quick-ask-done` `{id, text, cited}` or `quick-ask-failed` `{id, text}`.
  */
+import { learnGrammar } from "./grammarPractice";
+import { practiceForHistory } from "./weakSpots";
 import type { ChatMessage, ChatProvider } from "./providers/types";
 import { tauriBackendAvailable } from "./secrets";
 
@@ -78,8 +80,9 @@ export function readAsk(payload: unknown): QuickAsk | null {
 
 /** What the provider gets: a line on where it was asked, then the thread. */
 export function askMessages(thread: AskTurn[]): ChatMessage[] {
+	const practice = practiceForHistory(null, thread);
 	return [
-		{ role: "system", content: SYSTEM },
+		{ role: "system", content: [SYSTEM, practice].filter(Boolean).join("\n") },
 		...thread.map((m) => ({ role: m.role, content: m.content }))
 	];
 }
@@ -205,6 +208,7 @@ export async function answerAsk(
 			[...ask.messages, { role: "assistant", content: answer }],
 			cited
 		);
+		void learnGrammar(provider, null, ask.messages.at(-1)?.content ?? "");
 		return { answer };
 	} catch (error) {
 		const failed = failureText(error);

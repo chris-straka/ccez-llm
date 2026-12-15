@@ -13,7 +13,7 @@ import { stripAttachmentMarkers } from "./attachments";
 import type { KeyValueStore } from "./settings";
 import { memoryStore } from "./settings";
 import { replyLanguageFor } from "./languages";
-import { practiceFor } from "./weakSpots";
+import { practiceForHistory } from "./weakSpots";
 import { reportSaveFailure } from "./save-failure";
 import { applyToolEvent, lookupLabel, storedToolCalls } from "./web-sources";
 
@@ -1345,18 +1345,6 @@ export async function refreshTrimSummary(
 	return fold.length;
 }
 
-/** The newest user message's text in a turn window ("" when none). */
-export function lastUserText(
-	turns: ReadonlyArray<{ role: string; content: unknown }>
-): string {
-	for (let i = turns.length - 1; i >= 0; i -= 1) {
-		const t = turns[i];
-		if (t?.role === "user")
-			return typeof t.content === "string" ? t.content : "";
-	}
-	return "";
-}
-
 export function buildApiMessages(
 	chat: Chat,
 	systemPrompt: string,
@@ -1367,7 +1355,7 @@ export function buildApiMessages(
 	if (summary) api.push({ role: "system", content: summaryBlock(summary) });
 	const drill = drillContextBlock(chat);
 	if (drill) api.push({ role: "system", content: drill });
-	const practice = practiceFor(chat.replyLang, lastUserText(turns));
+	const practice = practiceForHistory(chat.replyLang, turns);
 	if (practice) api.push({ role: "system", content: practice });
 	for (const m of turns) api.push(apiMessage(m));
 	return api;
@@ -1422,6 +1410,7 @@ export async function sendMessage(
 		attachments?: Attachment[] | undefined;
 		thinking?: string | undefined;
 		pasteFolds?: PasteFold[] | undefined;
+		onAnswered?: (() => void) | undefined;
 		onFirstToken?: (() => void) | undefined;
 		onToken?: (() => void) | undefined;
 	} = {},
@@ -1458,6 +1447,7 @@ export async function sendMessage(
 		{
 			signal: opts.signal,
 			thinking: opts.thinking,
+			onAnswered: opts.onAnswered,
 			onFirstToken: opts.onFirstToken,
 			onToken: opts.onToken
 		},
@@ -1508,6 +1498,7 @@ export async function streamAssistantReply(
 	opts: {
 		signal?: AbortSignal | undefined;
 		thinking?: string | undefined;
+		onAnswered?: (() => void) | undefined;
 		onFirstToken?: (() => void) | undefined;
 		onToken?: (() => void) | undefined;
 	} = {},
@@ -1635,6 +1626,8 @@ export async function streamAssistantReply(
 			usage: result.usage,
 			...replyExtras(result, webSteps)
 		});
+		if (!controller.signal.aborted && result.content.trim())
+			opts.onAnswered?.();
 	} catch (error) {
 		dropFrame();
 		if (cancelledSends.has(controller)) {

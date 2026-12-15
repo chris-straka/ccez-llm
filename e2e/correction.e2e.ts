@@ -95,3 +95,78 @@ for (const [on, pressed] of [
 		await expect(toggle).toHaveAttribute("aria-pressed", pressed);
 	});
 }
+
+test("with Correct off, a background grammar check shapes a later French chat after reload", async ({
+	page
+}) => {
+	await seedChat(page, [], "fr", {
+		aiTitles: false,
+		activeProviderId: "deepseek",
+		providers: {
+			deepseek: {
+				baseUrl: "https://api.deepseek.com",
+				apiKey: "sk-e2e-test",
+				model: "deepseek-flash",
+				models: []
+			}
+		}
+	});
+	await page.addInitScript(() => localStorage.removeItem("ccez-mock-provider"));
+	const turns: string[][] = [];
+	const checks: string[][] = [];
+	const pattern = "subjunctive after bien que";
+	const quote = "Bien que je suis";
+	const question = quote + " malade, je travaille.";
+	await page.route("https://api.deepseek.com/**", async (route) => {
+		if (route.request().method() !== "POST")
+			return route.fulfill({ json: { data: [] } });
+		const req = route.request().postDataJSON() as {
+			stream: boolean;
+			messages: { content: string }[];
+		};
+		const texts = req.messages.map((m) => m.content);
+		// Short words keep automatic word-card lookups out of the request count.
+		if (req.stream) {
+			turns.push(texts);
+			return route.fulfill({
+				contentType: "text/event-stream",
+				body: 'data: {"choices":[{"delta":{"content":"Prends soin de toi !"}}]}\n\ndata: [DONE]\n\n'
+			});
+		}
+		checks.push(texts);
+		const content = JSON.stringify({
+			language: "fr",
+			observations: [{ pattern, quote, fix: "Bien que je sois" }]
+		});
+		return route.fulfill({ json: { choices: [{ message: { content } }] } });
+	});
+	await page.goto("/");
+	await expect(page.locator(".prompt-tools .correct-btn")).toHaveAttribute(
+		"aria-pressed",
+		"false"
+	);
+	await page.locator(".ta-input").click();
+	await page.keyboard.type(question);
+	await page.keyboard.press("Enter");
+	await expect(page.locator("article.assistant .rendered")).toHaveText(
+		"Prends soin de toi !"
+	);
+	await expect
+		.poll(() =>
+			page.evaluate(() => localStorage.getItem("ccez-llm-grammar-v1-fr"))
+		)
+		.toContain(pattern);
+	expect(checks[0]).toHaveLength(2);
+	expect(checks[0]?.[1]).toBe(question);
+	// The seed opens a fresh empty chat each load. Only the pattern survives.
+	await page.reload();
+	await page.locator(".ta-input").click();
+	await page.keyboard.type("How do clouds form?");
+	await page.keyboard.press("Enter");
+	await expect(page.locator("article.assistant .rendered")).toHaveText(
+		"Prends soin de toi !"
+	);
+	expect(turns[1]?.join(" ")).toContain(pattern);
+	expect(turns[1]?.join(" ")).not.toContain(quote);
+	expect(checks).toHaveLength(1);
+});

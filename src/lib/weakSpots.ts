@@ -6,9 +6,12 @@
  * (lapses on their review cards, from taps while watching, Again on
  * screen words), then the overdue, then the never reviewed. The cards and
  * statuses are the word list's (wordList.svelte.ts), shared with every
- * app through ccez-words. Pure, apart from the one source the page sets.
+ * app through ccez-words. Grammar targets come from the user's writing
+ * on this device (grammarPractice.ts).
  */
 
+import { LANGUAGE_MENUS } from "./languages";
+import { grammarNote } from "./grammarPractice";
 import { identifyLangOffline, identifyLangShort } from "./langId";
 import { wordLanguage as base, type WordList } from "./wordList.svelte";
 
@@ -76,18 +79,51 @@ export function chatLanguage(text: string): string | null {
 	return identifyLangOffline(t) ?? identifyLangShort(t);
 }
 
-/** A selected reply language wins even when the question (including
-a generated news opener) is in English. Otherwise infer it from the user. */
+/** The pill takes priority, including on an English news opener. In
+ * auto mode, also pick up "reply in French" and short continuations
+ * ("…?") whose only language signal is the preceding answer. */
+export function practiceForHistory(
+	replyLang: string | null,
+	turns: readonly { role: string; content: string }[]
+): string {
+	const index = turns.findLastIndex((m) => m.role === "user");
+	const text = turns[index]?.content ?? "";
+	const previous = turns[index - 1];
+	return practiceFor(
+		replyLang,
+		text,
+		previous?.role === "assistant" ? previous.content : ""
+	);
+}
+
+function requestedLanguage(text: string): string | undefined {
+	const request =
+		/\b(?:reply|answer|respond|write|explain|summari[sz]e|speak)\b[^.!?\n]{0,80}?\bin ([a-z]+)\b/i.exec(
+			text
+		);
+	const name = request?.[1]?.toLowerCase();
+	if (!name) return;
+	if (name === "english") return "en";
+	return LANGUAGE_MENUS.flatMap((menu) => menu.languages).find(
+		(l) => l.name.toLowerCase() === name
+	)?.code;
+}
+
 export function practiceFor(
 	replyLang: string | null,
-	lastUser: string
+	lastUser: string,
+	previous = ""
 ): string {
-	if (!wordSource) return "";
-	const lang = replyLang ?? chatLanguage(lastUser);
+	const lang =
+		replyLang ??
+		requestedLanguage(lastUser) ??
+		chatLanguage(lastUser) ??
+		chatLanguage(previous);
 	if (!lang || base(lang) === "en") return "";
-	const { statuses, review } = wordSource;
-	return practiceNote(
-		lang,
-		dueItems(lang, statuses, review, Date.now() / 1000)
-	);
+	const items = wordSource
+		? dueItems(lang, wordSource.statuses, wordSource.review, Date.now() / 1000)
+		: [];
+	return [practiceNote(lang, items), grammarNote(base(lang), lastUser)]
+		.filter(Boolean)
+		.join("\n");
 }
