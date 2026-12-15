@@ -38,7 +38,7 @@ export interface Annotation {
 	 * Aid text the quote was selected from (tashkeel vocalization):
 	 * the badge only shows while that aid is on for the message —
 	 * the quote locates against vocalized text, never the bare form.
-	 * Memory-only (badges stamp from live annotations).
+	 * Stored with the draft so reloading keeps the same visibility rule.
 	 */
 	aidScope?: "tashkeel";
 	/**

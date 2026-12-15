@@ -467,18 +467,27 @@ describe("draft annotation persistence", () => {
 		window.localStorage.clear();
 	});
 
-	it("round-trips drafts per chat", () => {
-		expect(loadDraftAnnotations("c1")).toEqual([]);
-		saveDraftAnnotations("c1", [ann()], ["c1"]);
-		expect(loadDraftAnnotations("c1")).toEqual([ann()]);
+	it("restores answered drafts with their headline language and aid scope per chat", () => {
+		const headline: Annotation = {
+			id: "a2" as Annotation["id"],
+			story: {
+				link: "https://news.example/a",
+				title: "La une",
+				outlet: "Desk",
+				lang: "fr",
+				langName: "French"
+			},
+			quote: "une",
+			comment: "",
+			at: 0
+		};
+		const drafts = [
+			ann({ quote: "كِتَاب", aidScope: "tashkeel", answer: "book" }),
+			headline
+		];
+		saveDraftAnnotations("c1", drafts, ["c1"]);
+		expect(loadDraftAnnotations("c1")).toEqual(drafts);
 		expect(loadDraftAnnotations("c2")).toEqual([]);
-	});
-
-	it("restores answers with drafts", () => {
-		// A reload must not un-ask an answered annotation back to
-		// blue. There is no omit state: deleting is the only removal.
-		saveDraftAnnotations("c1", [ann({ answer: "because" })], ["c1"]);
-		expect(loadDraftAnnotations("c1")).toEqual([ann({ answer: "because" })]);
 	});
 
 	it("clearing a chat drops its entry, orphans prune on save", () => {
@@ -491,20 +500,7 @@ describe("draft annotation persistence", () => {
 		saveDraftAnnotations("c1", [], ["c1", "c2"]);
 		expect(loadDraftAnnotations("c1")).toEqual([]);
 		expect(loadDraftAnnotations("c2")).toHaveLength(1);
-		// c2's chat deleted: next save prunes its drafts.
-		saveDraftAnnotations("c1", [ann()], ["c1"]);
-		expect(loadDraftAnnotations("c2")).toEqual([]);
-	});
-
-	it("deleting a background chat keeps the active chat's drafts", () => {
-		saveDraftAnnotations("c1", [ann()], ["c1", "c2"]);
-		saveDraftAnnotations(
-			"c2",
-			[ann({ id: "a2" as Annotation["id"] })],
-			["c1", "c2"]
-		);
-		// Drop c2 in the background: re-file c1's in-memory drafts with
-		// c2 excluded from known ids (the dropChat background branch).
+		// Deleting a background chat keeps the active chat's drafts.
 		saveDraftAnnotations("c1", [ann()], ["c1"]);
 		expect(loadDraftAnnotations("c1")).toEqual([ann()]);
 		expect(loadDraftAnnotations("c2")).toEqual([]);
@@ -514,12 +510,18 @@ describe("draft annotation persistence", () => {
 		window.localStorage.setItem(
 			"ccez-llm-annotations-v1",
 			JSON.stringify({
-				c1: [ann(), null, "x", { id: 5 }, { ...ann(), at: "0" }]
+				c1: [
+					ann(),
+					null,
+					"x",
+					{ id: 5 },
+					{ ...ann(), at: "0", aidScope: "invalid" }
+				]
 			})
 		);
 		const loaded = loadDraftAnnotations("c1");
 		expect(loaded).toHaveLength(2);
-		expect(loaded[1]?.at).toBe(0);
+		expect(loaded[1]).toEqual(ann());
 		window.localStorage.setItem("ccez-llm-annotations-v1", "not json{");
 		expect(loadDraftAnnotations("c1")).toEqual([]);
 	});

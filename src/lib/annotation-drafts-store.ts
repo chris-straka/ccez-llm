@@ -31,7 +31,15 @@ function validStoryAnchor(raw: unknown): StoryAnchor | undefined {
 		typeof s.lang !== "string"
 	)
 		return undefined;
-	return { link: s.link, title: s.title, outlet: s.outlet, lang: s.lang };
+	return {
+		link: s.link,
+		title: s.title,
+		outlet: s.outlet,
+		lang: s.lang,
+		...(typeof s.langName === "string" && s.langName
+			? { langName: s.langName }
+			: {})
+	};
 }
 
 /** A stored follow-up thread, answered replies only: one still on
@@ -76,6 +84,9 @@ function cleanDraftList(raw: unknown): Annotation[] {
 			id: a.id,
 			...(messageId ? { messageId } : {}),
 			...(story ? { story } : {}),
+			...(messageId && a.aidScope === "tashkeel"
+				? { aidScope: a.aidScope }
+				: {}),
 			quote: a.quote,
 			comment: a.comment,
 			at: typeof a.at === "number" ? a.at : 0,
