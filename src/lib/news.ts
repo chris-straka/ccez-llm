@@ -1690,6 +1690,8 @@ const ARTICLE_DROP =
 	"[class*='newsletter' i], [class*='subscribe' i], [class*='paywall' i], " +
 	"[class*='share' i], [class*='social' i], [class*='related' i], [class*='comment' i], " +
 	"[class*='advert' i], [class*='popup' i], [class*='modal' i], [class*='overlay' i], " +
+	// Québecor puts Discover, related stories and the comment sign-in inside <article>.
+	".gdiscover-wrapper, .toreadalso-fromEMP, .espace_talk, .publication-info, " +
 	"[class*='breadcrumb' i]";
 
 /**

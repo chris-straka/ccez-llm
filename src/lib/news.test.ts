@@ -922,6 +922,21 @@ describe("article fetch", () => {
 		expect(extractArticleText("not html {{{")).toBe("");
 	});
 
+	it("keeps Québecor article text without promotions, bylines or comment prompts", () => {
+		const extra =
+			"This page furniture is long enough to look like a paragraph.";
+		expect(
+			extractArticleText(`<article>
+				<div class="gdiscover-wrapper"><p>${extra}</p></div>
+				<div class="publication-info"><p>${extra}</p></div>
+				<div class="story-body composer-content">
+					<p>${body}</p><p class="toreadalso-fromEMP">${extra}</p>
+				</div>
+				<div class="espace_talk"><p>${extra}</p></div>
+			</article>`)
+		).toBe(body);
+	});
+
 	it("drops player and blocker notices from the article", () => {
 		const notice =
 			"Une extension de votre navigateur semble bloquer le chargement du lecteur vidéo. Pour pouvoir regarder ce contenu, vous devez la désactiver ou la désinstaller.";

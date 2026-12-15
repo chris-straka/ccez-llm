@@ -20,6 +20,9 @@ use std::time::Duration;
 
 const FETCH_TIMEOUT_SECS: u64 = 20;
 const MAX_URL_CHARS: usize = 2048;
+/// TVA Nouvelles and Le Journal de Montréal take 12 redirects through
+/// QUB on a fresh cookie jar. Keep the whole chain inside the fetch timeout.
+const MAX_REDIRECTS: usize = 16;
 /// Largest page kept (bytes of HTML head; the text cap lives in the
 /// frontend). Pages past the cap truncate — the tool contract
 /// promises "truncated when long", so a big page still answers from
@@ -125,23 +128,23 @@ impl rquest::dns::Resolve for PublicDns {
     }
 }
 
-/// Every app fetch client: public DNS only, and redirects that stop
-/// at a private literal (ten hops at most, rquest's default).
+/// Only the loopback test server skips the public address checks.
+/// It exercises the same redirect limit as a publisher request.
 fn reach(builder: rquest::ClientBuilder, public: bool) -> rquest::ClientBuilder {
-    if !public {
-        return builder;
-    }
-    builder
-        .dns_resolver(Arc::new(PublicDns))
-        .redirect(rquest::redirect::Policy::custom(|attempt| {
-            if private_host(attempt.url()) {
-                attempt.error("private address")
-            } else if attempt.previous().len() >= 10 {
-                attempt.error("too many redirects")
-            } else {
-                attempt.follow()
-            }
-        }))
+    let builder = if public {
+        builder.dns_resolver(Arc::new(PublicDns))
+    } else {
+        builder
+    };
+    builder.redirect(rquest::redirect::Policy::custom(move |attempt| {
+        if public && private_host(attempt.url()) {
+            attempt.error("private address")
+        } else if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else {
+            attempt.follow()
+        }
+    }))
 }
 
 /// Transport failure to its machine code: timeouts read as
@@ -419,12 +422,10 @@ mod tests {
         tauri::async_runtime::block_on(async { capped_body!(res, stub_code, None) })
     }
 
-    /// Local cookie dance: `/` 307-loops through `/cb` (which sets
-    /// the cookie) until the cookie comes back — the Québecor/Tamedia
-    /// anonymous-ID shape. `fetch_page` must complete it: no jar, no
-    /// content. Loopback-only, ephemeral port, no outside network.
+    /// QUB sends a fresh visitor through 12 redirects. Model ten
+    /// intermediate stops and a final round trip to set a cookie.
     #[test]
-    fn fetch_page_completes_a_cookie_dance() {
+    fn fetch_page_completes_a_long_cookie_dance() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
 
@@ -457,7 +458,20 @@ mod tests {
             let head = String::from_utf8_lossy(&head);
             let target = head.lines().next().unwrap_or("");
             let jarred = head.to_ascii_lowercase().contains("cookie:");
-            let response = if target.starts_with("GET /cb") {
+            let redirect;
+            let response = if let Some(step) = target
+                .strip_prefix("GET /step/")
+                .and_then(|s| s.split_whitespace().next())
+                .and_then(|s| s.parse::<usize>().ok())
+            {
+                let next = if step < 10 {
+                    format!("/step/{}", step + 1)
+                } else {
+                    "/".to_string()
+                };
+                redirect = format!("HTTP/1.1 307 Temporary Redirect\r\nlocation: {next}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");
+                redirect.as_str()
+            } else if target.starts_with("GET /cb") {
                 "HTTP/1.1 307 Temporary Redirect\r\nlocation: /\r\nset-cookie: anon=1; Path=/\r\nconnection: close\r\ncontent-length: 0\r\n\r\n"
             } else if target.starts_with("GET / ") && jarred {
                 "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 6\r\n\r\ndanced"
@@ -502,7 +516,8 @@ mod tests {
                 }
             }
         });
-        let out = tauri::async_runtime::block_on(fetch_page_with(format!("http://{addr}/"), false));
+        let out =
+            tauri::async_runtime::block_on(fetch_page_with(format!("http://{addr}/step/1"), false));
         let _ = server.join();
         assert_eq!(out.unwrap(), "danced");
     }
