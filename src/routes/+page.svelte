@@ -16813,7 +16813,12 @@
 	a tall hero plus big fonts push it under the floating prompt card
 	(which then eats its taps). Reserve the prompt's footprint below. */
 	.app[data-android] main.empty {
-		padding-bottom: 9.5rem;
+		padding-bottom: calc(9.5rem + var(--start-lift, 0px));
+	}
+	/* Keep the starting field within thumb reach. Give the space back
+	   on short screens and as the keyboard shrinks or covers the view. */
+	.app[data-android] main.empty:not(.news) {
+		--start-lift: clamp(0px, 50dvh - 20rem - var(--kb-height, 0px), 4rem);
 	}
 	/* Thumb-sized targets on phones: the dock's edit actions render
 	in `ReviewDock.svelte` (moved with the dock). Message-row icons

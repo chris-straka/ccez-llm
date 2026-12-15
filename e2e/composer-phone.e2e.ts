@@ -21,6 +21,7 @@ test("emptied composer matches its fresh height", async ({ page }) => {
 	const prompt = page.locator(".prompt");
 	const fresh = (await prompt.boundingBox())?.height ?? -1;
 	expect(fresh).toBeGreaterThan(0);
+	await page.screenshot({ path: ".screenshots/phone-start.png" });
 	const box = page.locator(".prompt .ta-input");
 	await box.click();
 	await page.keyboard.type("hello android");
@@ -35,6 +36,10 @@ test("emptied composer matches its fresh height", async ({ page }) => {
 		return el ? el.getBoundingClientRect().height : -1;
 	});
 	expect(Math.abs(after - fresh)).toBeLessThanOrEqual(4);
+	const activeGap = await prompt.evaluate(
+		(el) => innerHeight - el.getBoundingClientRect().bottom
+	);
+	expect(activeGap).toBeLessThan(30);
 });
 
 test("tapping the empty composer never grows it", async ({ page }) => {

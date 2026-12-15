@@ -62,6 +62,13 @@ test("fallback pin engages on no-shrink open and releases on close", async ({
 	page
 }) => {
 	await seedEmpty(page);
+	const gap = (height: number) =>
+		page
+			.locator(".prompt")
+			.evaluate((el, h) => h - el.getBoundingClientRect().bottom, height);
+	const resting = await gap(915);
+	expect(resting).toBeGreaterThan(60);
+	expect(resting).toBeLessThan(110);
 	// Layout full (real 915), visual 615: 300px of keyboard, no pan.
 	await mockViewport(page, 615, 0);
 	await mockViewport(page, 615, 0);
@@ -69,12 +76,15 @@ test("fallback pin engages on no-shrink open and releases on close", async ({
 		.poll(async () => (await appPin(page)).h, { timeout: 5000 })
 		.toBe("615px");
 	expect((await appPin(page)).kb).toBe("300px");
+	expect(await gap(615)).toBeLessThan(30);
+	expect(await gap(615)).toBeGreaterThanOrEqual(0);
 	// Keyboard gone: the pin and the reflow var clear.
 	await mockViewport(page, 915, 0);
 	await expect
 		.poll(async () => (await appPin(page)).h, { timeout: 5000 })
 		.toBe("");
 	expect((await appPin(page)).kb).toBe("0px");
+	expect(await gap(915)).toBeCloseTo(resting, 0);
 });
 
 /** A focus pan must not blind the gate: shrunk AND shifted still reads open. */

@@ -739,7 +739,7 @@ stop, so both rules below stay suppressed. -->
 		position: absolute;
 		left: 1.2rem;
 		right: 1.2rem;
-		bottom: 1.1rem;
+		bottom: calc(1.1rem + var(--start-lift, 0px));
 		z-index: 30;
 		margin: 0;
 		/* Text on top at the card's full width, one tools row below
