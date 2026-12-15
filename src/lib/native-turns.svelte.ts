@@ -97,7 +97,7 @@ export class NativeTurns {
 		{
 			chatId: ChatId;
 			replyId: ChatMsgId;
-			onAnswered?: (() => void) | undefined;
+			onAnswered?: ((reply: string) => void) | undefined;
 		}
 	>();
 	/** Streamed text per turn (a retry recompute clears its own). */
@@ -166,7 +166,7 @@ export class NativeTurns {
 		config: NativeTurnConfig,
 		system: string,
 		history: NativeHistoryInput,
-		onAnswered?: () => void
+		onAnswered?: (reply: string) => void
 	): Promise<void> {
 		const turnId = crypto.randomUUID() as TurnId;
 		this.turns.set(turnId, { chatId, replyId, onAnswered });
@@ -216,7 +216,7 @@ export class NativeTurns {
 		baked: string;
 		kept: Attachment[];
 		pasteFolds: PasteFold[];
-		onAnswered?: (() => void) | undefined;
+		onAnswered?: ((reply: string) => void) | undefined;
 		config: NativeTurnConfig;
 		system: string;
 	}): Promise<void> {
@@ -467,7 +467,7 @@ export class NativeTurns {
 				file.status === "done" &&
 				file.content.trim()
 			)
-				owned.onAnswered?.();
+				owned.onAnswered?.(file.content);
 			// A visible page marks the turn seen, which stands down the
 			// runner's background ping; backgrounded pages never call it.
 			// Either way a ping for a reply rendering in front of the user
@@ -654,7 +654,7 @@ export class NativeTurns {
 				if (applyTurnFile(this.state, file) === "applied") {
 					settleNativeSend(this.state, file.chat_id);
 					if (file.status === "done" && file.content.trim())
-						owned?.onAnswered?.();
+						owned?.onAnswered?.(file.content);
 					if (wasLive) this.deps.afterSend(file.chat_id);
 				}
 			}

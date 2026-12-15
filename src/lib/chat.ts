@@ -1410,7 +1410,7 @@ export async function sendMessage(
 		attachments?: Attachment[] | undefined;
 		thinking?: string | undefined;
 		pasteFolds?: PasteFold[] | undefined;
-		onAnswered?: (() => void) | undefined;
+		onAnswered?: ((reply: string) => void) | undefined;
 		onFirstToken?: (() => void) | undefined;
 		onToken?: (() => void) | undefined;
 	} = {},
@@ -1498,7 +1498,7 @@ export async function streamAssistantReply(
 	opts: {
 		signal?: AbortSignal | undefined;
 		thinking?: string | undefined;
-		onAnswered?: (() => void) | undefined;
+		onAnswered?: ((reply: string) => void) | undefined;
 		onFirstToken?: (() => void) | undefined;
 		onToken?: (() => void) | undefined;
 	} = {},
@@ -1627,7 +1627,7 @@ export async function streamAssistantReply(
 			...replyExtras(result, webSteps)
 		});
 		if (!controller.signal.aborted && result.content.trim())
-			opts.onAnswered?.();
+			opts.onAnswered?.(result.content);
 	} catch (error) {
 		dropFrame();
 		if (cancelledSends.has(controller)) {

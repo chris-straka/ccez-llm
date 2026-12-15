@@ -8512,8 +8512,10 @@
 				? null
 				: (provider ?? providerKeys.resolve());
 		const language = sentFrom.replyLang;
+		const correcting = sentFrom.correction;
 		const onAnswered = grader
-			? () => void learnGrammar(grader, language, baked)
+			? (reply: string) =>
+					void learnGrammar(grader, language, baked, correcting ? reply : "")
 			: undefined;
 		// Native turns detach here and complete via turn-done (or the
 		// return/boot scan); the shared tail runs at completion, not here.

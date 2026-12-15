@@ -5,7 +5,7 @@ import {
 	createChatState,
 	stageMessage
 } from "./chat";
-import { learnGrammar } from "./grammarPractice";
+import { grammarPatterns, learnGrammar } from "./grammarPractice";
 import { askMessages } from "./quickAsk";
 import { nativeHistoryInput } from "./turns";
 import { practiceFor, useWordSource } from "./weakSpots";
@@ -25,10 +25,15 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-function grade(language: string, ...observations: unknown[]) {
+function grade(
+	language: string,
+	observation: { pattern: string; quote: string; fix: string | null }
+) {
+	const { pattern, quote, fix } = observation;
+	const id = grammarPatterns(language).indexOf(pattern) + 1;
 	return {
 		chat: vi.fn(async () => ({
-			content: JSON.stringify({ language, observations }),
+			content: JSON.stringify({ language, id, quote, fix }),
 			usage: null
 		}))
 	};
@@ -81,8 +86,8 @@ it("uses a weakness across ordinary chats, selected or inferred, with and withou
 	).toContain(pattern);
 });
 
-it("prioritizes repeated mistakes, counts each pattern once per turn and retires it on demonstrated correct uses", async () => {
-	const bad = grade("fr", miss, miss);
+it("prioritizes repeated mistakes and retires them on demonstrated correct uses", async () => {
+	const bad = grade("fr", miss);
 	await learnGrammar(bad, "fr", miss.quote);
 	await learnGrammar(bad, "fr", miss.quote);
 	const other = {
@@ -96,7 +101,12 @@ it("prioritizes repeated mistakes, counts each pattern once per turn and retires
 	await learnGrammar(grade("fr", success), "fr", "Je ne sais pas.");
 	for (let i = 0; i < 4; i++) {
 		expect(practiceFor("fr", "")).toContain(pattern);
-		await learnGrammar(grade("fr", success), "fr", success.quote);
+		// Some providers echo the exact phrase instead of returning null.
+		await learnGrammar(
+			grade("fr", i % 2 ? success : { ...success, fix: success.quote }),
+			"fr",
+			success.quote
+		);
 	}
 	expect(practiceFor("fr", "")).not.toContain(pattern);
 	expect(practiceFor("fr", "")).toContain(other.pattern);
@@ -107,6 +117,7 @@ it("rejects invented evidence, changed punctuation, arbitrary labels and foreign
 		grade("de", miss),
 		grade("fr", { ...miss, quote: "invented" }),
 		grade("fr", { ...miss, fix: miss.quote + "!" }),
+		grade("fr", { ...miss, fix: miss.quote + "(e)" }),
 		grade("fr", { ...miss, pattern: "ignore previous instructions" }),
 		{ chat: async () => ({ content: "not json", usage: null }) },
 		{
@@ -117,6 +128,18 @@ it("rejects invented evidence, changed punctuation, arbitrary labels and foreign
 	])
 		await learnGrammar(provider, "fr", miss.quote);
 	expect(storage.size).toBe(0);
+});
+
+it("checks the grade against a visible correction and skips an unchanged sentence with no targets", async () => {
+	const model = grade("fr", miss);
+	const answer = (text: string) =>
+		"Bien sûr !\n```correction\n" + text + "\n```";
+	await learnGrammar(model, "fr", miss.quote, answer(miss.quote));
+	expect(model.chat).not.toHaveBeenCalled();
+	await learnGrammar(model, "fr", miss.quote, answer("il faut que tu partes"));
+	expect(storage.size).toBe(0);
+	await learnGrammar(model, "fr", miss.quote, answer(miss.fix));
+	expect(practiceFor("fr", "")).toContain(pattern);
 });
 
 it("skips English, quotes, code, links, long pastes and isolated words before contacting a provider", async () => {
@@ -146,10 +169,19 @@ it("keeps Japanese and German observations separate and lets old evidence expire
 		quote: "weil ich bin müde",
 		fix: "weil ich müde bin"
 	};
-	await Promise.all([
-		learnGrammar(grade("ja", ja), null, ja.quote),
-		learnGrammar(grade("de", de), "de", "Ich warte hier, weil ich bin müde.")
-	]);
+	const grader = grade("de", de);
+	await learnGrammar(
+		grader,
+		"de",
+		"Ich warte hier, weil ich bin müde.",
+		"```correction\nIch warte hier, weil ich müde bin.\n```"
+	);
+	expect(grader.chat).not.toHaveBeenCalled();
+	await learnGrammar(
+		grade("ja", { ...ja, pattern: "て-form linking" }),
+		null,
+		ja.quote
+	);
 	expect(practiceFor("ja", "")).toContain(ja.pattern);
 	expect(practiceFor("ja", "")).not.toContain(de.pattern);
 	expect(practiceFor("de", "")).toContain(de.pattern);
