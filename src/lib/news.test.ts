@@ -19,6 +19,7 @@ import {
 	cachedNewsUrl,
 	contentImageFromMarkdown,
 	createRateGate,
+	createStoryPages,
 	decodeNewsLink,
 	extractArticleText,
 	isPageNotice,
@@ -845,18 +846,51 @@ describe("session prompts", () => {
 describe("article fetch", () => {
 	const body = "x".repeat(500);
 
-	it("extracts direct HTML first, no reader pass", async () => {
-		const seen: string[] = [];
-		const text = await fetchArticleText(
-			"https://outlet.test/a",
-			async (url) => {
-				seen.push(url);
-				return `<html><body><nav>Home Politics Sport</nav><article><h1>Head</h1><p>${body}</p></article></body></html>`;
-			}
+	it("shares the preview with the summary even when the next request would fail", async () => {
+		const url = "https://outlet.test/a";
+		const fetchPage = vi
+			.fn()
+			.mockResolvedValueOnce(
+				`<meta property="og:image" content="/cover.jpg"><nav>Home Politics Sport</nav><article><p>${body}</p></article>`
+			)
+			.mockRejectedValue(new Error("bad-status:403"));
+		const pages = createStoryPages(fetchPage);
+		expect(articleImageFromHtml(await pages.preview(url), url)).toBe(
+			"https://outlet.test/cover.jpg"
 		);
-		expect(seen).toEqual(["https://outlet.test/a"]);
-		expect(text).toContain(body.slice(0, 20));
-		expect(text).not.toContain("Sport");
+		expect(await fetchArticleText(url, pages.read)).toBe(body);
+		expect(fetchPage).toHaveBeenCalledExactlyOnceWith(url);
+		// Reader wraps some refusals in a 200 response longer than the article minimum.
+		fetchPage
+			.mockRejectedValueOnce(new Error("bad-status:403"))
+			.mockResolvedValueOnce(
+				`Title: Access Denied\nWarning: Target URL returned error 403: Forbidden\nMarkdown Content:\n${body}`
+			);
+		await expect(fetchArticleText(url, pages.read)).rejects.toThrow(
+			"bad-status:403"
+		);
+	});
+
+	it("joins a pending preview and retries failed and stale pages", async () => {
+		const url = "https://outlet.test/a";
+		const fetchPage = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("timeout"))
+			.mockResolvedValueOnce(body)
+			.mockResolvedValueOnce("new article");
+		const pages = createStoryPages(fetchPage);
+		const pending = pages.preview(url);
+		const staging = pages.read(url);
+		await expect(pending).rejects.toThrow("timeout");
+		await expect(staging).rejects.toThrow("timeout");
+		expect(fetchPage).toHaveBeenCalledTimes(1);
+		await pages.preview(url);
+		const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60_000);
+		try {
+			expect(await pages.read(url)).toBe("new article");
+		} finally {
+			now.mockRestore();
+		}
 	});
 
 	it("falls back to reader markdown on direct failure or shells", async () => {
@@ -1282,7 +1316,7 @@ describe("article resolution", () => {
 		expect(imageMissSettles(new Error("bad-status:500"))).toBe(true);
 		expect(imageMissSettles(new Error("timeout"))).toBe(false);
 		expect(imageMissSettles(new Error("failed"))).toBe(false);
-		expect(imageMissSettles("bad-status:403")).toBe(false);
+		expect(imageMissSettles("bad-status:403")).toBe(true);
 		// Stale before the reader leg: incomplete, gate untouched.
 		let gated = 0;
 		const stale = {

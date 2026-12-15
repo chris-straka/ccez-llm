@@ -15,6 +15,7 @@ import {
 	cachedNewsImage,
 	cachedNewsUrl,
 	createRateGate,
+	createStoryPages,
 	decodeNewsLink,
 	fetchRawPage,
 	fetchWebviewImage,
@@ -127,6 +128,7 @@ export class NewsMode {
 		string,
 		{ at: number; stories: Promise<NewsStory[]> }
 	>();
+	private readonly storyPages = createStoryPages(fetchRawPage);
 	/** Article bodies in flight or done, by story link. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- fetch bookkeeping, never rendered.
 	private articles = new Map<string, Promise<string>>();
@@ -263,7 +265,7 @@ export class NewsMode {
 			pending = resolveArticleText(
 				link,
 				decodeNewsLink,
-				fetchRawPage,
+				this.storyPages.read,
 				this.deps.getStorage()
 			).then((r) => r.text);
 			this.articles.set(link, pending);
@@ -410,7 +412,7 @@ export class NewsMode {
 			resolveOne: (link) =>
 				resolveStoryImage(link, {
 					decode: decodeNewsLink,
-					fetchPage: fetchRawPage,
+					fetchPage: this.storyPages.preview,
 					gateJina: this.newsJinaGate,
 					fresh: running,
 					cachedUrl: (l) => cachedNewsUrl(storage, l),

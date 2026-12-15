@@ -1510,6 +1510,44 @@ export function createRateGate(
 	};
 }
 
+/**
+ * Opening a story should use the page we just downloaded for its photo.
+ * Share in-flight requests too. Keep at most one feed of small pages in
+ * memory for five minutes. Reading consumes the entry so Retry starts fresh.
+ */
+export function createStoryPages(fetchPage: (url: string) => Promise<string>) {
+	const previews = new Map<string, { at: number; page: Promise<string> }>();
+	function fresh(url: string): Promise<string> | undefined {
+		const hit = previews.get(url);
+		if (hit && Date.now() - hit.at < 5 * 60_000) return hit.page;
+		previews.delete(url);
+		return undefined;
+	}
+	return {
+		preview: (url: string): Promise<string> => {
+			if (url.startsWith("https://r.jina.ai/")) return fetchPage(url);
+			const pending = fresh(url);
+			if (pending) return pending;
+			const page = fetchPage(url);
+			previews.set(url, { at: Date.now(), page });
+			if (previews.size > MAX_FEED_ITEMS)
+				previews.delete(previews.keys().next().value!);
+			const discard = () => {
+				if (previews.get(url)?.page === page) previews.delete(url);
+			};
+			void page.then((html) => {
+				if (html.length > 512_000 || html.length < MIN_ARTICLE_CHARS) discard();
+			}, discard);
+			return page;
+		},
+		read: (url: string): Promise<string> => {
+			const page = fresh(url);
+			previews.delete(url);
+			return page ?? fetchPage(url);
+		}
+	};
+}
+
 export interface StoryImageDeps {
 	decode: (link: string) => Promise<string>;
 	fetchPage: (url: string) => Promise<string>;
@@ -1528,9 +1566,18 @@ export interface StoryImageDeps {
 /** Cooldown after a Jina 429 before images try the reader leg again. */
 export const JINA_QUOTA_COOLDOWN_MS = 90_000;
 
+/** Tauri rejects with a string for Rust errors. The web throws Error. */
+function newsFailure(error: unknown): string {
+	return error instanceof Error
+		? error.message
+		: typeof error === "string"
+			? error
+			: "";
+}
+
 /** True when the failure is Jina quota (HTTP 429). Pure. */
 function isJinaQuota(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : "";
+	const message = newsFailure(error);
 	return /bad-status:429/.test(message);
 }
 
@@ -1542,13 +1589,13 @@ function isJinaQuota(error: unknown): boolean {
  * next open. Bare `bad-status` (old shells) reads transient. Pure.
  */
 export function imageMissSettles(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : "";
+	const message = newsFailure(error);
 	return /bad-status:(\d{3})/.test(message);
 }
 
 /** True when the shell has no hidden-browser leg (mobile). Pure. */
 export function isWebviewUnsupported(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : "";
+	const message = newsFailure(error);
 	return /unsupported/.test(message);
 }
 
@@ -1775,6 +1822,13 @@ export async function fetchArticleText(
 	for (const direct of [true, false]) {
 		try {
 			const raw = await fetchHtml(direct ? link : jinaUrl(link));
+			// Reader can return a publisher denial as a successful HTTP
+			// response. Even a long error page must never become a summary.
+			if (!direct) {
+				const refused =
+					/^Warning: Target URL returned error ([45]\d{2})\b/m.exec(raw);
+				if (refused) throw new Error(`bad-status:${refused[1]}`);
+			}
 			const text = direct ? extractArticleText(raw) : stripMarkdownMedia(raw);
 			if (text.length >= MIN_ARTICLE_CHARS) {
 				return text.slice(0, MAX_ARTICLE_CHARS);
@@ -1994,7 +2048,7 @@ export async function translateNewsTitles(
  * too-large, bad-url, failed) and the article unreadable case.
  */
 export function newsErrorCopy(error: unknown): string {
-	const message = error instanceof Error ? error.message : String(error);
+	const message = newsFailure(error);
 	if (message.includes("news-needs-login"))
 		return "Log in to read the news here.";
 	if (message.includes("news-needs-shell")) {
