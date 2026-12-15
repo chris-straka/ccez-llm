@@ -23,9 +23,40 @@ interface Change {
 
 const KEY = "ccez-llm-word-list-v1";
 
-/** "fr:fragiliser": a language's base code and the word, lowercased (the server folds case too). */
+export const wordLanguage = (lang: string) =>
+	lang.split(/[-_]/)[0]!.toLowerCase();
+
+// Match ccez-words' key. Accents inside a word distinguish different words.
+const MARKS =
+	"\\s!-/:-@\\[-`{-~“”‘’«»„‚‹›…–—、。，．！？：；（）「」『』【】〈〉《》·¿¡";
+const EDGE = new RegExp(`^[${MARKS}]+|[${MARKS}]+$`, "gu");
 export function wordKey(lang: string, word: string): string {
-	return `${(lang.split(/[-_]/)[0] ?? lang).toLowerCase()}:${word.trim().toLowerCase()}`;
+	return `${wordLanguage(lang)}:${word.normalize().replace(EDGE, "").toLowerCase()}`;
+}
+
+export interface ReplyForm {
+	word: string;
+	head: string;
+	status: WordStatus;
+}
+
+/** Distinct words in reading order. A long reply never becomes an unlimited lookup. */
+function replyWords(text: string, lang: string): string[] {
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this one scan
+	const words = new Map<string, string>();
+	const add = (word: string) => {
+		const key = word.normalize().toLowerCase();
+		if (key && !/^\p{N}+$/u.test(key) && !words.has(key)) words.set(key, word);
+		return words.size >= 400;
+	};
+	try {
+		const seg = new Intl.Segmenter(lang, { granularity: "word" });
+		for (const s of seg.segment(text))
+			if (s.isWordLike && add(s.segment)) break;
+	} catch {
+		for (const w of text.split(/[^\p{L}\p{M}'’-]+/u)) if (add(w)) break;
+	}
+	return [...words.values()];
 }
 
 interface Stored {
@@ -91,6 +122,8 @@ export class WordList {
 	/** Asks under way, and when a failed one may be tried again. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered.
 	private asking = new Map<string, number>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- pending lookups, never rendered.
+	private pendingHeads = new Map<string, Promise<void>>();
 
 	/**
 	 * A card is open on this word: its headword is asked for now, so its
@@ -104,54 +137,86 @@ export class WordList {
 		if (this.heads.has(key) || (this.asking.get(key) ?? 0) > Date.now()) return;
 		// Off the tailnet: asked again in a minute, not on every redraw.
 		this.asking.set(key, Date.now() + 60_000);
-		void this.headword(lang, word);
+		void this.resolveHeads(lang, [word]);
 	}
 
-	/** The words server this list talks to. */
-	get serverUrl(): string {
-		return this.server;
+	private form(lang: string, word: string): ReplyForm {
+		const key = wordKey(lang, word);
+		const head = this.heads.get(key);
+		const saved = head && this.statuses[wordKey(lang, head)];
+		if (head && saved) return { word, head, status: saved };
+		return {
+			word,
+			head: key.slice(key.indexOf(":") + 1),
+			status: this.statuses[key] ?? "new"
+		};
 	}
 
 	status(lang: string, word: string): WordStatus {
 		void this.headsSeq;
-		const head = this.heads.get(wordKey(lang, word));
-		return (
-			(head ? this.statuses[wordKey(lang, head)] : undefined) ??
-			this.statuses[wordKey(lang, word)] ??
-			"new"
-		);
+		return this.form(lang, word).status;
 	}
 
-	/**
-	 * The form to save a word under, from the server (`GET /headword`,
-	 * the one headword every app uses): its dictionary headword, null
-	 * for nothing to save (a number, a name, a fragment), undefined
-	 * when the server can't be reached — then the word goes as it is
-	 * and the server maps it later.
-	 */
-	private async headword(
-		lang: string,
-		word: string
-	): Promise<string | null | undefined> {
-		const cache = wordKey(lang, word);
-		if (this.heads.has(cache)) return this.heads.get(cache);
-		try {
-			const base = (lang.split(/[-_]/)[0] ?? lang).toLowerCase();
-			const res = await this.send(
-				`${this.server}/headword?lang=${base}&word=${encodeURIComponent(word.trim())}`,
-				{ signal: AbortSignal.timeout(4_000) }
-			);
-			if (!res.ok) return undefined;
-			const got = (await res.json()) as { headword?: unknown };
-			if (!("headword" in got)) return undefined;
-			const head =
-				typeof got.headword === "string" && got.headword ? got.headword : null;
-			this.heads.set(cache, head);
-			this.headsSeq++;
-			return head;
-		} catch {
-			return undefined;
+	/** Reply underlines, automatic cards and manual stars use the same
+	dictionary answers. Overlapping calls wait on the same batch. */
+	private async resolveHeads(lang: string, words: string[]): Promise<void> {
+		const ask: string[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this one batch
+		const waits = new Set<Promise<void>>();
+		for (const word of words) {
+			const key = wordKey(lang, word);
+			if (this.heads.has(key)) continue;
+			const pending = this.pendingHeads.get(key);
+			if (pending) waits.add(pending);
+			else ask.push(word);
 		}
+		if (ask.length) {
+			const batch = this.fetchHeads(wordLanguage(lang), ask).finally(() => {
+				for (const word of ask) this.pendingHeads.delete(wordKey(lang, word));
+			});
+			for (const word of ask) this.pendingHeads.set(wordKey(lang, word), batch);
+			waits.add(batch);
+		}
+		await Promise.all(waits);
+	}
+
+	private async fetchHeads(lang: string, words: string[]): Promise<void> {
+		try {
+			const res = await this.send(`${this.server}/headwords`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ lang, words }),
+				signal: AbortSignal.timeout(words.length === 1 ? 4_000 : 8_000)
+			});
+			if (!res.ok) return;
+			const got = (await res.json()) as Record<string, unknown>;
+			for (const word of words) {
+				const head = got[word];
+				// Only explicit null means no entry. Partial responses retry.
+				if (head === null || (typeof head === "string" && head.trim()))
+					this.heads.set(wordKey(lang, word), head);
+			}
+			this.headsSeq++;
+		} catch {
+			// Offline, match the spelling as written. Leave the cache open to retry.
+		}
+	}
+
+	async replyForms(
+		text: string,
+		lang: string,
+		learningOnly = false
+	): Promise<ReplyForm[]> {
+		const b = wordLanguage(lang);
+		const tracked = Object.entries(this.statuses).some(
+			([key, st]) =>
+				key.startsWith(b + ":") &&
+				(st === "learning" || (!learningOnly && st === "known"))
+		);
+		if (learningOnly && !tracked) return [];
+		const words = replyWords(text, b);
+		if (tracked) await this.resolveHeads(b, words);
+		return words.map((word) => this.form(b, word));
 	}
 
 	/** Learning, or back to new: the star. */
@@ -164,7 +229,8 @@ export class WordList {
 		// drawn empty before the headword was known must never clear the
 		// word once the headword turns out to be Learning.
 		const shown = this.status(lang, word);
-		const asked = await this.headword(lang, word);
+		await this.resolveHeads(lang, [word]);
+		const asked = this.heads.get(wordKey(lang, word));
 		const phrase = /\s/u.test(word.trim());
 		if (asked === null && shown !== "learning" && !phrase) return;
 		const w = asked ?? word.trim();
@@ -200,6 +266,25 @@ export class WordList {
 			clearInterval(timer);
 			document.removeEventListener("visibilitychange", back);
 		};
+	}
+
+	report(lang: string, words: string[], wasTapped: boolean): void {
+		if (!words.length) return;
+		const at = Date.now();
+		void this.send(`${this.server}/review/seen`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(
+				words.map((word) => ({
+					lang: wordLanguage(lang),
+					word,
+					tapped: wasTapped,
+					at,
+					from: "ccez-llm"
+				}))
+			),
+			signal: AbortSignal.timeout(15_000)
+		}).catch(() => undefined);
 	}
 
 	private syncing: Promise<void> = Promise.resolve();

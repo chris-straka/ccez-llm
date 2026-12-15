@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { NotePrefetch, noteKey, wordsToPrefetch } from "./note-prefetch";
+import { WordList } from "./wordList.svelte";
 import type { AnnotationReply } from "./reading";
 
 const reply = (answer: string): AnnotationReply => ({ answer });
@@ -98,17 +99,29 @@ describe("cards asked before the note", () => {
 		});
 		expect(asked).not.toBe(plain);
 	});
-	it("picks a reply's words: learning ones first, then long unknown ones", () => {
-		const status = (w: string) =>
-			({ lugubre: "learning", sinistre: "known" })[w.toLowerCase()] ?? null;
+	it("prepares one card per learning headword, skips known forms and keeps other languages separate", async () => {
+		const list = new WordList("https://words.test", async () =>
+			Response.json({
+				freinent: "freiner",
+				freinaient: "freiner",
+				choisissent: "choisir",
+				choisissaient: "choisir"
+			})
+		);
+		list.statuses = {
+			"fr:freiner": "known",
+			"fr:choisir": "learning",
+			"fr:sinistre": "known",
+			"de:ambiance": "known"
+		};
 		const text =
-			"Une ambiance sinistre et lugubre, vraiment inquiétante et menaçante, absolument terrifiante.";
-		expect(wordsToPrefetch(text, "fr", status)).toEqual([
-			"lugubre",
-			"ambiance",
-			"vraiment",
-			"inquiétante"
-		]);
-		expect(wordsToPrefetch("駅はどこですか", "ja", () => null)).toEqual([]);
+			"Une ambiance sinistre. Ils freinent, freinaient, choisissent, choisissaient, vraiment absolument.";
+		expect(wordsToPrefetch(await list.replyForms(text, "fr-CA"), "fr")).toEqual(
+			["choisissent", "ambiance", "vraiment", "absolument"]
+		);
+		expect(list.status("fr", "Freinent")).toBe("known");
+		expect(
+			wordsToPrefetch(await list.replyForms("駅はどこですか", "ja"), "ja")
+		).toEqual([]);
 	});
 });

@@ -1367,7 +1367,7 @@ export function buildApiMessages(
 	if (summary) api.push({ role: "system", content: summaryBlock(summary) });
 	const drill = drillContextBlock(chat);
 	if (drill) api.push({ role: "system", content: drill });
-	const practice = practiceFor(lastUserText(turns));
+	const practice = practiceFor(chat.replyLang, lastUserText(turns));
 	if (practice) api.push({ role: "system", content: practice });
 	for (const m of turns) api.push(apiMessage(m));
 	return api;

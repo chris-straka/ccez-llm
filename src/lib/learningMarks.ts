@@ -6,120 +6,26 @@
  * underlined in their own colour, as in his other apps. Each one in a
  * reply counts as seen once (POST /review/seen, a pass when the word is
  * due: the server decides); a tap on one counts as a miss, and no pass
- * follows for it in that reply. Off the tailnet nothing is underlined
- * and nothing is sent.
+ * follows for it in that reply. Offline the saved spellings still match.
  */
 
-import { wordKey } from "./wordList.svelte";
+import { wordLanguage } from "./wordList.svelte";
+import { wordSource } from "./weakSpots";
 
-export interface LearningSource {
-	server: string;
-	statuses: Record<string, string>;
-}
-
-let source: (() => LearningSource) | null = null;
-let send: typeof fetch = (...a) => fetch(...a);
-
-/** The page's word list (server and statuses), read when a reply settles. */
-export function useLearningSource(
-	read: () => LearningSource,
-	fetcher?: typeof fetch
-): void {
-	source = read;
-	if (fetcher) send = fetcher;
-}
-
-const base = (lang: string) => (lang.split(/[-_]/)[0] ?? lang).toLowerCase();
-/** Headwords asked this session ("lang:word" → headword, or null). */
-const heads = new Map<string, string | null>();
-
-/** A reply's distinct words in reading order, at most `most`. */
-export function replyWords(text: string, lang: string, most = 400): string[] {
-	const seen = new Set<string>();
-	const out: string[] = [];
-	let seg: Intl.Segmenter | null;
-	try {
-		seg = new Intl.Segmenter(lang, { granularity: "word" });
-	} catch {
-		seg = null;
-	}
-	const pieces = seg
-		? [...seg.segment(text)].filter((s) => s.isWordLike).map((s) => s.segment)
-		: text.split(/[^\p{L}\p{M}'’-]+/u);
-	for (const p of pieces) {
-		const w = p.trim();
-		if (!w || /^\d+$/.test(w) || seen.has(w.toLowerCase())) continue;
-		seen.add(w.toLowerCase());
-		out.push(w);
-		if (out.length >= most) break;
-	}
-	return out;
-}
-
-/**
- * The reply's surface forms that are Learning words, each with its
- * headword. Pure apart from the headwords asked: `ask` gives
- * word → headword (null: none).
- */
-export function learningForms(
-	words: string[],
-	lang: string,
-	statuses: Record<string, string>,
-	headOf: (w: string) => string | null | undefined
-): Map<string, string> {
-	const out = new Map<string, string>();
-	for (const w of words) {
-		// Reported under the form it's saved as: its headword, else the
-		// saved key's own spelling ("Trotzdem" opening a sentence is "trotzdem").
-		const head = headOf(w);
-		const savedAs = (word: string) =>
-			wordKey(lang, word).slice(wordKey(lang, "").length);
-		if (head && statuses[wordKey(lang, head)] === "learning") out.set(w, head);
-		else if (statuses[wordKey(lang, w)] === "learning") out.set(w, savedAs(w));
-	}
-	return out;
-}
-
-/** The Learning words in a settled reply: surface form → headword. Empty off the tailnet. */
+/** Learning spellings in this reply, reported under their saved headword. */
 export async function learningIn(
 	text: string,
 	lang: string
 ): Promise<Map<string, string>> {
-	if (!source) return new Map();
-	const { server, statuses } = source();
-	const b = base(lang);
-	// Only languages with something being learned.
-	if (
-		!Object.entries(statuses).some(
-			([k, v]) => v === "learning" && k.startsWith(`${b}:`)
-		)
-	)
-		return new Map();
-	const words = replyWords(text, b);
-	const ask = words.filter((w) => !heads.has(`${b}:${w.toLowerCase()}`));
-	if (ask.length) {
-		try {
-			const res = await send(`${server}/headwords`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ lang: b, words: ask }),
-				signal: AbortSignal.timeout(8_000)
-			});
-			if (res.ok) {
-				const got = (await res.json()) as Record<string, string | null>;
-				for (const w of ask)
-					heads.set(
-						`${b}:${w.toLowerCase()}`,
-						typeof got[w] === "string" && got[w] ? got[w] : null
-					);
-			}
-		} catch {
-			// Off the tailnet: matched as written only.
-		}
-	}
-	return learningForms(words, b, statuses, (w) =>
-		heads.get(`${b}:${w.toLowerCase()}`)
-	);
+	const out = new Map<string, string>();
+	if (!wordSource) return out;
+	for (const { word, head, status } of await wordSource.replyForms(
+		text,
+		lang,
+		true
+	))
+		if (status === "learning") out.set(word, head);
+	return out;
 }
 
 /**
@@ -153,7 +59,7 @@ export function readThrough(
 	const words = [...new Set(headsSeen)].filter(
 		(h) => !tapped.has(`${messageId}|${h.toLowerCase()}`)
 	);
-	report(lang, words, false);
+	wordSource?.report(lang, words, false);
 }
 
 /** A Learning word in a reply was tapped: a miss, and no pass for it in that reply. */
@@ -165,27 +71,7 @@ export function tappedWord(
 	const k = `${messageId}|${head.toLowerCase()}`;
 	if (tapped.has(k)) return;
 	tapped.add(k);
-	report(lang, [head], true);
-}
-
-function report(lang: string, words: string[], wasTapped: boolean): void {
-	if (!source || !words.length) return;
-	const { server } = source();
-	const at = Date.now();
-	void send(`${server}/review/seen`, {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(
-			words.map((word) => ({
-				lang: base(lang),
-				word,
-				tapped: wasTapped,
-				at,
-				from: "ccez-llm"
-			}))
-		),
-		signal: AbortSignal.timeout(15_000)
-	}).catch(() => undefined);
+	wordSource?.report(lang, [head], true);
 }
 
 /**
@@ -198,8 +84,14 @@ export function stampLearning(
 	forms: Map<string, string>,
 	lang: string
 ): void {
+	// A new sync can move a Learning word to Known while its reply is open.
+	const heads = new Set(forms.values());
+	for (const span of root.querySelectorAll(".ccez-learning[data-head]")) {
+		if (!heads.has(span.getAttribute("data-head")!))
+			span.replaceWith(...span.childNodes);
+	}
 	if (!forms.size) return;
-	const cjk = /^(zh|ja|ko)/.test(base(lang));
+	const cjk = /^(zh|ja|ko)/.test(wordLanguage(lang));
 	const list = [...forms.keys()]
 		.sort((a, b) => b.length - a.length)
 		.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));

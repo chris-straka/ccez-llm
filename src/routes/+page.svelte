@@ -612,7 +612,6 @@
 	} from "$lib/reader";
 	import { WordList } from "$lib/wordList.svelte";
 	import { useWordSource } from "$lib/weakSpots";
-	import { useLearningSource } from "$lib/learningMarks";
 	import { listWord } from "$lib/word-card";
 	import {
 		cleanPhraseForm,
@@ -2920,16 +2919,7 @@
 	let shortcutsOpen = $state(false);
 	/** The shared word list (ccez-words): a word card's star. */
 	const wordList = new WordList();
-	// Weak spots in replies read the word list's statuses and review cards.
-	useWordSource(() => ({
-		statuses: wordList.statuses,
-		review: wordList.review
-	}));
-	// Learning words underlined in replies, read and tapped as review.
-	useLearningSource(() => ({
-		server: wordList.serverUrl,
-		statuses: wordList.statuses
-	}));
+	useWordSource(wordList);
 	/** Phrase notes whose first star is still asking for the form. */
 	const phraseStarring = new SvelteSet<string>();
 	/** A phrase note's language for the word list (null: no star). */
@@ -4328,10 +4318,10 @@
 	$effect(() => {
 		const id = chat.id;
 		const sending = chatState.sendingChatIds.includes(id);
-		if (replyWasSending === id && !sending) untrack(prefetchReply);
+		if (replyWasSending === id && !sending) void untrack(prefetchReply);
 		replyWasSending = sending ? id : null;
 	});
-	function prefetchReply(): void {
+	async function prefetchReply(): Promise<void> {
 		const lang = chat.replyLang;
 		const message = chat.messages.at(-1);
 		if (!lang || !message || message.role !== "assistant" || message.error)
@@ -4339,9 +4329,9 @@
 		const provider = providerKeys.resolve();
 		if (!provider) return;
 		const text = aidDisplayText(message.content);
-		for (const word of wordsToPrefetch(text, lang, (w) =>
-			wordList.status(lang, w)
-		)) {
+		const forms = await wordList.replyForms(text, lang);
+		if (chat.replyLang !== lang || chat.messages.at(-1) !== message) return;
+		for (const word of wordsToPrefetch(forms, lang)) {
 			const q = {
 				quote: word,
 				question: "",

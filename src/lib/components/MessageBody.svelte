@@ -213,11 +213,16 @@
 		if (!lang || lang.toLowerCase().startsWith("en")) return;
 		const id = String(message.id);
 		const fresh = wasStreamed(id);
+		let cancelled = false;
 		void learningIn(text, lang).then((forms) => {
+			if (cancelled) return;
 			learning = { lang, forms };
 			if (bodyEl) stampLearning(bodyEl, forms, lang);
 			if (fresh && forms.size) readThrough(id, lang, forms.values());
 		});
+		return () => {
+			cancelled = true;
+		};
 	});
 	/** Captured Code Run output per block index (re-stamped after each render). */
 	let runOutputs = $state<Record<number, string>>({});

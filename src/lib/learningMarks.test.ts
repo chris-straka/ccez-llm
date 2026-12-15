@@ -1,25 +1,39 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { learningForms, replyWords, stampLearning } from "./learningMarks";
+import { learningIn, stampLearning } from "./learningMarks";
+import { WordList } from "./wordList.svelte";
+import { useWordSource } from "./weakSpots";
 
 describe("Learning words in replies", () => {
-	it("finds them by headword or as written", () => {
-		const statuses = {
+	it("shares lookups with cards and respects a known headword over stale inflections", async () => {
+		let requests = 0;
+		const list = new WordList("https://words.test", async () => {
+			requests++;
+			return Response.json({ beschlossen: "beschließen" });
+		});
+		list.statuses = {
 			"de:beschließen": "learning",
+			"de:beschlossen": "learning",
 			"de:trotzdem": "learning",
 			"de:wasser": "known"
 		};
-		const heads: Record<string, string> = { beschlossen: "beschließen" };
-		const words = replyWords(
-			"Sie haben es beschlossen, trotzdem kein Wasser.",
-			"de"
-		);
-		expect(words).toContain("beschlossen");
-		const got = learningForms(words, "de", statuses, (w) => heads[w]);
-		expect([...got]).toEqual([
-			["beschlossen", "beschließen"],
-			["trotzdem", "trotzdem"]
-		]);
+		const text = "Sie haben es beschlossen, trotzdem kein Wasser.";
+		useWordSource(list);
+		try {
+			const [marks] = await Promise.all([
+				learningIn(text, "de"),
+				list.replyForms(text, "de-AT")
+			]);
+			expect([...marks]).toEqual([
+				["beschlossen", "beschließen"],
+				["trotzdem", "trotzdem"]
+			]);
+			expect(requests).toBe(1);
+			list.statuses["de:beschließen"] = "known";
+			expect((await learningIn(text, "de")).has("beschlossen")).toBe(false);
+		} finally {
+			useWordSource(null);
+		}
 	});
 	it("underlines them in the text, not in code or readings, and only whole words", () => {
 		const root = document.createElement("div");
@@ -32,5 +46,8 @@ describe("Learning words in replies", () => {
 		// Stamping again changes nothing.
 		stampLearning(root, new Map([["trotzdem", "trotzdem"]]), "de");
 		expect(root.querySelectorAll(".ccez-learning").length).toBe(1);
+		stampLearning(root, new Map(), "de");
+		expect(root.querySelector(".ccez-learning")).toBeNull();
+		expect(root.textContent).toBe("Trotzdem ging er. trotzdem trotzdemer");
 	});
 });

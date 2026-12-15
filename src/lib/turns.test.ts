@@ -25,6 +25,7 @@ import {
 	type NativeTurnFile
 } from "./turns";
 import {
+	buildApiMessages,
 	createChatState,
 	type ChatId,
 	type ChatMsgId,
@@ -32,6 +33,8 @@ import {
 	type ChatState
 } from "./chat";
 import type { AppSettings } from "./settings";
+import { WordList } from "./wordList.svelte";
+import { useWordSource } from "./weakSpots";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -192,6 +195,39 @@ describe("nativeHistoryInput", () => {
 		}
 		return stateWithMessages(messages);
 	}
+
+	it("matches practice to the chosen reply language in ordinary chats on both engines", () => {
+		const list = new WordList();
+		list.statuses = {
+			"fr:avoir beau": "learning",
+			"fr:comprendre": "known",
+			"fr:attendre": "learning",
+			"de:trotzdem": "learning"
+		};
+		list.review = { "fr\tattendre": { due: Date.now() / 1000 + 3600 } };
+		const chat = stateWithMessages([msg("u1", "user", "How do clouds form?")])
+			.state.chats[0]!;
+		useWordSource(list);
+		try {
+			chat.replyLang = "fr";
+			const web = buildApiMessages(chat, "system");
+			const native = nativeHistoryInput(chat, null).messages;
+			expect(native).toEqual(web.slice(1));
+			expect(web[1]?.content).toContain("avoir beau");
+			expect(web[1]?.content).not.toMatch(/comprendre|attendre|trotzdem/);
+			chat.replyLang = "en";
+			chat.messages = [
+				msg("u2", "user", "Warum sind die Wolken heute so dunkel und schwer?")
+			];
+			expect(nativeHistoryInput(chat, null).messages).toHaveLength(1);
+			chat.replyLang = null;
+			expect(buildApiMessages(chat, "system")[1]?.content).toContain(
+				"trotzdem"
+			);
+		} finally {
+			useWordSource(null);
+		}
+	});
 
 	it("sends small chats whole with no fold inputs", () => {
 		const seeded = stateWithMessages([

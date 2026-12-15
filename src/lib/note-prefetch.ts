@@ -7,6 +7,7 @@
  * same place finds it. Few at a time; old ones are given up.
  */
 import type { AnnotationQuestion, AnnotationReply } from "./reading";
+import type { ReplyForm } from "./wordList.svelte";
 
 /** Hovered words kept running at once (the oldest is given up beyond). */
 const KEEP = 12;
@@ -126,26 +127,23 @@ export class NotePrefetch {
  * learning list first, then long ones not known (alphabetic scripts; for
  * Chinese and Japanese only learning ones), at most `max`. */
 export function wordsToPrefetch(
-	text: string,
+	forms: ReplyForm[],
 	lang: string,
-	status: (word: string) => string | null | undefined,
 	max = 4
 ): string[] {
-	const cjk = /^(ja|zh|yue)/i.test(lang);
-	const seen = new Set<string>();
-	const learning: string[] = [];
+	const cjk = /^(ja|zh|yue)(?:[-_]|$)/i.test(lang);
+	const learning = new Map<string, string>();
 	const long: string[] = [];
-	const seg = new Intl.Segmenter(lang, { granularity: "word" });
-	for (const { segment, isWordLike } of seg.segment(text)) {
-		if (!isWordLike) continue;
-		const key = segment.toLocaleLowerCase();
-		if (seen.has(key)) continue;
-		seen.add(key);
-		const st = status(segment);
-		if (st === "known") continue;
-		if (st === "learning") learning.push(segment);
-		else if (!cjk && [...segment].length >= 7 && !/\d/.test(segment))
-			long.push(segment);
+	for (const { word, head, status } of forms) {
+		if (status === "learning") {
+			if (!learning.has(head)) learning.set(head, word);
+		} else if (
+			status === "new" &&
+			!cjk &&
+			[...word].length >= 7 &&
+			!/\p{N}/u.test(word)
+		)
+			long.push(word);
 	}
-	return [...learning, ...long].slice(0, max);
+	return [...learning.values(), ...long].slice(0, max);
 }

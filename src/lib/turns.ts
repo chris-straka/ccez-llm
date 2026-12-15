@@ -228,7 +228,7 @@ export function nativeHistoryInput(
 	const messages = turnHistory(turns);
 	const drill = drillContextBlock(chat);
 	if (drill) messages.unshift({ role: "system", content: drill });
-	const practice = practiceFor(lastUserText(turns));
+	const practice = practiceFor(chat.replyLang, lastUserText(turns));
 	if (practice) messages.unshift({ role: "system", content: practice });
 	if (summary && fold.length === 0)
 		messages.unshift({ role: "system", content: summaryBlock(summary) });

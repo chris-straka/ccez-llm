@@ -10,6 +10,7 @@
  */
 
 import { identifyLangOffline, identifyLangShort } from "./langId";
+import { wordLanguage as base, type WordList } from "./wordList.svelte";
 
 /** A review card as ccez-words keeps it (seconds). */
 export interface ReviewCard {
@@ -18,19 +19,11 @@ export interface ReviewCard {
 	state?: number;
 }
 
-export interface WordSource {
-	statuses: Record<string, string>;
-	review: Record<string, ReviewCard>;
+/** The page shares one word list across both chat engines, cards and review. */
+export let wordSource: WordList | null = null;
+export function useWordSource(list: WordList | null): void {
+	wordSource = list;
 }
-
-let source: (() => WordSource) | null = null;
-
-/** The page's word list, read when a reply is asked for. */
-export function useWordSource(read: () => WordSource): void {
-	source = read;
-}
-
-const base = (lang: string) => (lang.split(/[-_]/)[0] ?? lang).toLowerCase();
 
 /** Up to `n` of the Learning words in `lang` most worth practising now. */
 export function dueItems(
@@ -76,21 +69,25 @@ export function practiceNote(lang: string, items: string[]): string {
 	);
 }
 
-/** The language a chat is practising: its latest user message's, when it can be told. */
+/** Infer the language of a question or a finished reply. */
 export function chatLanguage(text: string): string | null {
 	const t = text.trim();
 	if (!t) return null;
 	return identifyLangOffline(t) ?? identifyLangShort(t);
 }
 
-/** The practice note for a chat whose latest user message is `lastUser`, or "". */
+/** A selected reply language wins even when the question (including
+a generated news opener) is in English. Otherwise infer it from the user. */
 export function practiceFor(
-	lastUser: string,
-	nowSec = Date.now() / 1000
+	replyLang: string | null,
+	lastUser: string
 ): string {
-	if (!source) return "";
-	const lang = chatLanguage(lastUser);
+	if (!wordSource) return "";
+	const lang = replyLang ?? chatLanguage(lastUser);
 	if (!lang || base(lang) === "en") return "";
-	const { statuses, review } = source();
-	return practiceNote(lang, dueItems(lang, statuses, review, nowSec));
+	const { statuses, review } = wordSource;
+	return practiceNote(
+		lang,
+		dueItems(lang, statuses, review, Date.now() / 1000)
+	);
 }

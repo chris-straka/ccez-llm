@@ -2,6 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WordList, wordKey } from "./wordList.svelte";
 
+const path = (url: RequestInfo | URL) =>
+	new URL(url instanceof Request ? url.url : url).pathname;
+
 const reply = (body: unknown, ok = true) =>
 	({ ok, status: ok ? 200 : 500, json: async () => body }) as Response;
 
@@ -10,12 +13,14 @@ describe("the shared word list", () => {
 
 	it("keys words by base language and lowercase", () => {
 		expect(wordKey("fr-FR", "Fragiliser")).toBe("fr:fragiliser");
+		expect(wordKey("FR_CA", " « E\u0301te\u0301 ! » ")).toBe("fr:été");
+		expect(wordKey("de", "Maß")).not.toBe(wordKey("de", "Mass"));
 	});
 
 	it("stars a word as learning, sends it, and takes in other apps' changes", async () => {
 		const send = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
 			init?.method === "POST"
-				? reply(null)
+				? reply({})
 				: reply({
 						words: [{ lang: "fr", word: "marre", status: "known" }],
 						seq: 7
@@ -28,12 +33,11 @@ describe("the shared word list", () => {
 		const posted = JSON.parse(
 			(
 				send.mock.calls.find(
-					([, init]) => init?.method === "POST"
+					([url, init]) => init?.method === "POST" && path(url) === "/words"
 				)![1] as RequestInit
 			).body as string
 		) as Array<{ word: string; status: string; from: string }>;
-		// Sent as written, not lowercased here (this stand-in answers no
-		// /headword, so the word also goes as it is).
+		// With an incomplete headword response, send the original spelling.
 		expect(posted).toMatchObject([
 			{ word: "Fragiliser", status: "learning", from: "ccez-llm" }
 		]);
@@ -45,12 +49,11 @@ describe("the shared word list", () => {
 	it("a form's star follows its headword, and a tap before it's known never clears the word", async () => {
 		const posted: Array<{ word: string; status: string }> = [];
 		const send = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+			if (path(url) === "/headwords") return reply({ freinent: "freiner" });
 			if (init?.method === "POST") {
 				posted.push(...(JSON.parse(init.body as string) as typeof posted));
 				return reply(null);
 			}
-			if (typeof url === "string" && url.includes("/headword?"))
-				return reply({ headword: "freiner" });
 			return reply({
 				words: [{ lang: "fr", word: "freiner", status: "learning" }],
 				seq: 3
@@ -80,7 +83,8 @@ describe("the shared word list", () => {
 		const posted: Array<{ word: string; status: string }> = [];
 		let openGate!: () => void;
 		const gate = new Promise<void>((r) => (openGate = r));
-		const send = vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => {
+		const send = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+			if (path(url) === "/headwords") return reply({ marre: "marre" });
 			if (init?.method === "POST") {
 				posted.push(...(JSON.parse(init.body as string) as typeof posted));
 				// The first send is slow: the unstar lands while it's out.
@@ -91,7 +95,7 @@ describe("the shared word list", () => {
 		});
 		const list = new WordList("https://words.test", send);
 		const first = list.toggleLearning("fr", "marre");
-		// The first send is under way (the star asks /headword first).
+		// The first send is under way (the star asks /headwords first).
 		while (!posted.length) await Promise.resolve();
 		const second = list.toggleLearning("fr", "marre");
 		openGate();
@@ -139,22 +143,24 @@ describe("the shared word list", () => {
 
 	it("stars under the headword the server names, and a word with none saves nothing", async () => {
 		const posted: Array<{ lang: string; word: string; status: string }> = [];
-		const asUrl = (u: RequestInfo | URL): URL =>
-			new URL(typeof u === "string" ? u : u instanceof URL ? u.href : u.url);
 		const send = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+			if (path(url) === "/headwords") {
+				const { lang, words } = JSON.parse(init?.body as string) as {
+					lang: string;
+					words: string[];
+				};
+				const word = words[0]!;
+				const head =
+					lang === "fr" && word.startsWith("frein")
+						? "freiner"
+						: lang === "de" && word.toLowerCase() === "wasser"
+							? "Wasser"
+							: null;
+				return reply({ [word]: head });
+			}
 			if (init?.method === "POST") {
 				posted.push(...(JSON.parse(init.body as string) as typeof posted));
 				return reply(null);
-			}
-			const u = asUrl(url);
-			if (u.pathname === "/headword") {
-				const word = u.searchParams.get("word");
-				const lang = u.searchParams.get("lang");
-				if (lang === "fr" && word?.startsWith("frein"))
-					return reply({ headword: "freiner" });
-				if (lang === "de" && (word === "wasser" || word === "Wasser"))
-					return reply({ headword: "Wasser" });
-				return reply({ headword: null });
 			}
 			return reply({ words: [], seq: 1 });
 		});
@@ -170,7 +176,7 @@ describe("the shared word list", () => {
 		expect(posted.at(-1)).toMatchObject({ word: "Wasser", status: "learning" });
 		// Asked once per word (freinent, freiner, wasser), not per star.
 		expect(
-			send.mock.calls.filter(([u]) => asUrl(u).pathname === "/headword")
+			send.mock.calls.filter(([u]) => path(u) === "/headwords")
 		).toHaveLength(3);
 		// Nothing to save: no star, nothing sent.
 		await list.toggleLearning("fr", "Trump");
