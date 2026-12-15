@@ -16,6 +16,27 @@ describe("fetchPageText", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
+	it("stops a pending shell fetch immediately and skips work after cancellation", async () => {
+		const controller = new AbortController();
+		const url = "https://example.com/";
+		let finish!: (html: string) => void;
+		const invoke = vi.fn(
+			() =>
+				new Promise<string>((resolve) => {
+					finish = resolve;
+				})
+		);
+		vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+		const pending = fetchPageText(url, controller.signal);
+		controller.abort();
+		await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+		finish("<p>late answer</p>");
+		await expect(fetchPageText(url, controller.signal)).rejects.toMatchObject({
+			name: "AbortError"
+		});
+		expect(invoke).toHaveBeenCalledTimes(1);
+	});
+
 	it("cleans browser-fetched HTML to text", async () => {
 		vi.stubGlobal(
 			"fetch",

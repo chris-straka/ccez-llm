@@ -29,7 +29,7 @@ export async function fetchPageText(
 	if (!validFetchUrl(url))
 		throw new FetchPageError("That URL can't be fetched.");
 	const html = tauriBackendAvailable()
-		? await invokeHtml(url)
+		? await invokeHtml(url, signal)
 		: await browserHtml(url, signal);
 	if (isSearchUrl(url)) {
 		const text = formatFeedItems(parseSearchResults(html));
@@ -46,12 +46,27 @@ export async function fetchPageText(
 	return text;
 }
 
-async function invokeHtml(url: string): Promise<string> {
+async function invokeHtml(url: string, signal?: AbortSignal): Promise<string> {
+	const stopped = () => new DOMException("Aborted", "AbortError");
+	if (signal?.aborted) throw stopped();
 	let out: unknown;
+	let stop: (() => void) | undefined;
 	try {
-		out = await tauriInvoke<unknown>("fetch_page", { url });
+		// The shell finishes under its own timeout. Release the turn on
+		// Stop and let the race discard any late reply or failure.
+		const request = tauriInvoke<unknown>("fetch_page", { url });
+		if (signal) {
+			const cancelled = new Promise<never>((_, reject) => {
+				stop = () => reject(stopped());
+				signal.addEventListener("abort", stop, { once: true });
+			});
+			out = await Promise.race([request, cancelled]);
+		} else out = await request;
 	} catch (error) {
+		if (signal?.aborted) throw stopped();
 		throw new FetchPageError(fetchReason(error));
+	} finally {
+		if (stop) signal?.removeEventListener("abort", stop);
 	}
 	if (typeof out !== "string" || !out)
 		throw new FetchPageError("That page came back empty.");
