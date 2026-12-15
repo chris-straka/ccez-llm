@@ -1,13 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { toHiragana } from "wanakana";
-import {
-	rubyHtmlForTokens,
-	rubyHtmlForText,
-	type RubyToken
-} from "./furiganaRuby";
+import { rubyHtmlForText, type RubyToken } from "./furiganaRuby";
 
 const ruby = (tokens: RubyToken[]): string =>
-	rubyHtmlForTokens(tokens, toHiragana);
+	rubyHtmlForText(tokens.map((t) => t.surface).join(""), tokens, toHiragana);
 const aligned = (text: string, tokens: RubyToken[]): string =>
 	rubyHtmlForText(text, tokens, toHiragana);
 
@@ -18,7 +14,7 @@ const aligned = (text: string, tokens: RubyToken[]): string =>
  * reading splits, zero layout footprint). Token streams mirror the
  * analyzer's segmentation; the builder must reproduce the HTML verbatim.
  */
-describe("rubyHtmlForTokens", () => {
+describe("rubyHtmlForText with complete token coverage", () => {
 	it("matches kuroshiro on 漢字を読む", () => {
 		expect(
 			ruby([

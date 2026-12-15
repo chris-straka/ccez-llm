@@ -23,7 +23,6 @@ import {
 	truncateToMessage,
 	editMessageContent,
 	dismissFailedAssistant,
-	takeBackLastReply,
 	resendLast,
 	planChatStep,
 	clampChatIndex,
@@ -524,10 +523,6 @@ describe("chat", () => {
 			"assistant"
 		]);
 		expect(activeChat(state).messages[1]?.content).toBe("recovered");
-
-		takeBackLastReply(state, store);
-		await resendLast(state, flaky, "sys", { store });
-		expect(activeChat(state).messages).toHaveLength(2);
 	});
 
 	it("retracts pre-tool text back to thinking when the round discards it", async () => {
@@ -827,7 +822,7 @@ describe("chat", () => {
 		const { state, store } = stateWith(freshStore());
 		const provider = scriptedProvider(["a"]);
 		await sendMessage(state, provider, "sys", "one", {}, store);
-		takeBackLastReply(state, store);
+		truncateToMessage(state, 0, store);
 		expect(activeChat(state).messages.map((m) => m.role)).toEqual(["user"]);
 
 		await sendMessage(state, provider, "sys", "two", {}, store);
@@ -1438,7 +1433,7 @@ describe("resendLast identity", () => {
 		await sendMessage(state, scriptedProvider(["one"]), "sys", "q", {}, store);
 		const userId = activeChat(state).messages[0]?.id;
 		if (!userId) throw new Error("seed message missing");
-		takeBackLastReply(state, store);
+		truncateToMessage(state, 0, store);
 		await resendLast(state, scriptedProvider(["two"]), "sys", { store });
 		const messages = activeChat(state).messages;
 		expect(messages.map((m) => m.role)).toEqual(["user", "assistant"]);

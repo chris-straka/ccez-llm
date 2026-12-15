@@ -299,6 +299,26 @@ describe("trimParagraphTerminator", () => {
 });
 
 describe("wordEdgeRange", () => {
+	it("expands joined words while respecting script boundaries", () => {
+		const samples: [string, number, number, string][] = [
+			["le rendez-vous", 4, 6, "rendez-vous"],
+			["le rendez-vous", 10, 14, "rendez-vous"],
+			["pré- et post-op", 0, 2, "pré"],
+			["학생들은 왔다", 2, 3, "들"],
+			["テストを確認", 2, 4, "トを"],
+			["مرحبا بالعالم", 2, 8, "مرحبا بالعالم"],
+			["foo_bar2 baz", 2, 10, "foo_bar2 baz"]
+		];
+		for (const [text, start, end, expected] of samples) {
+			const node = document.createTextNode(text);
+			document.body.replaceChildren(node);
+			const range = document.createRange();
+			range.setStart(node, start);
+			range.setEnd(node, end);
+			expect(wordEdgeRange(range).toString(), text).toBe(expected);
+		}
+	});
+
 	it("widens a copy to whole words and leaves the range as drawn", () => {
 		document.body.innerHTML = "<p>hello world</p>";
 		const node = document.querySelector("p")?.firstChild;

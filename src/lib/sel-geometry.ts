@@ -175,30 +175,6 @@ export function edgeOffsetForAnchor(text: string): number | null {
 }
 
 /**
- * Snap a [start, end) range to word edges so the create-annotation
- * marker never splits a word in half: a boundary cut inside a word
- * expands outward to that word's edge, while a boundary already on
- * an edge (or beside non-word text) stays put. Spaceless scripts
- * (CJK) have no word characters, so they never snap. Out-of-range
- * inputs clamp; reversed inputs normalize.
- */
-export function snapOffsetsToWordEdges(
-	text: string,
-	start: number,
-	end: number
-): { start: number; end: number } {
-	const len = text.length;
-	let s = Math.max(0, Math.min(start, len));
-	let e = Math.max(0, Math.min(end, len));
-	if (s > e) [s, e] = [e, s];
-	if (s < e) {
-		while (s > 0 && joinsWord(text, s)) s -= 1;
-		while (e < len && joinsWord(text, e)) e += 1;
-	}
-	return { start: s, end: e };
-}
-
-/**
  * True when a press grew the live selection out of its press-time
  * snapshot: a right-press micro-drag extends the old highlight
  * instead of replacing it, so the click point sits inside a range

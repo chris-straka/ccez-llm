@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-	snapOffsetsToWordEdges,
 	placeAnnPopX,
 	selMenuPlacement,
 	firstContentRect,
@@ -19,89 +18,6 @@ import {
 	pressExpandedSelection
 } from "./sel-geometry";
 
-describe("snapOffsetsToWordEdges", () => {
-	it("takes a hyphenated word whole from either half", () => {
-		const t = "le scrutin en rendez-vous existentiel";
-		const at = (w: string) => t.indexOf(w);
-		const whole = { start: at("rendez"), end: at("rendez") + 11 };
-		expect(
-			snapOffsetsToWordEdges(t, at("rendez") + 1, at("rendez") + 3)
-		).toEqual(whole);
-		expect(snapOffsetsToWordEdges(t, at("vous"), at("vous") + 4)).toEqual(
-			whole
-		);
-		// A hyphen with no word on one side joins nothing.
-		expect(snapOffsetsToWordEdges("a - b", 0, 1)).toEqual({ start: 0, end: 1 });
-		expect(snapOffsetsToWordEdges("pré- et post-op", 0, 2)).toEqual({
-			start: 0,
-			end: 3
-		});
-	});
-
-	it("leaves a Hangul syllable block alone inside its eojeol", () => {
-		// 들 picked out of 들은: a syllable is a unit of its own.
-		expect(snapOffsetsToWordEdges("학생들은 왔다", 2, 3)).toEqual({
-			start: 2,
-			end: 3
-		});
-	});
-
-	it("expands mid-word cuts out to the word's edges", () => {
-		// "hell|o wo|rld": start cut inside "hello", end cut inside "world".
-		expect(snapOffsetsToWordEdges("hello world", 2, 9)).toEqual({
-			start: 0,
-			end: 11
-		});
-	});
-
-	it("leaves boundaries already on word edges alone", () => {
-		expect(snapOffsetsToWordEdges("hello world", 0, 5)).toEqual({
-			start: 0,
-			end: 5
-		});
-		expect(snapOffsetsToWordEdges("hello world", 6, 11)).toEqual({
-			start: 6,
-			end: 11
-		});
-		// Leading space is not a word char: no snap into the neighbor.
-		expect(snapOffsetsToWordEdges("hello world", 5, 6)).toEqual({
-			start: 5,
-			end: 6
-		});
-	});
-
-	it("leaves spaceless scripts untouched", () => {
-		expect(snapOffsetsToWordEdges("テストを確認", 2, 4)).toEqual({
-			start: 2,
-			end: 4
-		});
-	});
-
-	it("snaps spaced non-Latin words too", () => {
-		expect(snapOffsetsToWordEdges("مرحبا بالعالم", 2, 8)).toEqual({
-			start: 0,
-			end: 13
-		});
-	});
-
-	it("clamps out-of-range input and normalizes reversed ranges", () => {
-		expect(snapOffsetsToWordEdges("hello", -4, 99)).toEqual({
-			start: 0,
-			end: 5
-		});
-		expect(snapOffsetsToWordEdges("hello world", 8, 2)).toEqual({
-			start: 0,
-			end: 11
-		});
-	});
-
-	it("treats digits and underscores as word characters", () => {
-		expect(snapOffsetsToWordEdges("foo_bar2 baz", 2, 10)).toEqual({
-			start: 0,
-			end: 12
-		});
-	});
-});
 describe("placeAnnPopX", () => {
 	const viewportWidth = 1280;
 	const popWidth = 384;

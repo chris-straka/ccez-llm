@@ -27,7 +27,6 @@ import {
 	speakText,
 	speakMultilingual,
 	stopSpeaking,
-	isSpeaking,
 	micAvailable,
 	dictateOnce,
 	friendlyMicError,
@@ -143,7 +142,6 @@ describe("speech unavailability", () => {
 	it("no-ops cleanly without throwing", () => {
 		expect(speakText("hello", "en-US")).toBe(false);
 		expect(speakMultilingual("hello", () => "en-US")).toBe(false);
-		expect(isSpeaking()).toBe(false);
 		expect(() => stopSpeaking()).not.toThrow();
 		expect(micAvailable()).toBe(false);
 		expect(

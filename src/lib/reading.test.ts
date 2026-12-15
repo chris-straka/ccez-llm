@@ -39,7 +39,6 @@ import {
 	codeAwareLines,
 	stripCodeForDetection,
 	readingsOnly,
-	annotatedRuns,
 	annotatedRunsWithOffsets,
 	sliceRunsForQuote,
 	speechKanaForQuote,
@@ -460,33 +459,7 @@ describe("readingsOnly", () => {
 	});
 });
 
-describe("annotatedRuns", () => {
-	it("splits kanji runs with readings, kana plain", () => {
-		expect(
-			annotatedRuns(
-				'<span class="frb">咲<span class="frt">さ</span></span>き<span class="frb">誇<span class="frt">ほこ</span></span>り'
-			)
-		).toEqual([
-			{ text: "咲", reading: "さ" },
-			{ text: "き", reading: null },
-			{ text: "誇", reading: "ほこ" },
-			{ text: "り", reading: null }
-		]);
-	});
-
-	it("descends into wrappers: the real converter wraps runs in <p>", () => {
-		expect(
-			annotatedRuns(
-				'<p><span class="frb">咲<span class="frt">さ</span></span>き<span class="frb">誇<span class="frt">ほこ</span></span>り</p>'
-			)
-		).toEqual([
-			{ text: "咲", reading: "さ" },
-			{ text: "き", reading: null },
-			{ text: "誇", reading: "ほこ" },
-			{ text: "り", reading: null }
-		]);
-	});
-
+describe("groupRuns", () => {
 	it("groups back-to-back kanji, cycling colors across the highlight", () => {
 		expect(
 			groupRuns([
@@ -504,31 +477,23 @@ describe("annotatedRuns", () => {
 			{ text: "節", reading: "せつ", group: 1, color: 3, start: 4, end: 5 }
 		]);
 	});
-
-	it("returns null when no kanji run carries a reading", () => {
-		expect(annotatedRuns("<p>plain</p>")).toBe(null);
-		expect(annotatedRuns("")).toBe(null);
-		expect(
-			annotatedRuns('<span class="frb">咲<span class="frt">  </span></span>')
-		).toBe(null);
-	});
-
-	it("keeps hostile markup inert: only span text is read out", () => {
-		// The parse yields strings, never elements: the Svelte
-		// renderer escapes them again, so no tag survives as markup.
-		const runs = annotatedRuns(
-			'<span class="frb">&lt;img src=x onerror=alert(1)&gt;<span class="frt">さ</span></span>'
-		);
-		expect(runs).toEqual([
-			{ text: "<img src=x onerror=alert(1)>", reading: "さ" }
-		]);
-	});
 });
 
 describe("annotatedRunsWithOffsets", () => {
+	it("keeps hostile markup inert: only span text is read out", () => {
+		// The parse yields strings, never elements: the Svelte
+		// renderer escapes them again, so no tag survives as markup.
+		const runs = annotatedRunsWithOffsets(
+			'<span class="frb">&lt;img src=x onerror=alert(1)&gt;<span class="frt">さ</span></span>'
+		);
+		expect(runs).toMatchObject([
+			{ text: "<img src=x onerror=alert(1)>", reading: "さ" }
+		]);
+	});
+
 	it("tracks plain-text offsets excluding reading text", () => {
 		const runs = annotatedRunsWithOffsets(
-			'<span class="frb">咲<span class="frt">さ</span></span>き<span class="frb">誇<span class="frt">ほこ</span></span>り'
+			'<p><span class="frb">咲<span class="frt">さ</span></span>き<span class="frb">誇<span class="frt">ほこ</span></span>り</p>'
 		);
 		expect(runs).toEqual([
 			{ text: "咲", reading: "さ", start: 0, end: 1 },
@@ -545,6 +510,11 @@ describe("annotatedRunsWithOffsets", () => {
 	it("returns null when no kanji run carries a reading", () => {
 		expect(annotatedRunsWithOffsets("<p>plain</p>")).toBe(null);
 		expect(annotatedRunsWithOffsets("")).toBe(null);
+		expect(
+			annotatedRunsWithOffsets(
+				'<span class="frb">咲<span class="frt">  </span></span>'
+			)
+		).toBeNull();
 	});
 
 	it("keeps hostile markup inert: strings only, no elements", () => {

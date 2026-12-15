@@ -24,7 +24,7 @@ import {
 } from "./editor";
 import {
 	stripAttachmentMarkers,
-	removeMarker,
+	removeMarkerAt,
 	removePastedAt,
 	countPasteSlots,
 	pastedTextMarker,
@@ -175,11 +175,11 @@ describe("markerCut", () => {
 		expect(markerCut("hello world", IMAGE_MARKER)).toBeNull();
 		expect(markerCut("", FILE_MARKER)).toBeNull();
 	});
-	it("applying the cut equals removeMarker on every battery doc", () => {
+	it("agrees with attachment removal for the first marker", () => {
 		for (const marker of [IMAGE_MARKER, FILE_MARKER]) {
 			for (const doc of docs) {
 				const cut = markerCut(doc, marker);
-				const expected = removeMarker(doc, marker);
+				const expected = removeMarkerAt(doc, marker, 0);
 				if (expected === doc) {
 					expect(cut).toBeNull();
 				} else {

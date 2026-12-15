@@ -1894,9 +1894,8 @@ function anchorNeighborText(node: Text, dir: 1 | -1): Text | null {
 }
 
 /**
- * Expand a live selection to word edges (same rule as
- * snapOffsetsToWordEdges, applied per boundary text node so
- * multi-node selections snap too). Boundaries parked at a
+ * Expand a live selection at each boundary text node, including
+ * selections across nodes. Boundaries parked at a
  * badge-anchor split keep walking while the word continues through
  * the anchor, so a double-click beside a marker still picks the
  * whole word (the button's number never joins: traversal never

@@ -40,22 +40,6 @@ function hasKanji(text: string): boolean {
 }
 
 /**
- * Ruby HTML for one token stream. `toHiragana` converts the katakana
- * reading (wanakana in production); injected so tests stay dependency-
- * free and the mapping stays visibly somebody else's job.
- */
-export function rubyHtmlForTokens(
-	tokens: RubyToken[],
-	toHiragana: (katakana: string) => string
-): string {
-	let out = "";
-	for (const token of tokens) {
-		out += rubyToken(token, toHiragana);
-	}
-	return out;
-}
-
-/**
  * Reading HTML for one token stream aligned back to its source text.
  * Morphological tokenizers drop whitespace (and can skip clock
  * numerals, emoji, and other unknowns), so joining token surfaces

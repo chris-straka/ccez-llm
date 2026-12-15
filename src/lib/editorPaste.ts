@@ -225,13 +225,7 @@ export interface MarkerCut {
 	insert: string;
 }
 
-/**
- * Locate the cut `removeMarker` would make (pure, unit-tested): the
- * first line holding the tag loses the tag plus one following space
- * (plus the trailing run, like trimEnd), while a host line left blank
- * drops with its newline. Null when the tag is absent. A parity test
- * pins applying the cut equals `removeMarker` on every battery doc.
- */
+/** Cut for the first matching attachment marker, if present. */
 export function markerCut(doc: string, marker: string): MarkerCut | null {
 	return markerCutAt(doc, marker, 0);
 }

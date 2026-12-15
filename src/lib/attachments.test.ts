@@ -30,7 +30,6 @@ import {
 	pastedTextMarker,
 	reconcileTagRemovals,
 	syncTagRemovals,
-	removeMarker,
 	removeMarkerAt,
 	removePastedAt,
 	dropAttachmentsAtIndexes,
@@ -170,28 +169,32 @@ describe("attachment markers", () => {
 
 	it("removes one marker tag at a time, sparing beside-prose", () => {
 		const text = `hello\n${IMAGE_MARKER}\n${IMAGE_MARKER}\nworld`;
-		expect(removeMarker(text)).toBe(`hello\n${IMAGE_MARKER}\nworld`);
-		expect(removeMarker("no markers")).toBe("no markers");
+		expect(removeMarkerAt(text, IMAGE_MARKER, 0)).toBe(
+			`hello\n${IMAGE_MARKER}\nworld`
+		);
+		expect(removeMarkerAt("no markers", IMAGE_MARKER, 0)).toBe("no markers");
 		// Pill → tag on a lived-in line: the tag goes, the words stay.
-		expect(removeMarker(`${IMAGE_MARKER} describe this`)).toBe("describe this");
-		expect(removeMarker(`look ${IMAGE_MARKER} here`)).toBe("look here");
-		expect(removeMarker(`${IMAGE_MARKER} `)).toBe("");
+		expect(
+			removeMarkerAt(`${IMAGE_MARKER} describe this`, IMAGE_MARKER, 0)
+		).toBe("describe this");
+		expect(removeMarkerAt(`look ${IMAGE_MARKER} here`, IMAGE_MARKER, 0)).toBe(
+			"look here"
+		);
+		expect(removeMarkerAt(`${IMAGE_MARKER} `, IMAGE_MARKER, 0)).toBe("");
 		// File tags remove by kind, never touching image tags.
-		expect(removeMarker(`${FILE_MARKER} read this`, FILE_MARKER)).toBe(
+		expect(removeMarkerAt(`${FILE_MARKER} read this`, FILE_MARKER, 0)).toBe(
 			"read this"
 		);
-		expect(removeMarker(`${IMAGE_MARKER} ${FILE_MARKER}`, FILE_MARKER)).toBe(
-			`${IMAGE_MARKER}`
-		);
-		expect(removeMarker(`${IMAGE_MARKER} x`, FILE_MARKER)).toBe(
+		expect(
+			removeMarkerAt(`${IMAGE_MARKER} ${FILE_MARKER}`, FILE_MARKER, 0)
+		).toBe(`${IMAGE_MARKER}`);
+		expect(removeMarkerAt(`${IMAGE_MARKER} x`, FILE_MARKER, 0)).toBe(
 			`${IMAGE_MARKER} x`
 		);
 	});
 
 	it("removes the index-th tag, so a pill drops its own", () => {
 		const two = `${IMAGE_MARKER} one\n${IMAGE_MARKER} two`;
-		// Index 0 is the legacy path exactly.
-		expect(removeMarkerAt(two, IMAGE_MARKER, 0)).toBe(removeMarker(two));
 		// Deleting one tag keeps the other's line (beside-prose
 		// survives on the edited line, as in the legacy path).
 		expect(removeMarkerAt(two, IMAGE_MARKER, 0)).toBe(

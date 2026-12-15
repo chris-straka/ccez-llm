@@ -859,20 +859,6 @@ export function countMarkers(
 }
 
 /**
- * Remove one marker tag (pill → tag half of two-way removal, still live
- * on Android where pills survive): the first occurrence goes with one
- * following space; a host line left blank by the removal drops, so bare
- * tags vanish — while prose typed beside the tag survives. Pure and
- * unit-tested.
- */
-export function removeMarker(
-	text: string,
-	marker: string = IMAGE_MARKER
-): string {
-	return removeMarkerAt(text, marker, 0);
-}
-
-/**
  * Remove the index-th global occurrence of a marker tag (a pill drops
  * its own tag now, not the first of its kind): same line surgery as
  * the first-occurrence path, anchored at that occurrence's span. The

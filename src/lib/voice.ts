@@ -595,14 +595,6 @@ export function stopSpeaking(): void {
 	}
 }
 
-export function isSpeaking(): boolean {
-	try {
-		return synthesis()?.speaking ?? false;
-	} catch {
-		return false;
-	}
-}
-
 interface DictationResultEvent {
 	results?: Array<Array<{ transcript?: string }>>;
 }

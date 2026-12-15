@@ -885,19 +885,6 @@ export function dismissFailedAssistant(
 	}
 }
 
-/** Drop the last assistant reply (failed or not) to regenerate it. */
-export function takeBackLastReply(
-	state: ChatState,
-	store?: KeyValueStore
-): void {
-	const chat = activeChat(state);
-	const last = chat.messages[chat.messages.length - 1];
-	if (last?.role === "assistant") {
-		chat.messages = chat.messages.slice(0, -1);
-		persistChats(state, store);
-	}
-}
-
 /**
  * Rerun from any user message: delete everything after it (unlike branch,
  * which keeps the original), so the prompt can go again cleanly.
