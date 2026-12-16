@@ -5,6 +5,7 @@ import {
 	drillContextBlock,
 	persistChats,
 	renderFoldText,
+	requestTurns,
 	replyExtras,
 	selectHistoryWindow,
 	summaryBlock,
@@ -224,7 +225,7 @@ export function nativeHistoryInput(
 		chat,
 		excludeId ?? undefined
 	);
-	const messages = turnHistory(turns);
+	const messages = turnHistory(requestTurns(chat, turns));
 	const drill = drillContextBlock(chat);
 	if (drill) messages.unshift({ role: "system", content: drill });
 	const practice = practiceForHistory(chat.replyLang, turns);

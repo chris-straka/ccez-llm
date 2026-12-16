@@ -1345,6 +1345,30 @@ export async function refreshTrimSummary(
 	return fold.length;
 }
 
+/** Trimming a chat to five messages, deleting its opener or folding
+ * older turns can leave an answer first. Keep it for display and language
+ * detection, but the provider's web tools require a user turn first. */
+export function requestTurns(chat: Chat, turns: ChatMsg[]): ChatMsg[] {
+	// A manual summary can split an intact pair. Keep the answer in
+	// context with its original question when both still fit the window.
+	const first = turns[0];
+	if (first?.role === "assistant" && chat.summaryThrough) {
+		const previous =
+			chat.messages[chat.messages.findIndex((m) => m.id === first.id) - 1];
+		if (
+			previous?.role === "user" &&
+			previous.id === chat.summaryThrough &&
+			!previous.attachments?.length &&
+			turns.reduce((n, m) => n + sentChars(m), sentChars(previous)) <=
+				HISTORY_WINDOW_CHARS
+		)
+			return [previous, ...turns];
+	}
+
+	const start = turns.findIndex((m) => m.role === "user");
+	return start < 0 ? [] : turns.slice(start);
+}
+
 export function buildApiMessages(
 	chat: Chat,
 	systemPrompt: string,
@@ -1357,7 +1381,7 @@ export function buildApiMessages(
 	if (drill) api.push({ role: "system", content: drill });
 	const practice = practiceForHistory(chat.replyLang, turns);
 	if (practice) api.push({ role: "system", content: practice });
-	for (const m of turns) api.push(apiMessage(m));
+	for (const m of requestTurns(chat, turns)) api.push(apiMessage(m));
 	return api;
 }
 

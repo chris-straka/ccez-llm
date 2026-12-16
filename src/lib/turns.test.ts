@@ -229,6 +229,23 @@ describe("nativeHistoryInput", () => {
 		}
 	});
 
+	it("keeps a trimmed answer on screen without sending an orphan to either engine", () => {
+		const chat = stateWithMessages([
+			msg("a1", "assistant", "old answer"),
+			msg("u2", "user", "second question"),
+			msg("a2", "assistant", "second answer"),
+			msg("u3", "user", "third question"),
+			msg("a3", "assistant", "third answer"),
+			msg("u4", "user", "fourth question")
+		]).state.chats[0]!;
+		const expected = chat.messages
+			.slice(1)
+			.map(({ role, content }) => ({ role, content }));
+		expect(buildApiMessages(chat, "system").slice(1)).toEqual(expected);
+		expect(nativeHistoryInput(chat, null).messages).toEqual(expected);
+		expect(chat.messages[0]?.content).toBe("old answer");
+	});
+
 	it("sends small chats whole with no fold inputs", () => {
 		const seeded = stateWithMessages([
 			msg("u1", "user", "hi"),
