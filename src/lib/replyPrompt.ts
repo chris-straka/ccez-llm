@@ -2,6 +2,7 @@ import { correctionPromptOn } from "./correction";
 import { isOnDeviceProvider } from "./ondevice/bridge";
 import { effectiveSystemPrompt, type AppSettings } from "./settings";
 import { isDeepSeekProvider } from "./providers/deepseek";
+import { replyLanguageFor } from "./languages";
 import { appGuidePrompt } from "./app-help";
 
 /**
@@ -25,7 +26,12 @@ export function replySystemPrompt(
 	// DeepSeek's web tools can't share a request with fetch_url, so the
 	// app's guide (which fetch_url serves everyone else on demand) rides
 	// along: a cached prefix, so it costs next to nothing per turn.
-	return isDeepSeekProvider(settings.activeProviderId)
-		? `${prompt}\n\n${appGuidePrompt()}`
-		: prompt;
+	if (!isDeepSeekProvider(settings.activeProviderId)) return prompt;
+	// The long English guide can drown out the reply language, especially
+	// on turns without a practice suggestion. Keep it explicit at the end.
+	const language = replyLanguageFor(replyCode ?? settings.replyLang);
+	const reminder = language
+		? `\n\n${language.prompt} Use the selected reply language even when the question is written in another language. Respect explicit requests to translate or quote text.`
+		: "";
+	return `${prompt}\n\n${appGuidePrompt()}${reminder}`;
 }

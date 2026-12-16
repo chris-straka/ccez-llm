@@ -30,6 +30,18 @@ describe("replySystemPrompt", () => {
 		}
 	});
 
+	it("keeps the selected language after the English guide even without practice", () => {
+		const settings = defaultSettings();
+		settings.activeProviderId = asProviderId("deepseek");
+		const prompt = replySystemPrompt(settings, "de", { replyLang: "de" });
+		expect(prompt.lastIndexOf("Reply in German.")).toBeGreaterThan(
+			prompt.indexOf("# LLM: how the app works")
+		);
+		expect(replySystemPrompt(settings, null, undefined)).not.toContain(
+			"Use the selected reply language"
+		);
+	});
+
 	it("leaves the lookup hint off on-device (no fetch tool there)", () => {
 		const settings = defaultSettings();
 		settings.activeProviderId = ONDEVICE_PROVIDER_ID;

@@ -7,7 +7,7 @@
  * screen words), then the overdue, then the never reviewed. The cards and
  * statuses are the word list's (wordList.svelte.ts), shared with every
  * app through ccez-words. Grammar targets come from the user's writing
- * on this device (grammarPractice.ts).
+ * across their devices (grammarHistory.ts).
  */
 
 import { LANGUAGE_MENUS } from "./languages";
