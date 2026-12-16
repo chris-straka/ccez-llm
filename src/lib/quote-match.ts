@@ -193,6 +193,19 @@ export function locateQuoteRepeats(
 	return out;
 }
 
+function selectedContext(text: string, start: number, end: number): string {
+	return (
+		"The selected occurrence is inside 【】. Omit the markers in your answer.\n" +
+		(
+			text.slice(0, start) +
+			"【" +
+			text.slice(start, end) +
+			"】" +
+			text.slice(end)
+		).trim()
+	);
+}
+
 /**
  * Paragraph holding a quote: the annotation answer's original
  * context. Blank-line paragraphs split prose; a quote spanning the
@@ -202,7 +215,8 @@ export function locateQuoteRepeats(
 export function paragraphForQuote(
 	text: string,
 	quote: string,
-	occurrence = 0
+	occurrence = 0,
+	mode: "plain" | "prompt" = "plain"
 ): string {
 	const clean = quote.trim();
 	if (!clean) return "";
@@ -217,14 +231,24 @@ export function paragraphForQuote(
 	let seen = 0;
 	let first = "";
 	for (const para of text.split(/\n\s*\n/)) {
-		const hay = stripForMatch(para).stripped;
+		const { stripped: hay, offsets } = stripForMatch(para);
 		if (!hay.includes(q)) continue;
 		if (!first) first = para.trim();
 		let from = 0;
 		for (;;) {
 			const at = hay.indexOf(q, from);
 			if (at === -1) break;
-			if (seen === occurrence) return para.trim();
+			if (seen === occurrence) {
+				// Keep display and speech clean. Prompts and their prefetch keys
+				// must distinguish two taps within the same paragraph.
+				if (mode === "prompt" && (from > 0 || hay.includes(q, at + q.length))) {
+					const start = offsets[at]!;
+					let end = offsets[at + q.length - 1]! + 1;
+					while (TASHKEEL_RE.test(para[end] ?? "")) end++;
+					return selectedContext(para, start, end);
+				}
+				return para.trim();
+			}
 			seen++;
 			from = at + q.length;
 		}

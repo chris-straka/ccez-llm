@@ -1075,9 +1075,6 @@ export async function annotationAnswer(
 		thinking?: string;
 		/** Ask the quick first answer too, at this thinking level (the provider's own ids). */
 		quickThinking?: string;
-		/** An earlier finished card for this word in this sense (`sense` from the
-		 * quick answer): it stands, and the full card isn't asked for. */
-		sameSense?: (lang: string, sense: string) => AnnotationReply | null;
 	} = {}
 ): Promise<AnnotationReply> {
 	if (!q.quote.trim()) throw new Error("Nothing to answer about.");
@@ -1139,16 +1136,13 @@ export async function annotationAnswer(
 				publish();
 			}
 		};
-		// One signal for both requests: a card that stands from before ends the slow one.
-		const inner = new AbortController();
-		signal?.addEventListener("abort", () => inner.abort(), { once: true });
 		// Asked for (notes set `quickThinking`); other callers keep one request.
 		const quickAnswer: Promise<string | null> =
 			opts.quickThinking === undefined
 				? Promise.resolve(null)
 				: provider
 						.chat(buildQuickMeaningMessages(q, opts), {
-							signal: inner.signal,
+							signal,
 							thinking: opts.quickThinking
 						})
 						.then((r) => cleanQuickMeaning(r.content))
@@ -1170,7 +1164,7 @@ export async function annotationAnswer(
 				: [];
 		let reply: Awaited<ReturnType<ChatProvider["chat"]>>;
 		try {
-			const full = provider.chat(
+			reply = await provider.chat(
 				buildWordCardMessages(q, lang, {
 					...opts,
 					...(dictionary ? { dictionary } : {}),
@@ -1185,36 +1179,8 @@ export async function annotationAnswer(
 					role: "system" | "user" | "assistant";
 					content: string;
 				}>,
-				{ signal: inner.signal, thinking: opts.thinking }
+				{ signal, thinking: opts.thinking }
 			);
-			// The same word in the same sense explained before: that card
-			// stands once the quick answer names the sense, and the slow
-			// request ends.
-			const earlier = quickAnswer.then((text) =>
-				text && lang ? (opts.sameSense?.(lang, text) ?? null) : null
-			);
-			const first = await Promise.race([
-				full.then((r) => ({ reply: r, standing: null })),
-				earlier.then((c) =>
-					c ? { reply: null, standing: c } : new Promise<never>(() => undefined)
-				)
-			]);
-			if (first.standing) {
-				inner.abort();
-				full.catch(() => undefined);
-				const was = first.standing.card;
-				if (!was) return { answer: first.standing.answer };
-				// What the other sentence said about its own words stays there.
-				const card: WordCard = { ...was };
-				delete card.phrase;
-				delete card.construction;
-				delete card.inSentence;
-				delete card.here;
-				const sense = quick ?? was.sense;
-				if (sense) card.sense = sense;
-				return { answer: wordCardText(card), card };
-			}
-			reply = first.reply!;
 		} finally {
 			modelDone = true;
 		}
@@ -1262,7 +1228,7 @@ export async function annotationAnswer(
 			const withLang: WordCard = { ...typed };
 			if (named) withLang.lang = named;
 			else delete withLang.lang;
-			// The quick answer's sense, kept for a later note on this word.
+			// Keep the short gloss for this occurrence.
 			const sense =
 				quick ?? (await Promise.race([quickAnswer, Promise.resolve(null)]));
 			const card = sense ? { ...withLang, sense } : withLang;
@@ -1302,51 +1268,6 @@ export async function annotationAnswer(
 	const answer = tidyAnnotationAnswer(result.content, q.quote);
 	if (!answer) throw new Error("Empty annotation answer.");
 	return { answer };
-}
-
-/** Two quick answers name the same sense ("to retreat" and "retreat, move
-back"): one's wording and one of the other's (commas and "or" part them)
-share most of their words, little words aside. A longer sense that only
-contains the other ("to pass away", "not happy") is another sense. */
-export function senseMatch(a: string, b: string): boolean {
-	const small = new Set([
-		"to",
-		"a",
-		"an",
-		"the",
-		"of",
-		"be",
-		"is",
-		"in",
-		"on",
-		"for",
-		"with",
-		"or",
-		"and",
-		"something",
-		"someone",
-		"sth",
-		"sb"
-	]);
-	const words = (t: string) =>
-		new Set(
-			t
-				.toLowerCase()
-				.split(/[^\p{L}\p{N}]+/u)
-				.filter((w) => w && !small.has(w))
-		);
-	const alternatives = (t: string) =>
-		t
-			.split(/[,;/]|\bor\b/i)
-			.map(words)
-			.filter((w) => w.size > 0);
-	const same = (x: Set<string>, y: Set<string>) => {
-		let both = 0;
-		for (const w of x) if (y.has(w)) both++;
-		return both / Math.max(x.size, y.size) >= 0.6;
-	};
-	const ys = alternatives(b);
-	return alternatives(a).some((x) => ys.some((y) => same(x, y)));
 }
 
 /** The quick first answer: what the quote means in its sentence, in a few words. */

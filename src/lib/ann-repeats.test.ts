@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { inkSpans, repeatInksByMessage, REPEAT_INK_COUNT } from "./ann-repeats";
+import {
+	wordContext,
+	inkSpans,
+	repeatInksByMessage,
+	REPEAT_INK_COUNT
+} from "./ann-repeats";
 import type { Annotation, AnnotationId } from "./annotations";
 import type { ChatMsgId } from "./chat";
 
@@ -163,4 +168,23 @@ it("expands only the selected occurrence and keeps separated verbs in order", ()
 			result.map(({ loc }) => sentence.slice(loc.startOffset, loc.endOffset))
 		).toEqual(expected);
 	}
+});
+
+it("glosses the linked construction only where it contains the selected word", () => {
+	const words = ["Wir haben gespielt. Wir haben Zeit."];
+	const mark = {
+		quote: "haben",
+		gloss: {
+			word: "have",
+			construction: { words: "haben gespielt", meaning: "played" }
+		}
+	};
+	const hit = (startOffset: number) => ({
+		startNode: 0,
+		endNode: 0,
+		startOffset,
+		endOffset: startOffset + 5
+	});
+	expect(wordContext(words, mark, hit(4)).meaning).toBe("played");
+	expect(wordContext(words, mark, hit(24)).meaning).toBe("have");
 });

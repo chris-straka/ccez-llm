@@ -577,9 +577,9 @@ describe("word cards", () => {
 		expect(loadDraftAnnotations("c1")[0]?.card).toEqual(card);
 	});
 
-	it("a word explained before shows its card while this sentence's is asked", async () => {
+	it("a pending request never borrows a card from another occurrence", async () => {
 		let finish: (reply: AnnotationReply) => void = () => undefined;
-		const { drafts } = harness({
+		const { drafts, calls } = harness({
 			answer: () =>
 				new Promise<AnnotationReply>((resolve) => {
 					finish = resolve;
@@ -594,9 +594,8 @@ describe("word cards", () => {
 		const fresh = note({ id: "new" as AnnotationId, quote: "franchi" });
 		drafts.setList([before, fresh]);
 		const asked = drafts.ask(fresh);
-		await vi.waitFor(() =>
-			expect(drafts.list[1]?.card).toEqual({ ...card, partial: true })
-		);
+		await vi.waitFor(() => expect(calls.answers).toHaveLength(1));
+		expect(drafts.list[1]?.card).toBeUndefined();
 		finish({ answer: "got over", card: { ...card, meaning: "got over" } });
 		await asked;
 		expect(drafts.list[1]?.card?.meaning).toBe("got over");

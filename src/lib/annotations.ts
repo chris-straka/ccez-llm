@@ -156,7 +156,7 @@ export interface AnnotationMark {
 	gloss?: {
 		word: string;
 		phrase?: { words: string; meaning: string };
-		construction?: string;
+		construction?: { words: string; meaning: string };
 	};
 	id: AnnotationId;
 	number: number;
@@ -337,7 +337,14 @@ function phoneGloss(a: Annotation): AnnotationMark["gloss"] {
 		return {
 			word: card.inSentence || sense || card.meaning,
 			...(card.phrase ? { phrase: card.phrase } : {}),
-			...(card.construction ? { construction: card.construction.words } : {})
+			...(card.construction
+				? {
+						construction: {
+							words: card.construction.words,
+							meaning: card.construction.gloss
+						}
+					}
+				: {})
 		};
 	}
 	const line = a.answer?.split("\n", 1)[0]?.trim();

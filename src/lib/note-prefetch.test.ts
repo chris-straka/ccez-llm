@@ -1,3 +1,4 @@
+import { paragraphForQuote } from "./quote-match";
 import { describe, expect, it } from "vitest";
 
 import { NotePrefetch, noteKey, wordsToPrefetch } from "./note-prefetch";
@@ -76,6 +77,24 @@ describe("cards asked before the note", () => {
 		expect(aborted).toBe(true);
 	});
 
+	it("a background answer cannot claim another occurrence in the same paragraph", async () => {
+		const quote = "que";
+		const text = "Je crois que oui.\n\nIl dit que tout ce que tu fais compte.";
+		const query = (occurrence: number) => ({
+			quote,
+			lang: "fr",
+			context: paragraphForQuote(text, quote, occurrence, "prompt")
+		});
+		expect(query(1).context).toContain("dit 【que】 tout ce que");
+		expect(query(2).context).toContain("dit que tout ce 【que】");
+		expect(paragraphForQuote(text, quote, 2)).toBe(
+			"Il dit que tout ce que tu fais compte."
+		);
+		const p = new NotePrefetch();
+		p.start(noteKey(query(1)), async () => reply("that"));
+		expect(p.take(noteKey(query(2)))).toBeNull();
+		expect(await p.take(noteKey(query(1)))).toEqual(reply("that"));
+	});
 	it("keys by language, word, paragraph and question", () => {
 		expect(
 			noteKey({

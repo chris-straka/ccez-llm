@@ -365,7 +365,7 @@ export class AnnotateMode {
 	 * 0 (first match).
 	 */
 	occurrenceFromSelection(
-		messageId: ChatMsgId,
+		messageId: ChatMsgId | null,
 		quote: string,
 		stored: Range | null = null
 	): number {
@@ -396,11 +396,9 @@ export class AnnotateMode {
 				node = firstText;
 				offset = 0;
 			}
-			const index = this.deps
-				.getChatMessages()
-				.findIndex((m) => m.id === messageId);
-			if (index === -1) return 0;
-			const root = document.querySelector(`article#msg-${index} .rendered`);
+			const root = messageId
+				? this.articleOf(node)?.querySelector(".rendered")
+				: this.headlineOf(node);
 			if (!(root instanceof HTMLElement)) return 0;
 			const nodes = quoteTextNodes(root);
 			const nodeIndex = node instanceof Text ? nodes.indexOf(node) : -1;
@@ -551,9 +549,7 @@ export class AnnotateMode {
 		const menu = this.selMenu;
 		if (!menu?.quote.trim()) return;
 		const quote = menu.quote.trim();
-		const at = menu.messageId
-			? this.occurrenceFromSelection(menu.messageId, quote, menu.range)
-			: 0;
+		const at = this.occurrenceFromSelection(menu.messageId, quote, menu.range);
 		const dupe = duplicateAnnotationId(
 			this.deps.getAnnotations(),
 			{
@@ -600,11 +596,8 @@ export class AnnotateMode {
 		// Repeats disambiguate here, from the menu's own range (the
 		// live selection as fallback): the last "c" in "ccc" records
 		// occurrence 2, so its badge lands where the highlight was. Anything unresolvable
-		// keeps 0 (first match, the old behavior) — headlines
-		// always keep 0 (no message row to locate in).
-		const at = menu.messageId
-			? this.occurrenceFromSelection(menu.messageId, quote, menu.range)
-			: 0;
+		// keeps 0 (first match).
+		const at = this.occurrenceFromSelection(menu.messageId, quote, menu.range);
 		// A quote picked from vocalized (tashkeel) text locates against
 		// that text only: its badge shows while the aid is on, never on
 		// the bare form. Headlines never carry aid scope.
@@ -760,11 +753,16 @@ export class AnnotateMode {
 	answerContextFor(
 		ann: Pick<Annotation, "messageId" | "story">,
 		quote: string,
-		occurrence = 0
+		occurrence = 0,
+		mode: "plain" | "prompt" = "plain"
 	): string {
 		if (!ann.messageId && ann.story) {
 			const story = ann.story;
-			return `${story.title} — ${story.outlet} (${story.langName ?? story.lang})`;
+			const title =
+				mode === "prompt"
+					? paragraphForQuote(story.title, quote, occurrence, mode)
+					: story.title;
+			return `${title} — ${story.outlet} (${story.langName ?? story.lang})`;
 		}
 		const content = ann.messageId
 			? this.deps.getMessageContent(ann.messageId)
@@ -772,7 +770,8 @@ export class AnnotateMode {
 		return paragraphForQuote(
 			content === null ? "" : aidDisplayText(content),
 			quote,
-			occurrence
+			occurrence,
+			mode
 		);
 	}
 

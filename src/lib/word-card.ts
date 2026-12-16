@@ -88,8 +88,7 @@ export interface WordCard {
 	partial?: boolean;
 	/** The base word's part of speech from the dictionary ("verb"), shown as a small tag. */
 	pos?: string;
-	/** What the word means in this sentence, from the quick first answer:
-	 * kept so a later note on the same word in the same sense reuses the card. */
+	/** What the word means in this sentence, from the quick answer. */
 	sense?: string;
 }
 
@@ -884,8 +883,7 @@ export function cleanWordCard(raw: unknown, quote: string): WordCard | null {
 	const lang = text(r.lang, 12);
 	const pos = text(r.pos, 24);
 	const partial = r.partial === true;
-	// Kept, so a later note on the word in the same sense reuses the card
-	// (dropped here, a card read back from storage never matched).
+	// Keep the short inline gloss when restoring the card.
 	const sense = text(r.sense, MAX.short);
 	return {
 		meaning,
@@ -1230,7 +1228,7 @@ export function buildWordCardMessages(
 		`or infinitive: a perfect, passive or future; a verb with its ` +
 		`separated prefix; a reflexive pronoun; a verb's fixed preposition, ` +
 		`named as its pattern: "sich beziehen auf + accusative"): "name", the form's name ` +
-		`as English-language courses give it ("perfect tense", "passé ` +
+		`as taught in the language being studied ("Perfekt", "passé ` +
 		`composé", "passive"); "words", only the form's own words (the ` +
 		`helper, prefix or pronoun and the highlighted word) as they stand, ` +
 		`with … for everything between them ("sind … gegangen", never ` +
@@ -1241,7 +1239,7 @@ export function buildWordCardMessages(
 		`one thing together, as it stands, with … for a gap ("sind … ` +
 		`spazieren gegangen", "pleut des cordes"), and "meaning": what it ` +
 		`means here in plain words, as few as do ("we strolled", "it's ` +
-		`pouring"). Copy the shortest complete expression from the passage. Keep reflexive pronouns, negation and causatives ("ne se joue pas", "faire échouer"). Leave it out for a word alone. ` +
+		`pouring"). Copy the shortest complete expression from the passage. Keep required pronouns, particles, negation, intensifiers and causatives. Translate the whole copied expression, including any modifiers. Leave it out for a word alone. ` +
 		`Say only what the passage says.\n` +
 		`"watch": traps inside ${watchLang} itself with this word, one short ` +
 		`sentence each, only the ones that really apply: a construction ` +

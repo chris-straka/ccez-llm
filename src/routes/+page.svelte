@@ -1118,10 +1118,6 @@
 				inPassageLang: settings.annotationAnswersInPassageLang,
 				lang: q.lang ?? null,
 				lookup: wordLookup,
-				// On a phone the inline gloss needs this sentence's phrase,
-				// which an earlier card cannot supply.
-				sameSense: (lang, sense) =>
-					androidUI ? null : drafts.sameSense(q.quote, lang, sense),
 				...(onPartial ? { onPartial } : {})
 			}),
 		langFor: (ann) =>
@@ -1129,7 +1125,7 @@
 			chatState.chats.find((c) => c.id === chatState.activeChatId)?.replyLang ??
 			null,
 		answerContextFor: (ann) =>
-			annotateMode.answerContextFor(ann, ann.quote, ann.at ?? 0),
+			annotateMode.answerContextFor(ann, ann.quote, ann.at ?? 0, "prompt"),
 		answerFollowUp: (provider, q, answer, thread, reply, signal) =>
 			annotationFollowUp(provider, q, answer, thread, reply, signal, {
 				inPassageLang: settings.annotationAnswersInPassageLang
@@ -2957,7 +2953,12 @@
 				const reply = await provider.chat(
 					phraseFormMessages(
 						ann.quote,
-						annotateMode.answerContextFor(ann, ann.quote, ann.at ?? 0),
+						annotateMode.answerContextFor(
+							ann,
+							ann.quote,
+							ann.at ?? 0,
+							"prompt"
+						),
 						replyLanguageFor(lang)?.name ?? lang
 					),
 					// A hung call would leave the star lit and taps ignored.
@@ -4338,7 +4339,7 @@
 			const q = {
 				quote: word,
 				question: "",
-				context: paragraphForQuote(text, word, 0),
+				context: paragraphForQuote(text, word, 0, "prompt"),
 				lang
 			};
 			notePrefetch.start(noteKey(q), (signal, onPartial) =>
@@ -4347,7 +4348,6 @@
 					inPassageLang: settings.annotationAnswersInPassageLang,
 					lang,
 					lookup: wordLookup,
-					sameSense: (l, sense) => drafts.sameSense(word, l, sense),
 					onPartial
 				})
 			);
@@ -4393,7 +4393,8 @@
 		const context = annotateMode.answerContextFor(
 			{ messageId: message.id },
 			hit.word,
-			at
+			at,
+			"prompt"
 		);
 		const q = { quote: hit.word, question: "", context, lang };
 		notePrefetch.start(noteKey(q), (signal, onPartial) =>
@@ -4402,7 +4403,6 @@
 				inPassageLang: settings.annotationAnswersInPassageLang,
 				lang,
 				lookup: wordLookup,
-				sameSense: (l, sense) => drafts.sameSense(hit.word, l, sense),
 				onPartial
 			})
 		);
@@ -8210,7 +8210,6 @@
 					inPassageLang: settings.annotationAnswersInPassageLang,
 					lang: q.lang ?? null,
 					lookup: wordLookup,
-					sameSense: (lang, sense) => drafts.sameSense(q.quote, lang, sense),
 					onPartial
 				}),
 			lookup: async (quote, lang) => ({

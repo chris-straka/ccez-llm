@@ -17,11 +17,7 @@ import {
 } from "./annotation-drafts-store";
 import type { ChatId } from "./chat";
 import type { ChatProvider } from "./providers/types";
-import {
-	type AnnotationQuestion,
-	type AnnotationReply,
-	senseMatch
-} from "./reading";
+import type { AnnotationQuestion, AnnotationReply } from "./reading";
 import type { WordCard } from "./word-card";
 
 /** How long a request that rode out a trip to the background gets,
@@ -374,65 +370,6 @@ export class AnnotationDrafts {
 		this.list = deleteAnnotation(this.list, id);
 	}
 
-	/** An answered word card with the same quote, in the same language,
-	and no question: this chat's first, then the other chats', the
-	newest first. Cards only: a card can be marked as still writing,
-	plain prose would read as this sentence's own answer. */
-	/** An earlier finished card for `quote` in `lang` whose sense matches
-	 * `sense` (a quick answer), here or in another chat; null when none. */
-	sameSense(
-		quote: string,
-		lang: string,
-		sense: string
-	): AnnotationReply | null {
-		const fold = (q: string) => q.trim().toLocaleLowerCase();
-		const base = (l: string | null | undefined) =>
-			l?.split(/[-_]/)[0]?.toLowerCase() || null;
-		const fits = (a: Annotation) =>
-			!a.comment.trim() &&
-			!!a.answer?.trim() &&
-			!!a.card &&
-			!a.card.partial &&
-			!!a.card.sense &&
-			base(a.card.lang) === base(lang) &&
-			fold(a.quote) === fold(quote) &&
-			senseMatch(a.card.sense, sense);
-		const pick = (list: Annotation[]) => list.filter(fits).at(-1);
-		const found =
-			pick(this.list) ??
-			this.deps
-				.getChatIds()
-				.filter((id) => id !== this.deps.getActiveChatId())
-				.map((id) => pick(loadDraftAnnotations(id)))
-				.find((a) => a !== undefined);
-		return found?.card ? { answer: found.answer!, card: found.card } : null;
-	}
-
-	earlierAnswer(ann: Annotation): Annotation | undefined {
-		const fold = (q: string) => q.trim().toLocaleLowerCase();
-		const want = fold(ann.quote);
-		const base = (l: string | null | undefined) =>
-			l?.split(/[-_]/)[0]?.toLowerCase() || null;
-		const lang = base(this.deps.langFor?.(ann));
-		const fits = (a: Annotation) =>
-			a.id !== ann.id &&
-			!a.comment.trim() &&
-			!!a.answer?.trim() &&
-			!!a.card &&
-			!a.card.partial &&
-			// "die", "chat", "pain": the German or French card is no use here.
-			(!lang || !a.card.lang || base(a.card.lang) === lang) &&
-			fold(a.quote) === want;
-		const here = this.list.filter(fits);
-		if (here.length) return here[here.length - 1];
-		for (const id of this.deps.getChatIds()) {
-			if (id === this.deps.getActiveChatId()) continue;
-			const found = loadDraftAnnotations(id).filter(fits);
-			if (found.length) return found[found.length - 1];
-		}
-		return undefined;
-	}
-
 	/** Fire one annotation's own model request: never linked to the
 	main prompt or history — later questions file while earlier ones
 	are still waiting. Failures banner (toast on phones) and leave
@@ -466,15 +403,6 @@ export class AnnotationDrafts {
 				return;
 			}
 			this.deps.clearBanner();
-			// The same word explained before (here or in another chat):
-			// that card shows at once, marked as still writing, until this
-			// sentence's own answer lands (owner, 2026-11-04).
-			const earlier = ann.comment.trim() ? undefined : this.earlierAnswer(ann);
-			if (earlier?.card)
-				this.attachAnswer(chatId, ann.id, earlier.answer!, {
-					...earlier.card,
-					partial: true
-				});
 			const reply = await this.deps.answerQuestion(
 				provider,
 				{

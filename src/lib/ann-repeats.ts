@@ -149,8 +149,9 @@ export function wordContext(
 	word: QuoteLocation
 ) {
 	const gloss = mark.gloss;
-	for (const words of [gloss?.phrase?.words, gloss?.construction]) {
-		if (!words) continue;
+	for (const group of [gloss?.phrase, gloss?.construction]) {
+		if (!group) continue;
+		const { words, meaning } = group;
 		const parts = words
 			.split(/…|\.{3}/u)
 			.map((part) => part.trim())
@@ -166,8 +167,6 @@ export function wordContext(
 				loc.startNode,
 				loc.startOffset
 			) && !before(loc.endNode, loc.endOffset, word.endNode, word.endOffset);
-		const meaning =
-			words === gloss?.phrase?.words ? gloss.phrase.meaning : gloss?.word;
 		for (const left of first ?? []) {
 			if (!second) {
 				if (contains(left)) return { spans: [left], meaning };

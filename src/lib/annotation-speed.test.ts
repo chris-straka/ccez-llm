@@ -9,7 +9,6 @@ import {
 import {
 	annotationAnswer,
 	cleanQuickMeaning,
-	senseMatch,
 	type AnnotationReply
 } from "./reading";
 
@@ -70,83 +69,18 @@ describe("faster notes", () => {
 		expect(reply.card?.sense).toBe("to retreat");
 	});
 
-	it("a card from before in the same sense stands, and the slow request ends", async () => {
-		const p = provider(card, 5000);
-		const earlier: AnnotationReply = {
-			answer: "to move back",
-			card: {
-				meaning: "to move back",
-				parts: [],
-				facts: [],
-				sense: "retreat, move back",
-				lang: "fr"
-			}
-		};
-		const t = Date.now();
-		const reply = await annotationAnswer(p, q, undefined, {
-			lang: "fr",
-			quickThinking: "minimal",
-			sameSense: (lang, sense) =>
-				lang === "fr" && senseMatch(sense, "retreat, move back")
-					? earlier
-					: null
-		});
-		expect(Date.now() - t).toBeLessThan(1000);
-		expect(reply.answer).toBe("to move back");
-		expect(reply.card?.sense).toBe("to retreat");
-		expect(p.aborted).toBe(true);
+	it("keeps the full expression when the fast gloss only covers the verb", async () => {
+		const phrase = { words: "fait reculer", meaning: "pushes back" };
+		const reply = await annotationAnswer(
+			provider(
+				JSON.stringify({ meaning: "move back", phrase, parts: [], facts: [] })
+			),
+			{ ...q, context: "La pluie fait reculer la foule." },
+			undefined,
+			{ lang: "fr", quickThinking: "minimal" }
+		);
+		expect(reply.card?.phrase).toEqual(phrase);
 	});
-
-	it("matches senses by their words, little words aside", () => {
-		expect(senseMatch("to retreat", "retreat, move back")).toBe(true);
-		expect(senseMatch("move back or retreat", "to retreat")).toBe(true);
-		expect(senseMatch("lose ground", "lose seats")).toBe(false);
-		expect(senseMatch("calling into question", "questioning")).toBe(false);
-		expect(senseMatch("", "x")).toBe(false);
-	});
-
-	it("tells a sense from a longer one that contains it", () => {
-		expect(senseMatch("to pass", "to pass away")).toBe(false);
-		expect(senseMatch("not happy", "happy")).toBe(false);
-		expect(senseMatch("to run", "to run out of")).toBe(false);
-	});
-
-	it("a card reused from another sentence drops what that sentence said", async () => {
-		const earlier: AnnotationReply = {
-			answer: "old",
-			card: {
-				meaning: "to move back",
-				inSentence: "the vote fell",
-				parts: [],
-				facts: [],
-				construction: {
-					name: "infinitive",
-					words: "voir … reculer",
-					gloss: "see … fall"
-				},
-				phrase: { words: "a vu ses voix reculer", meaning: "lost votes" },
-				here: "After voir, the infinitive.",
-				watch: "Not recueillir.",
-				sense: "retreat, move back",
-				lang: "fr"
-			}
-		};
-		const reply = await annotationAnswer(provider(card, 5000), q, undefined, {
-			lang: "fr",
-			quickThinking: "minimal",
-			sameSense: () => earlier
-		});
-		expect(reply.card).toEqual({
-			meaning: "to move back",
-			parts: [],
-			facts: [],
-			watch: "Not recueillir.",
-			sense: "to retreat",
-			lang: "fr"
-		});
-		expect(reply.answer).toBe("to move back\nWatch: Not recueillir.");
-	});
-
 	it("keeps a quick answer to one short line", () => {
 		expect(cleanQuickMeaning('"lose ground."\nmore')).toBe("lose ground");
 		expect(cleanQuickMeaning("   ")).toBeNull();
