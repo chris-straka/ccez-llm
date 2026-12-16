@@ -19,7 +19,8 @@ chats stay local.
 - **Grammar practice in chat.** After a new message in a study language,
   the same provider can make one extra, short grammar check on the writing,
   even with Correct off. The check skips attachments, folded pastes and
-  reruns. Only construction names, scores and dates enter the local
+  reruns. The check can identify a new construction and reuse it in later
+  checks. Only construction names, scores and dates enter the local
   practice history. Repeated mistakes raise priority, correct uses lower it,
   and evidence expires after 60 days. Ordinary replies and news discussions
   can model a relevant construction alongside due vocabulary when it fits.

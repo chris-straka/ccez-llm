@@ -136,7 +136,8 @@ test("with Correct off, a background grammar check shapes a later French chat af
 		checks.push(texts);
 		const content = JSON.stringify({
 			language: "fr",
-			id: 1,
+			id: 0,
+			pattern,
 			quote,
 			fix: "Bien que je sois"
 		});
