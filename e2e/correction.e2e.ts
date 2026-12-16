@@ -134,13 +134,15 @@ test("with Correct off, a background grammar check shapes a later French chat af
 			});
 		}
 		checks.push(texts);
-		const content = JSON.stringify({
-			language: "fr",
-			id: 0,
-			pattern,
-			quote,
-			fix: "Bien que je sois"
-		});
+		const content = texts[0]?.startsWith("Proofread")
+			? "Bien que je sois malade, je travaille."
+			: JSON.stringify({
+					language: "fr",
+					id: 0,
+					pattern,
+					quote,
+					fix: "Bien que je sois"
+				});
 		return route.fulfill({ json: { choices: [{ message: { content } }] } });
 	});
 	await page.goto("/");
@@ -156,7 +158,7 @@ test("with Correct off, a background grammar check shapes a later French chat af
 	);
 	await expect
 		.poll(() =>
-			page.evaluate(() => localStorage.getItem("ccez-llm-grammar-v1-fr"))
+			page.evaluate(() => localStorage.getItem("ccez-llm-grammar-v2"))
 		)
 		.toContain(pattern);
 	expect(checks[0]).toHaveLength(2);
@@ -171,5 +173,6 @@ test("with Correct off, a background grammar check shapes a later French chat af
 	);
 	expect(turns[1]?.join(" ")).toContain(pattern);
 	expect(turns[1]?.join(" ")).not.toContain(quote);
-	expect(checks).toHaveLength(1);
+	expect(checks).toHaveLength(2);
+	expect(checks[1]?.[0]).not.toContain(pattern);
 });

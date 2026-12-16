@@ -11,7 +11,7 @@
  */
 
 import { LANGUAGE_MENUS } from "./languages";
-import { grammarNote } from "./grammarPractice";
+import { grammarPlan } from "./grammarPractice";
 import { identifyLangOffline, identifyLangShort } from "./langId";
 import { wordLanguage as base, type WordList } from "./wordList.svelte";
 
@@ -109,21 +109,41 @@ function requestedLanguage(text: string): string | undefined {
 	)?.code;
 }
 
-export function practiceFor(
+function practiceLanguage(
 	replyLang: string | null,
 	lastUser: string,
-	previous = ""
-): string {
+	previous: string
+) {
 	const lang =
 		replyLang ??
 		requestedLanguage(lastUser) ??
 		chatLanguage(lastUser) ??
 		chatLanguage(previous);
-	if (!lang || base(lang) === "en") return "";
+	return lang && base(lang) !== "en" ? base(lang) : null;
+}
+
+/** Capture the suggestion before the asynchronous reply can change
+ * the active chat, grades or selected language. Only advance on success. */
+export function practiceCompletion(
+	replyLang: string | null,
+	lastUser: string,
+	previous = ""
+) {
+	const lang = practiceLanguage(replyLang, lastUser, previous);
+	return lang ? grammarPlan(lang).answered : undefined;
+}
+
+export function practiceFor(
+	replyLang: string | null,
+	lastUser: string,
+	previous = ""
+): string {
+	const lang = practiceLanguage(replyLang, lastUser, previous);
+	if (!lang) return "";
 	const items = wordSource
 		? dueItems(lang, wordSource.statuses, wordSource.review, Date.now() / 1000)
 		: [];
-	return [practiceNote(lang, items), grammarNote(base(lang), lastUser)]
+	return [practiceNote(lang, items), grammarPlan(lang).note]
 		.filter(Boolean)
 		.join("\n");
 }

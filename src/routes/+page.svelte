@@ -611,7 +611,8 @@
 	} from "$lib/reader";
 	import { WordList } from "$lib/wordList.svelte";
 	import { learnGrammar } from "$lib/grammarPractice";
-	import { useWordSource } from "$lib/weakSpots";
+	import { watchGrammar } from "$lib/grammarHistory";
+	import { practiceCompletion, useWordSource } from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
 	import {
 		cleanPhraseForm,
@@ -8513,10 +8514,17 @@
 				: (provider ?? providerKeys.resolve());
 		const language = sentFrom.replyLang;
 		const correcting = sentFrom.correction;
-		const onAnswered = grader
-			? (reply: string) =>
-					void learnGrammar(grader, language, baked, correcting ? reply : "")
-			: undefined;
+		const last = sentFrom.messages.at(-1);
+		const practiced = practiceCompletion(
+			language,
+			baked,
+			last?.role === "assistant" ? last.content : ""
+		);
+		const onAnswered = (reply: string) => {
+			practiced?.();
+			if (grader)
+				void learnGrammar(grader, language, baked, correcting ? reply : "");
+		};
 		// Native turns detach here and complete via turn-done (or the
 		// return/boot scan); the shared tail runs at completion, not here.
 		if (nativeConfig) {
@@ -10738,6 +10746,7 @@
 			imagesIn;
 		// What other apps starred or knew since last time, and as they do.
 		const stopWords = wordList.watch();
+		const stopGrammar = watchGrammar();
 		// Chats and the key that unlocks the API keys stay: Safari
 		// clears a site's storage after a week away unless it's asked.
 		void navigator.storage?.persist?.().catch(() => {});
@@ -15788,6 +15797,7 @@
 		window.addEventListener("contextmenu", onContextMenu, true);
 		return () => {
 			stopWords();
+			stopGrammar();
 			promptGlide?.detach();
 			promptGlide = null;
 			document.removeEventListener("click", onPressHaptic, true);

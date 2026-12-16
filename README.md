@@ -2,8 +2,8 @@
 
 A private BYOK chatbot for everyday questions, with built-in language-learner aids — Tauri 2 on macOS/Windows/Linux with a touch-first Android UI, Svelte 5
 runes + TypeScript frontend, and a thin Rust backend (Keychain, updater,
-native TTS). No accounts, no cloud sync, no agents: keys stay on-device,
-chats stay local.
+native TTS). Keys and chats stay on-device. Vocabulary and grammar practice
+can sync over the owner’s private network.
 
 ## What it does
 
@@ -17,13 +17,17 @@ chats stay local.
   the note folds into the next query. The selection menu reads the
   highlight aloud with a readings popup.
 - **Grammar practice in chat.** After a new message in a study language,
-  the same provider can make one extra, short grammar check on the writing,
-  even with Correct off. The check skips attachments, folded pastes and
-  reruns. The check can identify a new construction and reuse it in later
-  checks. Only construction names, scores and dates enter the local
-  practice history. Repeated mistakes raise priority, correct uses lower it,
-  and evidence expires after 60 days. Ordinary replies and news discussions
-  can model a relevant construction alongside due vocabulary when it fits.
+  the same provider checks your writing in the background. It skips
+  attachments, folded pastes and reruns. A proposed mistake must match a
+  visible correction or a separate proofread. Correct uses get checked
+  for evidence of the whole rule. This can use two short background calls.
+  Ordinary replies and news discussions can model a relevant construction
+  alongside due vocabulary. Each suggested rule rests for two replies.
+  Grammar scores sync over the same private network as the vocabulary.
+  Only labels, timestamps, score changes and random event IDs sync.
+  Offline changes retry on reconnect. The last 60 days of evidence feed
+  up to 12 active targets per language. Chats and corrections stay out
+  of the practice history.
 - **Speech throughout.** Voice readback with word tracking, per-sentence
   voice matching (Latin reads Italian, Sanskrit Hindi until dedicated
   voices exist; highlights keep one voice across sentence fragments),

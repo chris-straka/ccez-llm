@@ -5,7 +5,9 @@ import {
 	createChatState,
 	stageMessage
 } from "./chat";
-import { learnGrammar } from "./grammarPractice";
+import { scorePattern, syncGrammar, targets } from "./grammarHistory";
+import { grammarPlan, learnGrammar } from "./grammarPractice";
+import type { ChatProvider } from "./providers/types";
 import { askMessages } from "./quickAsk";
 import { nativeHistoryInput } from "./turns";
 import { practiceFor, useWordSource } from "./weakSpots";
@@ -15,6 +17,7 @@ const storage = new Map<string, string>();
 beforeEach(() => {
 	storage.clear();
 	vi.stubGlobal("localStorage", {
+		removeItem: (key: string) => storage.delete(key),
 		getItem: (key: string) => storage.get(key) ?? null,
 		setItem: (key: string, value: string) => storage.set(key, value)
 	});
@@ -33,6 +36,10 @@ function grade(
 	return {
 		chat: vi.fn(async (messages: { content: unknown }[]) => {
 			const prompt = String(messages[0]?.content);
+			if (prompt.startsWith("Proofread"))
+				return { content: fix ?? "-", usage: null };
+			if (prompt.startsWith("Check whether"))
+				return { content: quote, usage: null };
 			const row = [...prompt.matchAll(/(\d+): "([^"]+)"/g)].find(
 				(m) => m[2] === pattern
 			);
@@ -108,10 +115,11 @@ it("prioritizes repeated mistakes and retires them on demonstrated correct uses"
 	};
 	await learnGrammar(grade("fr", other), "fr", other.quote);
 	const note = practiceFor("fr-CA", "");
-	expect(note.indexOf(pattern)).toBeLessThan(note.indexOf(other.pattern));
+	expect(note).toContain(pattern);
+	expect(note).not.toContain(other.pattern);
 	await learnGrammar(grade("fr", success), "fr", "Je ne sais pas.");
 	for (let i = 0; i < 4; i++) {
-		expect(practiceFor("fr", "")).toContain(pattern);
+		expect(targets("fr").find((t) => t.pattern === pattern)?.score).toBe(4 - i);
 		// Some providers echo the exact phrase instead of returning null.
 		await learnGrammar(
 			grade("fr", i % 2 ? success : { ...success, fix: success.quote }),
@@ -132,11 +140,13 @@ it("discovers a specific rule, reuses its numbered entry and retires it on corre
 	await learnGrammar(grade("fr", { pattern, quote, fix }), "fr", quote);
 	expect(practiceFor("fr", "")).toContain(pattern);
 	expect(practiceFor("de", "")).not.toContain(pattern);
-	const saved: unknown = JSON.parse([...storage.values()][0]!);
+	const saved = targets("fr");
 	expect(saved).toEqual([{ pattern, score: 2, at: Date.now() }]);
 	const id = 1;
 	const provider = {
 		chat: vi.fn(async (messages: { content: unknown }[]) => {
+			if (String(messages[0]?.content).startsWith("Check whether"))
+				return { content: fix, usage: null };
 			expect(messages[0]?.content).toContain(id + ': "' + pattern + '"');
 
 			return {
@@ -149,7 +159,7 @@ it("discovers a specific rule, reuses its numbered entry and retires it on corre
 	expect(practiceFor("fr", "")).toContain(pattern);
 	await learnGrammar(provider, "fr", fix);
 	expect(practiceFor("fr", "")).not.toContain(pattern);
-	expect(provider.chat).toHaveBeenCalledTimes(2);
+	expect(provider.chat).toHaveBeenCalledTimes(4);
 });
 
 it("rejects invented evidence, changed punctuation, arbitrary labels and foreign or failed grades", async () => {
@@ -170,7 +180,7 @@ it("rejects invented evidence, changed punctuation, arbitrary labels and foreign
 		}
 	])
 		await learnGrammar(provider, "fr", miss.quote);
-	expect(storage.size).toBe(0);
+	expect(targets("fr")).toEqual([]);
 });
 
 it("checks the grade against a visible correction and skips an unchanged sentence with no targets", async () => {
@@ -180,7 +190,7 @@ it("checks the grade against a visible correction and skips an unchanged sentenc
 	await learnGrammar(model, "fr", miss.quote, answer(miss.quote));
 	expect(model.chat).not.toHaveBeenCalled();
 	await learnGrammar(model, "fr", miss.quote, answer("il faut que tu partes"));
-	expect(storage.size).toBe(0);
+	expect(targets("fr")).toEqual([]);
 	await learnGrammar(model, "fr", miss.quote, answer(miss.fix));
 	expect(practiceFor("fr", "")).toContain(pattern);
 });
@@ -230,4 +240,87 @@ it("keeps Japanese and German observations separate and lets old evidence expire
 	expect(practiceFor("de", "")).toContain(de.pattern);
 	vi.advanceTimersByTime(61 * 86_400_000);
 	expect(practiceFor("de", "")).toBe("");
+});
+
+it("rejects an optional paraphrase and unrelated mastery without leaking the diagnosis to the proofreader", async () => {
+	const text = "Comment éviter les ampoules ?";
+	const candidate = {
+		pattern: "imperative with object pronoun",
+		quote: text,
+		fix: "Comment les éviter ?"
+	};
+	const reply = (content: string) => ({ content, usage: null });
+	const chat = vi
+		.fn<ChatProvider["chat"]>()
+		.mockResolvedValueOnce(
+			reply(JSON.stringify({ ...candidate, language: "fr", id: 0 }))
+		)
+		.mockResolvedValueOnce(reply("-"));
+	await learnGrammar({ chat }, "fr", text);
+	expect(chat.mock.calls[1]?.[0][0]?.content).not.toContain(candidate.pattern);
+	expect(targets("fr")).toEqual([]);
+	scorePattern("fr", candidate.pattern, false);
+	const quote = "Réponds en deux phrases";
+	chat
+		.mockResolvedValueOnce(
+			reply(JSON.stringify({ language: "fr", id: 1, quote, fix: null }))
+		)
+		.mockResolvedValueOnce(reply("-"));
+	await learnGrammar({ chat }, "fr", quote);
+	expect(targets("fr")[0]?.score).toBe(2);
+});
+
+it("rests each suggestion for two successful replies without awarding mastery", () => {
+	scorePattern("fr", pattern, false);
+	const first = grammarPlan("fr");
+	expect(grammarPlan("fr").note).toContain(pattern);
+	first.answered();
+	scorePattern("fr", "possessive relative pronoun", false);
+	const second = grammarPlan("fr");
+	expect(second.note).toContain("possessive relative pronoun");
+	second.answered();
+	const third = grammarPlan("fr");
+	expect(third.note).toBe("");
+	third.answered();
+	expect(grammarPlan("fr").note).toContain(pattern);
+	expect(targets("fr").map((row) => row.score)).toEqual([2, 2]);
+});
+
+it("migrates legacy targets, survives a dropped acknowledgement and shares retirement with an offline peer", async () => {
+	storage.set(
+		"ccez-llm-grammar-v1-fr",
+		JSON.stringify([{ pattern, score: 2, at: Date.now() }])
+	);
+	const server = new Map<string, { id: string }>();
+	let fail = true;
+	const sync = () =>
+		syncGrammar("https://example.test", async (_url, opts) => {
+			if (typeof opts?.body !== "string") throw Error("expected JSON");
+			const posted = JSON.parse(opts.body) as { id: string }[];
+			for (const e of posted) server.set(e.id, e);
+			if (fail) {
+				fail = false;
+				throw Error("offline");
+			}
+			return Response.json([...server.values()]);
+		});
+	await sync();
+	await sync();
+	expect(server.size).toBe(1);
+	const first = storage.get("ccez-llm-grammar-v2")!;
+	storage.clear();
+	await sync();
+	expect(targets("fr")[0]?.score).toBe(2);
+	scorePattern("fr", pattern, true);
+	const second = storage.get("ccez-llm-grammar-v2")!;
+	storage.set("ccez-llm-grammar-v2", first);
+	scorePattern("fr", pattern, true);
+	await sync();
+	storage.set("ccez-llm-grammar-v2", second);
+	await sync();
+	expect(server.size).toBe(3);
+	expect(targets("fr")).toEqual([]);
+	storage.set("ccez-llm-grammar-v2", first);
+	await sync();
+	expect(targets("fr")).toEqual([]);
 });

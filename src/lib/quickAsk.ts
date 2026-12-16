@@ -14,7 +14,7 @@
  * `quick-ask-done` `{id, text, cited}` or `quick-ask-failed` `{id, text}`.
  */
 import { learnGrammar } from "./grammarPractice";
-import { practiceForHistory } from "./weakSpots";
+import { practiceCompletion, practiceForHistory } from "./weakSpots";
 import type { ChatMessage, ChatProvider } from "./providers/types";
 import { tauriBackendAvailable } from "./secrets";
 
@@ -183,6 +183,11 @@ export async function answerAsk(
 		to(QUICK_ASK_FAILED_EVENT, { id: ask.id, text: failed });
 		return { failed };
 	}
+	const practiced = practiceCompletion(
+		null,
+		ask.messages.at(-1)?.content ?? "",
+		ask.messages.at(-2)?.content
+	);
 	let streamed = "";
 	try {
 		const result = await provider.stream(
@@ -208,6 +213,7 @@ export async function answerAsk(
 			[...ask.messages, { role: "assistant", content: answer }],
 			cited
 		);
+		practiced?.();
 		void learnGrammar(provider, null, ask.messages.at(-1)?.content ?? "");
 		return { answer };
 	} catch (error) {
