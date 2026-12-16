@@ -268,6 +268,19 @@ it("rejects an optional paraphrase and unrelated mastery without leaking the dia
 		.mockResolvedValueOnce(reply("-"));
 	await learnGrammar({ chat }, "fr", quote);
 	expect(targets("fr")[0]?.score).toBe(2);
+
+	// Quoting the initial imperative in lowercase still locates the
+	// whole construction. A different object pronoun does not.
+	const use = "Donne-moi les clés.";
+	for (const proof of ["donne-lui", "donne-moi"]) {
+		chat
+			.mockResolvedValueOnce(
+				reply(JSON.stringify({ language: "fr", id: 1, quote: use, fix: null }))
+			)
+			.mockResolvedValueOnce(reply(proof));
+		await learnGrammar({ chat }, "fr", use);
+		expect(targets("fr")[0]?.score).toBe(proof === "donne-moi" ? 1 : 2);
+	}
 });
 
 it("rests each suggestion for two successful replies without awarding mastery", () => {

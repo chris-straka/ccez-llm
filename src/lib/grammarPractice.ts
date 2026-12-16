@@ -100,7 +100,9 @@ async function record(
 				". Return only the exact shortest span proving it, including its trigger and dependent form. If any part is absent, ambiguous, in another language or wrong, return ONLY -.",
 			quote
 		);
-		if (!/\p{L}/u.test(evidence) || !quote.includes(evidence)) return;
+		// A shorter excerpt may start mid-sentence or lose its initial
+		// capital. Still require whole words and the same inflection.
+		if (!occurrences(letters(quote), evidence)) return;
 	} else {
 		if (
 			typeof fix !== "string" ||
