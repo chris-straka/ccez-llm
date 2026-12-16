@@ -125,3 +125,42 @@ describe("inkSpans", () => {
 		]);
 	});
 });
+
+it("expands only the selected occurrence and keeps separated verbs in order", () => {
+	for (const [sentence, quote, words, expected] of [
+		[
+			"Il joue. Le C1 ne se joue pas là.",
+			"joue",
+			"ne se joue pas",
+			["ne se joue pas"]
+		],
+		[
+			"échouer puis faire échouer les enquêtes",
+			"échouer",
+			"faire échouer",
+			["faire échouer"]
+		],
+		[
+			"gegangen, wir sind früh gegangen",
+			"gegangen",
+			"sind … gegangen",
+			["sind", "gegangen"]
+		],
+		["il joue, puis il joue", "joue", "ne se joue pas", ["joue"]]
+	] as const) {
+		const result = inkSpans(
+			[sentence],
+			[{ quote, ink: 1, from: 1 }],
+			[
+				{
+					quote,
+					at: 1,
+					gloss: { word: "fallback", phrase: { words, meaning: "meaning" } }
+				}
+			]
+		);
+		expect(
+			result.map(({ loc }) => sentence.slice(loc.startOffset, loc.endOffset))
+		).toEqual(expected);
+	}
+});

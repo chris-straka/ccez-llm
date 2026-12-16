@@ -725,7 +725,7 @@ function stampSignature(items: AnnotationMark[], skip: boolean): string {
 		.filter((i) => i.preview !== true)
 		.map(
 			(i) =>
-				`${i.id}:${i.number}:${i.quote}:${i.at ?? 0}:${i.aidScope ?? ""}:${i.answer ?? ""}`
+				`${i.id}:${i.number}:${i.quote}:${i.at ?? 0}:${i.aidScope ?? ""}:${i.answer ?? ""}:${JSON.stringify(i.gloss)}`
 		)
 		.join(",")}`;
 }
@@ -1331,6 +1331,10 @@ function placeBadge(
 	badge.type = "button";
 	paintBadgeClasses(badge, item.answer, item.id, settled);
 	badge.dataset.annBadge = item.id;
+	delete badge.dataset.gloss;
+	badge.removeAttribute("aria-label");
+	badge.style.removeProperty("left");
+	badge.style.removeProperty("max-width");
 	badge.textContent = String(item.number);
 	badge.title = "Open annotation";
 	mirrorBadgeForDirection(badge, anchor, item.quote);

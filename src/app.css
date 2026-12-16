@@ -891,6 +891,47 @@ down-right at it. */
 	right: 14%;
 	clip-path: polygon(62% 0, 0 0, 100% 100%);
 }
+/* A translation needs space above only the annotated line. The empty
+anchor stays at a word boundary and never splits the letter shapes. */
+.rendered .ccez-ann-anchor:has(> [data-gloss])::before {
+	/* The anchor must not wrap onto the line after its word. */
+	content: "\2060";
+	line-height: 1;
+	vertical-align: 0.85em;
+}
+.rendered button.ccez-ann-badge[data-gloss] {
+	right: auto;
+	bottom: 100%;
+	transform: none;
+	width: max-content;
+	min-width: 0;
+	height: auto;
+	padding: 0;
+	color: var(--accent);
+	background: transparent;
+	border-radius: 0;
+	box-shadow: none;
+	font: 600 max(0.7rem, 0.69em)/1.2 var(--font-ui, sans-serif);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	unicode-bidi: plaintext;
+}
+.rendered button.ccez-ann-badge[data-gloss][data-ink="0"] {
+	color: var(--rep-ink0);
+}
+.rendered button.ccez-ann-badge[data-gloss][data-ink="1"] {
+	color: var(--rep-ink1);
+}
+.rendered button.ccez-ann-badge[data-gloss][data-ink="2"] {
+	color: var(--rep-ink2);
+}
+.rendered button.ccez-ann-badge[data-gloss]::before {
+	content: attr(data-gloss);
+}
+.rendered button.ccez-ann-badge[data-gloss]::after {
+	display: none;
+}
 /* Newly stamped badges fade in; re-stamps skip the class so steady
 marks never flicker on re-render. */
 @keyframes ann-badge-in {
@@ -957,6 +998,9 @@ html[data-theme="dark"]
 	.news-card-title
 	button.ccez-ann-badge.ans-ready.arrived {
 	animation-name: ccez-ann-arrive-dark;
+}
+.rendered button.ccez-ann-badge.ans-ready.arrived[data-gloss] {
+	animation: none;
 }
 /* Reduced motion keeps the waiting pulse, slower: an opacity fade
 moves nothing, and a still badge can't say it's loading. The

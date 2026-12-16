@@ -33,6 +33,7 @@ where it was left. -->
 	import type { AnnotationFollowUp } from "$lib/annotations";
 	import {
 		cardWordRow,
+		cardConstruction,
 		posTag,
 		shortGrammar,
 		WORD_PROFILES,
@@ -124,9 +125,11 @@ where it was left. -->
 			el.style.fontSize = "";
 			el.style.flexWrap = "nowrap";
 			el.style.width = "max-content";
+			el.style.maxWidth = "none";
 			const natural = el.scrollWidth;
 			const room = card.clientWidth;
 			el.style.width = "";
+			el.style.maxWidth = "";
 			el.style.flexWrap = "";
 			last = room;
 			if (natural > room && room > 0)
@@ -147,6 +150,13 @@ where it was left. -->
 			destroy: () => watch?.disconnect()
 		};
 	}
+	const form = $derived(wordCard && cardConstruction(wordCard));
+	// From the Keys typing preview, also used by Tube.
+	const genderIcons: Record<string, string> = {
+		"f.": "feminine",
+		"m.": "masculine",
+		"n.": "neuter"
+	};
 	const cardWord = $derived(row?.parts ?? []);
 	const cardReadings = $derived(cardWord.some((p) => p.reading));
 	/** Each Han character of the word with its parts (radical marked). */
@@ -543,12 +553,6 @@ where it was left. -->
 >
 	<div class="ann-answer-body" bind:this={body} onscroll={rememberScroll}>
 		{#if wordCard}
-			<!-- Word card: the literal meaning leads. The word splits into
-			its colored pieces, each labeled under it (readings above where
-			the script hides the sound), with the multi-word form it belongs
-			to beside them (sind … gegangen, word for word); the phrase it
-			sits in and what that means close the card (older cards: Here,
-			In this sentence). -->
 			<div class="wc">
 				<!-- What kind of word, a small tag top right (as ccez-tube's
 				card: owner, 2026-11-04). -->
@@ -560,7 +564,13 @@ where it was left. -->
 						<span class="wc-pos">{posTag(wordCard.pos)}</span>
 					{/if}
 				</div>
-				{#if cardWord.length > 0 || wordCard.construction}
+				{#if wordCard.phrase}
+					<div class="wc-phrase">
+						<span lang={wordCard.lang} dir="auto">{wordCard.phrase.words}</span>
+						<span dir="auto">{wordCard.phrase.meaning}</span>
+					</div>
+				{/if}
+				{#if cardWord.length > 0 || form}
 					<div class="wc-top">
 						{#if cardWord.length > 0}
 							<div
@@ -576,6 +586,7 @@ where it was left. -->
 									>
 								{/if}
 								{#each cardWord as part, i (i)}
+									{@const number = part.label.toLowerCase()}
 									<div class="wc-part k-{part.kind}">
 										{#if cardReadings}
 											<span class="wc-read" dir="auto"
@@ -585,7 +596,14 @@ where it was left. -->
 										<span class="wc-piece" lang={wordCard.lang}
 											>{part.text}</span
 										>
-										{#if part.label}
+										{#if part.kind !== "core" && (number === "plural" || number === "singular")}
+											<img
+												class="wc-symbol"
+												src={"/grammar/" + number + ".svg"}
+												alt={number}
+												title={number}
+											/>
+										{:else if part.label}
 											<span class="wc-label" dir="auto"
 												>{part.kind === "core"
 													? part.label
@@ -593,9 +611,13 @@ where it was left. -->
 											>
 										{/if}
 										{#if row?.gender && i === stemAt}
-											<!-- The gender, where the article would name another
-											form of the word (le lycéen above lycéens). -->
-											<span class="wc-label wc-gender">{row.gender}</span>
+											{@const gender = genderIcons[row.gender]}
+											<img
+												class="wc-symbol"
+												src={"/grammar/" + gender + ".svg"}
+												alt={gender}
+												title={gender}
+											/>
 										{/if}
 										{#if part.note}
 											<span class="wc-note" dir="auto">{part.note}</span>
@@ -607,17 +629,13 @@ where it was left. -->
 								{/each}
 							</div>
 						{/if}
-						{#if wordCard.construction}
+						{#if form}
 							<div class="wc-form">
-								<span class="wc-form-name" dir="auto"
-									>{wordCard.construction.name}</span
-								>
+								<span class="wc-form-name" dir="auto">{form.name}</span>
 								<span class="wc-form-words" lang={wordCard.lang} dir="auto"
-									>{wordCard.construction.words}</span
+									>{form.words}</span
 								>
-								<span class="wc-form-gloss" dir="auto"
-									>{wordCard.construction.gloss}</span
-								>
+								<span class="wc-form-gloss" dir="auto">{form.gloss}</span>
 							</div>
 						{/if}
 					</div>
@@ -659,14 +677,6 @@ where it was left. -->
 				{#if wordCard.base}
 					<p class="wc-line" dir="auto">{wordCard.base}</p>
 				{/if}
-				{#if wordCard.phrase}
-					<p class="wc-line wc-phrase" dir="auto">
-						<span lang={wordCard.lang}>{wordCard.phrase.words}</span>
-						<span class="wc-arrow" aria-hidden="true">→</span>
-						<span class="wc-said">means</span>
-						{wordCard.phrase.meaning}
-					</p>
-				{/if}
 				{#if wordCard.inSentence}
 					<p class="wc-line" dir="auto">
 						<span class="wc-key">In this sentence:</span>
@@ -680,9 +690,22 @@ where it was left. -->
 					</p>
 				{/if}
 				{#if wordCard.watch}
-					<p class="wc-line" dir="auto">
-						<span class="wc-key wc-watch">Watch:</span>
-						{wordCard.watch}
+					<p class="wc-line wc-watch">
+						<svg
+							viewBox="0 0 24 24"
+							role="img"
+							aria-label="Usage caution"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.8"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						>
+							<path
+								d="M10.3 4.3a2 2 0 0 1 3.4 0l8 14a1.9 1.9 0 0 1-1.7 2.8H4a1.9 1.9 0 0 1-1.7-2.8zM12 9v5m0 3v.1"
+							/>
+						</svg>
+						<span dir="auto">{wordCard.watch}</span>
 					</p>
 				{/if}
 
@@ -1053,6 +1076,16 @@ where it was left. -->
 		color: var(--muted);
 	}
 	.wc-watch {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.45em;
+		font-size: 0.92em;
+	}
+	.wc-watch svg {
+		flex: none;
+		width: 1.1em;
+		height: 1.1em;
+		margin-top: 0.18em;
 		color: color-mix(in srgb, #e8930c 75%, var(--ink));
 	}
 	.wc-word {
@@ -1194,21 +1227,20 @@ where it was left. -->
 		font-style: italic;
 		color: var(--muted);
 	}
-	/* The split and the form it belongs to sit side by side, the form
-	dropping under the split where the card is too narrow. */
 	.wc-top {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.6em 1.6em;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.5em;
+	}
+	.wc-word {
+		max-width: 100%;
 	}
 	.wc-form {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		gap: 0.2em;
 		min-width: 0;
-		text-align: center;
+		overflow-wrap: anywhere;
 	}
 	.wc-form-name {
 		font-size: 0.82em;
@@ -1220,14 +1252,26 @@ where it was left. -->
 	.wc-arrow {
 		color: var(--muted);
 	}
-	/* Spoken by screen readers in place of the arrow. */
-	.wc-said {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+	.wc-symbol {
+		display: block;
+		margin: 0.24em auto 0;
+		height: 1.1em;
+		width: 1.32em;
+	}
+	.wc-phrase {
+		display: grid;
+		gap: 0.1em;
+		overflow-wrap: anywhere;
+		padding-block: 0.5em;
+		border-block: 1px solid color-mix(in srgb, var(--muted) 22%, transparent);
+	}
+	.wc-phrase span:first-child {
+		font-weight: 600;
+		color: var(--rep-ink1);
+	}
+	.wc-phrase span + span {
+		font-size: 0.92em;
+		color: var(--muted);
 	}
 	.wc-download {
 		margin: 0;

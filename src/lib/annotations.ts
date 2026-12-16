@@ -151,6 +151,13 @@ export function deleteAnnotation(list: Annotation[], id: string): Annotation[] {
 
 /** Badge to stamp onto a message's quoted span. */
 export interface AnnotationMark {
+	/** A phone lookup keeps the word translation as a fallback if the
+	 * model's phrase does not match this exact occurrence in the message. */
+	gloss?: {
+		word: string;
+		phrase?: { words: string; meaning: string };
+		construction?: string;
+	};
 	id: AnnotationId;
 	number: number;
 	quote: string;
@@ -319,6 +326,24 @@ export function unansweredAnnotations(list: Annotation[]): Annotation[] {
 	return list.filter((a) => a.answer === undefined || a.card?.partial === true);
 }
 
+/** Learner-written notes keep their number. A selection spanning several
+ * words gets a short first-line translation, without the explanation. */
+function phoneGloss(a: Annotation): AnnotationMark["gloss"] {
+	if (a.comment.trim()) return;
+	const card = a.card;
+	if (card) {
+		const sense =
+			card.sense && !/^\s*[{]/u.test(card.sense) ? card.sense : undefined;
+		return {
+			word: card.inSentence || sense || card.meaning,
+			...(card.phrase ? { phrase: card.phrase } : {}),
+			...(card.construction ? { construction: card.construction.words } : {})
+		};
+	}
+	const line = a.answer?.split("\n", 1)[0]?.trim();
+	if (line && line.length <= 48 && !/^[{]/u.test(line)) return { word: line };
+}
+
 /**
  * Numbering/preview core behind buildMarksFor/buildStoryMarks: filed
  * notes take their filing order (per message or story, never
@@ -328,21 +353,26 @@ function numberMarks(
 	mine: Annotation[],
 	pending: Annotation | null,
 	pendingHere: boolean,
-	withAidScope: boolean
+	withAidScope: boolean,
+	inline = false
 ): AnnotationMark[] {
-	const saved: AnnotationMark[] = mine.map((a, i) => ({
-		id: a.id,
-		number: i + 1,
-		quote: a.quote,
-		at: a.at ?? 0,
-		...(withAidScope && a.aidScope ? { aidScope: a.aidScope } : {}),
-		// The dictionary's instant card, or a reply in the card's
-		// thread, is still waiting on the model.
-		answer:
-			a.answer && !a.card?.partial && !a.thread?.some((t) => !t.a)
-				? "ready"
-				: "waiting"
-	}));
+	const saved: AnnotationMark[] = mine.map((a, i) => {
+		const gloss = inline ? phoneGloss(a) : undefined;
+		return {
+			id: a.id,
+			number: i + 1,
+			...(gloss ? { gloss } : {}),
+			quote: a.quote,
+			at: a.at ?? 0,
+			...(withAidScope && a.aidScope ? { aidScope: a.aidScope } : {}),
+			// The dictionary's instant card, or a reply in the card's
+			// thread, is still waiting on the model.
+			answer:
+				a.answer && !a.card?.partial && !a.thread?.some((t) => !t.a)
+					? "ready"
+					: "waiting"
+		};
+	});
 	if (pending && pendingHere) {
 		saved.push({
 			id: pending.id,
@@ -368,12 +398,19 @@ export function buildMarksFor(
 	list: Annotation[],
 	messageId: ChatMsgId,
 	tashkeelOn: boolean,
-	pending: Annotation | null
+	pending: Annotation | null,
+	inline = false
 ): AnnotationMark[] {
 	const mine = list.filter(
 		(a) => a.messageId === messageId && aidMarkVisible(a.aidScope, tashkeelOn)
 	);
-	return numberMarks(mine, pending, pending?.messageId === messageId, true);
+	return numberMarks(
+		mine,
+		pending,
+		pending?.messageId === messageId,
+		true,
+		inline
+	);
 }
 
 /**

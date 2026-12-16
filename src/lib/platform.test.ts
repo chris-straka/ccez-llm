@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-	annotateTappedWordNow,
-	inWordTapWindow,
+	isMessageTap,
 	isAndroidUserAgent,
 	androidMajorFromUA,
 	osConfirmsClipboard,
@@ -617,18 +616,19 @@ describe("touchPastSlop", () => {
 	});
 });
 
-describe("double-tap annotate", () => {
-	const seq = (count: number, at: number) => ({ count, at, x: 0, y: 0 });
-	it("annotates a settled double-tap's word, not a run a third tap took", () => {
-		const two = seq(2, 1000);
-		expect(annotateTappedWordNow(two, two, true)).toBe(true);
-		expect(annotateTappedWordNow(two, seq(3, 1200), true)).toBe(false);
-		expect(annotateTappedWordNow(two, two, false)).toBe(false);
-		expect(annotateTappedWordNow(seq(1, 1000), seq(1, 1000), true)).toBe(false);
-	});
-	it("holds the menu back only inside the double-tap's window", () => {
-		expect(inWordTapWindow(seq(2, 1000), 1300)).toBe(true);
-		expect(inWordTapWindow(seq(2, 1000), 1600)).toBe(false);
-		expect(inWordTapWindow(seq(3, 1000), 1100)).toBe(false);
-	});
+it("keeps holds, drags, scrolling and controls out of message taps", () => {
+	const start = {
+		x: 20,
+		y: 44,
+		at: 1000,
+		leftAt: null,
+		scrollTop: 100,
+		zone: "message" as const
+	};
+	const end = { clientX: 21, clientY: 40 };
+	expect(isMessageTap(start, end, 1150, 100)).toBe(true);
+	expect(isMessageTap(start, end, 1550, 100)).toBe(false);
+	expect(isMessageTap({ ...start, leftAt: 1070 }, end, 1150, 100)).toBe(false);
+	expect(isMessageTap(start, end, 1150, 175)).toBe(false);
+	expect(isMessageTap({ ...start, zone: "other" }, end, 1150, 100)).toBe(false);
 });

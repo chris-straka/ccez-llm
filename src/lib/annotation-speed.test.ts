@@ -150,6 +150,7 @@ describe("faster notes", () => {
 	it("keeps a quick answer to one short line", () => {
 		expect(cleanQuickMeaning('"lose ground."\nmore')).toBe("lose ground");
 		expect(cleanQuickMeaning("   ")).toBeNull();
+		expect(cleanQuickMeaning('{"meaning":"students"}')).toBeNull();
 	});
 });
 

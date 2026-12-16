@@ -53,16 +53,19 @@ test("a one-word note files and renders a word card", async ({ page }) => {
 	// "river" labeled river only repeats its piece: no label.
 	await expect(card.locator(".wc-label")).toHaveText(["edge of land"]);
 	await expect(card.locator(".wc-fact")).toHaveText(["noun"]);
-	await expect(card).toContainText("Watch: Not the bank that keeps money.");
-	// The form it belongs to sits by the split; the phrase closes the card.
+	await expect(card.locator(".wc-watch")).toHaveText(
+		"Not the bank that keeps money."
+	);
+	// The phrase and its gloss sit on separate lines.
 	await expect(card.locator(".wc-form > span")).toHaveText([
 		"compound",
 		"the riverbank",
 		"the river-bank"
 	]);
-	await expect(card.locator(".wc-phrase")).toHaveText(
-		/the riverbank at dawn\s*→\s*means\s*the shore at sunrise/
-	);
+	await expect(card.locator(".wc-phrase > span")).toHaveText([
+		"the riverbank at dawn",
+		"the shore at sunrise"
+	]);
 	await page.keyboard.press("Escape");
 	await page.reload();
 	await expect(ready).toBeVisible({ timeout: 60_000 });
@@ -134,7 +137,10 @@ test("a plural noun shows its gender under the stem", async ({ page }) => {
 	await page.keyboard.press("Enter");
 	const card = page.locator(".ann-answer.placed");
 	await expect(card).toBeVisible();
-	await expect(card.locator(".k-core .wc-gender")).toHaveText("m.");
+	await expect(card.locator(".k-core .wc-symbol")).toHaveAttribute(
+		"alt",
+		"masculine"
+	);
 	// Its kind, a small tag top right (as ccez-tube's card).
 	await expect(card.locator(".wc-pos")).toHaveText("n");
 	// The star: learning in the shared word list, by its base form.

@@ -416,8 +416,7 @@
 		switcherVeilStep,
 		isThreeFingerTap,
 		nextTapCount,
-		annotateTappedWordNow,
-		inWordTapWindow,
+		isMessageTap,
 		WORD_TAP_SETTLE_MS,
 		multiTapOwnsRelease,
 		visibleProviderIds,
@@ -1119,7 +1118,10 @@
 				inPassageLang: settings.annotationAnswersInPassageLang,
 				lang: q.lang ?? null,
 				lookup: wordLookup,
-				sameSense: (lang, sense) => drafts.sameSense(q.quote, lang, sense),
+				// On a phone the inline gloss needs this sentence's phrase,
+				// which an earlier card cannot supply.
+				sameSense: (lang, sense) =>
+					androidUI ? null : drafts.sameSense(q.quote, lang, sense),
 				...(onPartial ? { onPartial } : {})
 			}),
 		langFor: (ann) =>
@@ -7111,18 +7113,17 @@
 	 */
 	const memoMarks = createRefMemo<AnnotationMark>(
 		(m) =>
-			`${m.id}:${m.number}:${m.quote}:${m.at ?? 0}:${m.preview === true ? "preview" : "saved"}:${m.aidScope ?? ""}:${m.answer ?? ""}`
+			`${m.id}:${m.number}:${m.quote}:${m.at ?? 0}:${m.preview === true ? "preview" : "saved"}:${m.aidScope ?? ""}:${m.answer ?? ""}:${JSON.stringify(m.gloss)}`
 	);
 	function marksFor(messageId: ChatMsgId): AnnotationMark[] {
-		// Badge faces never change (numbers only), so the memo key
-		// carries content alone — opening or pinning never restamps.
 		return memoMarks(
 			messageId,
 			buildMarksFor(
 				drafts.list,
 				messageId,
 				aidModelPin.has(messageId),
-				pendingAnn
+				pendingAnn,
+				androidUI
 			)
 		);
 	}
@@ -11182,6 +11183,7 @@
 			zone: FlickZone;
 			inSwitcher: boolean;
 			promptHadFocus: boolean;
+			canAnnotate: boolean;
 			/** When the finger first travelled off its press point. */
 			leftAt: number | null;
 			/** Hold-then-swipe already opened the chats list. */
@@ -11215,6 +11217,46 @@
 		double-tap never fires under `touch-action: manipulation`).
 		Own pairing — empty-space taps keep theirs above. */
 		let msgTapSeq: TapSequence | null = null;
+		let wordTimer: ReturnType<typeof setTimeout> | null = null;
+		function clearWordTap(): void {
+			if (wordTimer !== null) clearTimeout(wordTimer);
+			wordTimer = null;
+		}
+		// Snapshot the actual word before clicks or keyboard changes can
+		// move it. Never file an unrelated live selection from the timer.
+		function queueWordTap(run: TapSequence, messageId: ChatMsgId): void {
+			const range = wordRangeAtPoint(run.x, run.y, false);
+			if (!range || range.collapsed) return;
+			const quote = range.toString();
+			const top = scrollBox?.scrollTop ?? 0;
+			wordTimer = setTimeout(() => {
+				wordTimer = null;
+				const selection = window.getSelection();
+				if (
+					msgTapSeq !== run ||
+					!selection?.isCollapsed ||
+					!range.startContainer.isConnected ||
+					range.toString() !== quote ||
+					Math.abs((scrollBox?.scrollTop ?? 0) - top) > 10 ||
+					!settings.sidebarCollapsed ||
+					settingsOpen ||
+					shortcutsOpen ||
+					readerOpen ||
+					inspectChar ||
+					foldedIds.has(messageId)
+				)
+					return;
+				const article = annotateMode.articleOf(range.startContainer);
+				if (
+					!article ||
+					viewChat.messages[Number(article.id.slice(4))]?.id !== messageId
+				)
+					return;
+				selection.removeAllRanges();
+				selection.addRange(range);
+				annotateMode.annotateTappedWord();
+			}, WORD_TAP_SETTLE_MS);
+		}
 		function flickZoneOf(target: EventTarget | null): FlickZone {
 			// Priority lives in flickZoneOfTarget (pinned in
 			// events.test.ts); the page only injects its article
@@ -11245,6 +11287,7 @@
 		window.addEventListener(
 			"touchstart",
 			(event) => {
+				clearWordTap();
 				// Mobile in-prompt note edit: a stroke starting outside
 				// the composer cancels it (tapping out drops the draft).
 				// Composer taps keep it; the send arrow commits instead
@@ -11322,6 +11365,20 @@
 					zone: flickZoneOf(target),
 					inSwitcher,
 					promptHadFocus,
+					canAnnotate:
+						androidUI &&
+						!!tapTarget?.closest(".messages .rendered") &&
+						!codeSwipe &&
+						!tapTarget.closest("code, [role=button], [data-ann-badge]") &&
+						!annotateMode.selMenu &&
+						!annPop &&
+						!annotateMode.answerPop &&
+						!openLangMenu &&
+						!settingsOpen &&
+						settings.sidebarCollapsed &&
+						window.getSelection()?.isCollapsed !== false &&
+						!!msgId &&
+						!foldedIds.has(msgId),
 					leftAt: null,
 					holdSwiped: false
 				};
@@ -11522,58 +11579,36 @@
 						}, 400);
 					}
 				}
-				// Message taps pair into runs (phones): double-tap stays
-				// native (word select), triple-tap takes the sentence and
-				// quadruple-tap the paragraph (selectSentenceAtPoint /
-				// selectParagraphAtPoint do the selecting just below).
-				// The pair pins the revealed row
-				// open: the second tap's click would otherwise toggle it
-				// shut (see toggleMessageActions). No collapsed gate: the
-				// third tap lands on the second's word pick by design.
+				// One tap annotates. Additional taps select increasingly large
+				// spans and keep the message actions available.
 				if (androidUI && start.msgId && !start.rowSwipe) {
 					const now = Date.now();
-					const msgTapped =
-						now - start.at <= 300 &&
-						Math.hypot(ended.clientX - start.x, ended.clientY - start.y) <=
-							12 &&
-						Math.abs((scrollBox?.scrollTop ?? 0) - start.scrollTop) <= 10 &&
-						start.zone === "message";
-					if (msgTapped) {
+					if (isMessageTap(start, ended, now, scrollBox?.scrollTop ?? 0)) {
 						msgTapSeq = nextTapCount(
 							msgTapSeq,
 							now,
 							ended.clientX,
-							ended.clientY
+							ended.clientY,
+							WORD_TAP_SETTLE_MS
 						);
-						// Double-tap takes the word itself (native never
-						// fires under `touch-action: manipulation`): the
-						// pin holds the revealed row open while the pick
-						// lands. CJK taps resolve through the
-						// point-anchored range first (same as desktop
-						// double-click): aid readings split the DOM, so
-						// the caret can land on a reading instead of the
-						// base char — selecting nothing, with no
-						// handles. Other scripts keep the span engine.
+						if (msgTapSeq.count === 1 && start.canAnnotate)
+							queueWordTap(msgTapSeq, start.msgId);
+						// Use the same glyph hit as the single tap. A caret on the
+						// right half of the last glyph can resolve to the space.
 						if (msgTapSeq.count === 2) {
 							msgDoubleTapPin = { id: start.msgId, at: now };
-							const cjk = cjkWordRangeAtPoint(ended.clientX, ended.clientY);
-							if (cjk) {
-								try {
-									const pick = window.getSelection();
-									pick?.removeAllRanges();
-									pick?.addRange(cjk);
-								} catch {
-									selectWordAtPoint(ended.clientX, ended.clientY);
-								}
+							const word = wordRangeAtPoint(
+								ended.clientX,
+								ended.clientY,
+								false
+							);
+							const pick = window.getSelection();
+							if (word && pick) {
+								pick.removeAllRanges();
+								pick.addRange(word);
+								// The compatibility click must not collapse this selection.
+								if (event.cancelable) event.preventDefault();
 							} else selectWordAtPoint(ended.clientX, ended.clientY);
-							// The word annotated too (owner, 2026-11-04), once
-							// no third tap turns the run into a sentence pick.
-							const run = msgTapSeq;
-							setTimeout(() => {
-								const picked = !(window.getSelection()?.isCollapsed ?? true);
-								if (annotateTappedWordNow(run, msgTapSeq, picked))
-									annotateMode.annotateTappedWord();
-							}, WORD_TAP_SETTLE_MS);
 						}
 						// Triple-tap takes the sentence, quadruple-tap the
 						// paragraph (this counter only ever sees
@@ -11641,7 +11676,7 @@
 				}
 				applyEdgeTarget(target);
 			},
-			{ passive: true }
+			{ passive: false }
 		);
 		window.addEventListener(
 			"touchcancel",
@@ -11707,10 +11742,6 @@
 				if (!el?.closest(".messages .rendered, .news-card-title")) return;
 				const live = window.getSelection()?.toString() ?? "";
 				if (live === "" || live === start.sel) return;
-				// A double-tap's word is annotated a moment later (or
-				// becomes a sentence on a third tap): no menu to flash up
-				// and close in between (owner, 2026-11-04).
-				if (inWordTapWindow(msgTapSeq, Date.now())) return;
 				annotateMode.placeSelMenu(touch.clientX, touch.clientY);
 				touchMenuAt = Date.now();
 				// Headphones in: the fresh selection reads itself aloud
@@ -14795,6 +14826,14 @@
 		 * Null for non-CJK points (native selection stands).
 		 */
 		function cjkWordRangeAtPoint(x: number, y: number): Range | null {
+			return wordRangeAtPoint(x, y, true);
+		}
+
+		function wordRangeAtPoint(
+			x: number,
+			y: number,
+			cjkOnly: boolean
+		): Range | null {
 			const at = document.elementFromPoint(x, y);
 			const body =
 				at instanceof Element ? at.closest(".messages .rendered") : null;
@@ -14807,7 +14846,8 @@
 					if (
 						container &&
 						container.nodeType === Node.TEXT_NODE &&
-						body.contains(container)
+						body.contains(container) &&
+						!container.parentElement?.closest("rt, rp, .frt, [data-ann-badge]")
 					) {
 						origins.push({
 							node: container as Text,
@@ -14818,7 +14858,8 @@
 			} catch {
 				// Fall through to the per-char scan below.
 			}
-			const base = baseCharAtPoint(body, x, y);
+			const base =
+				cjkOnly || !origins.length ? baseCharAtPoint(body, x, y) : null;
 			if (base && base.node !== origins[0]?.node)
 				origins.push({ node: base.node, offset: base.index });
 			for (const origin of origins) {
@@ -14835,7 +14876,7 @@
 					const bounds = wordBoundsAt(text, off);
 					if (!bounds) continue;
 					const word = text.slice(bounds[0], bounds[1]);
-					if (!word || !CJK_WORD_RE.test(word)) continue;
+					if (!word || (cjkOnly && !CJK_WORD_RE.test(word))) continue;
 					if (rangeContainsPoint(origin.node, bounds[0], bounds[1], x, y)) {
 						try {
 							const range = document.createRange();

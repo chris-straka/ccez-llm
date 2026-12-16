@@ -975,6 +975,21 @@ export function shortGrammar(label: string): string {
 	return out.replace(/\s{2,}/g, " ").trim();
 }
 
+/** Inflections already sit under their pieces. Keep distinct multi-word
+ * forms, including separated prefixes and reflexive pronouns. */
+export function cardConstruction(card: WordCard) {
+	const form = card.construction;
+	if (!form || card.parts.length < 2) return form;
+	const pieces = card.parts.map((p) => p.text).join("");
+	if (
+		spelling(form.words.replace(/\s*\+\s*/g, "")) === spelling(pieces) &&
+		(form.words.includes("+") ||
+			card.parts.some((p) => spelling(p.label) === spelling(form.name)))
+	)
+		return undefined;
+	return form;
+}
+
 /** What a card's word row shows. */
 export interface WordRow {
 	/** The article in ghost before the word ("une"), when the gender
@@ -1061,9 +1076,16 @@ export function cardWordRow(card: WordCard, quote: string): WordRow {
 		gender = g;
 		return false;
 	});
-	const parts = card.parts.map((p) =>
-		p.label && spelling(p.label) === spelling(p.text) ? { ...p, label: "" } : p
-	);
+	const parts = card.parts.map((p) => {
+		const piece = { ...p };
+		if (spelling(p.label) === spelling(p.text)) piece.label = "";
+		if (
+			p.meaning &&
+			[spelling(p.label), spelling(p.text)].includes(spelling(p.meaning))
+		)
+			delete piece.meaning;
+		return piece;
+	});
 	const adds =
 		parts.length > 1 ||
 		parts.some((p) => p.label !== "" || p.note || p.meaning);
@@ -1219,7 +1241,7 @@ export function buildWordCardMessages(
 		`one thing together, as it stands, with … for a gap ("sind … ` +
 		`spazieren gegangen", "pleut des cordes"), and "meaning": what it ` +
 		`means here in plain words, as few as do ("we strolled", "it's ` +
-		`pouring"). Leave it out when the stretch would be the word alone. ` +
+		`pouring"). Copy the shortest complete expression from the passage. Keep reflexive pronouns, negation and causatives ("ne se joue pas", "faire échouer"). Leave it out for a word alone. ` +
 		`Say only what the passage says.\n` +
 		`"watch": traps inside ${watchLang} itself with this word, one short ` +
 		`sentence each, only the ones that really apply: a construction ` +

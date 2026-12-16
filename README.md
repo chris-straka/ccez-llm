@@ -30,7 +30,9 @@ chats stay local.
   with downloadable-voice inventory.
 - **Touch UI (Android).** Chat list drawer on a swipe right (or two
   fingers), a quick switcher on a two-finger hold, three-finger swipe
-  to step chats, double-tap a word to annotate it, long-press
+  to step chats, tap a word for its meaning above the text. Connected words
+  share the underline. Tap the meaning to open the card. Double-tap
+  to select a word or long-press for a longer
   selection with an in-app Annotate/Copy bar and Speak/Inspect dock —
   the OS text menu stays out of the way except inside the main prompt,
   which keeps its native Copy/Cut/Paste. Back closes what is open (a

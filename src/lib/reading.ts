@@ -1369,6 +1369,7 @@ export function buildQuickMeaningMessages(
 
 /** A quick answer as one short line: its first line, without quotes or a closing full stop. */
 export function cleanQuickMeaning(text: string): string | null {
+	if (looksLikeJson(text)) return null;
 	const line = (text.trim().split(/\n/)[0] ?? "")
 		.replace(/^["'\u201c\u00ab\s]+|["'\u201d\u00bb\s]+$/g, "")
 		.replace(/\.$/, "")

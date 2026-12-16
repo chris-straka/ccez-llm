@@ -470,35 +470,30 @@ export interface TapSequence {
 	y: number;
 }
 
-/** How long a double-tap's word waits for a third tap before it's annotated (ms). */
-export const WORD_TAP_SETTLE_MS = 420;
+/** A second touch owns the selection before a word lookup can start. */
+export const WORD_TAP_SETTLE_MS = 340;
 
-/**
- * A phone double-tap on message text (owner, 2026-11-04): the word it
- * picked is annotated once the run has settled, unless a third tap has
- * since made it a sentence pick or the pick is gone. Pure.
- */
-export function annotateTappedWordNow(
-	run: TapSequence | null,
-	latest: TapSequence | null,
-	hasSelection: boolean
-): boolean {
-	return run !== null && run.count === 2 && latest === run && hasSelection;
-}
-
-/**
- * Whether a lift still sits inside a double-tap's settle window: the
- * selection menu waits (the word is about to be annotated, or the run
- * becomes a sentence pick). Pure.
- */
-export function inWordTapWindow(
-	latest: TapSequence | null,
-	now: number
+/** Only a short, stationary stroke on text can start a tap sequence.
+ * Returning to the origin after dragging still counts as a drag. */
+export function isMessageTap(
+	start: {
+		x: number;
+		y: number;
+		at: number;
+		leftAt: number | null;
+		scrollTop: number;
+		zone: FlickZone;
+	},
+	end: { clientX: number; clientY: number },
+	now: number,
+	scrollTop: number
 ): boolean {
 	return (
-		latest !== null &&
-		latest.count === 2 &&
-		now - latest.at < WORD_TAP_SETTLE_MS + 80
+		start.zone === "message" &&
+		start.leftAt === null &&
+		now - start.at <= 300 &&
+		Math.hypot(end.clientX - start.x, end.clientY - start.y) <= 12 &&
+		Math.abs(scrollTop - start.scrollTop) <= 10
 	);
 }
 

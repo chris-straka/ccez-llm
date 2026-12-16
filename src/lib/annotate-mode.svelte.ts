@@ -542,7 +542,7 @@ export class AnnotateMode {
 	}
 
 	/**
-	 * A word double-tapped on a phone (owner, 2026-11-04): annotated at
+	 * A word tapped on a phone is annotated at
 	 * once, its word card asked for, or where the word already has an
 	 * answered note, that note's card opened instead of a second one.
 	 */

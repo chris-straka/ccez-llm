@@ -10,7 +10,7 @@
  * (`docs/design/colors.md`). Pure: the page decides,
  * `ann-repeat-paint.ts` paints.
  */
-import type { Annotation } from "./annotations";
+import type { Annotation, AnnotationMark } from "./annotations";
 import type { ChatMsgId } from "./chat";
 import {
 	locateQuote,
@@ -105,10 +105,7 @@ export function repeatInksByMessage(
 }
 
 /** An annotated quote in one message (a badge's quote and repeat). */
-export interface InkMark {
-	quote: string;
-	at?: number;
-}
+export type InkMark = Pick<AnnotationMark, "quote" | "at" | "gloss">;
 
 /** One underline to draw: an ink over a located match. */
 export interface InkSpan {
@@ -144,6 +141,58 @@ function sameLoc(a: QuoteLocation, b: QuoteLocation): boolean {
 	);
 }
 
+/** A phrase must include the tapped occurrence. For separable verbs,
+ * underline just the pieces on either side of the gap, in the same sentence. */
+export function wordContext(
+	texts: string[],
+	mark: InkMark,
+	word: QuoteLocation
+) {
+	const gloss = mark.gloss;
+	for (const words of [gloss?.phrase?.words, gloss?.construction]) {
+		if (!words) continue;
+		const parts = words
+			.split(/…|\.{3}/u)
+			.map((part) => part.trim())
+			.filter(Boolean);
+		if (!parts.length || parts.length > 2) continue;
+		const [first, second] = parts.map((part) =>
+			locateQuoteRepeats(texts, part)
+		);
+		const contains = (loc: QuoteLocation) =>
+			!before(
+				word.startNode,
+				word.startOffset,
+				loc.startNode,
+				loc.startOffset
+			) && !before(loc.endNode, loc.endOffset, word.endNode, word.endOffset);
+		const meaning =
+			words === gloss?.phrase?.words ? gloss.phrase.meaning : gloss?.word;
+		for (const left of first ?? []) {
+			if (!second) {
+				if (contains(left)) return { spans: [left], meaning };
+				continue;
+			}
+			const right = second.find(
+				(r) => !before(r.startNode, r.startOffset, left.endNode, left.endOffset)
+			);
+			if (!right || (!contains(left) && !contains(right))) continue;
+			const gap = texts
+				.slice(left.endNode, right.startNode + 1)
+				.map((t, i) =>
+					t.slice(
+						i === 0 ? left.endOffset : 0,
+						i + left.endNode === right.startNode ? right.startOffset : undefined
+					)
+				)
+				.join("");
+			if (gap.length <= 100 && !/[.!?。！？\n]/u.test(gap))
+				return { spans: [left, right], meaning };
+		}
+	}
+	return { spans: [word], meaning: gloss?.word };
+}
+
 /**
  * Underlines for one message body over its text nodes: every match
  * of each ink's quote, solid where it is an annotated quote here (a
@@ -158,17 +207,27 @@ export function inkSpans(
 	marks: readonly InkMark[]
 ): InkSpan[] {
 	if (inks.length === 0) return [];
-	const marked: QuoteLocation[] = [];
+	const marked: { word: QuoteLocation; spans: QuoteLocation[] }[] = [];
 	for (const mark of marks) {
 		const loc = locateQuote(nodeTexts, mark.quote, mark.at ?? 0);
-		if (loc) marked.push(loc);
+		if (loc)
+			marked.push({
+				word: loc,
+				spans: wordContext(nodeTexts, mark, loc).spans
+			});
 	}
 	const out: InkSpan[] = [];
 	for (const { quote, ink, from } of inks) {
 		for (const loc of locateQuoteRepeats(nodeTexts, quote, from)) {
-			const solid = marked.some((m) => sameLoc(m, loc));
-			if (!solid && marked.some((m) => overlaps(m, loc))) continue;
-			out.push({ ink, again: !solid, loc });
+			const solid = marked.find((m) => sameLoc(m.word, loc));
+			if (solid) {
+				for (const span of solid.spans)
+					out.push({ ink, again: false, loc: span });
+			} else if (
+				!marked.some((m) => m.spans.some((span) => overlaps(span, loc)))
+			) {
+				out.push({ ink, again: true, loc });
+			}
 		}
 	}
 	return out;
