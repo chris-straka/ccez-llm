@@ -531,12 +531,19 @@ it("accepts only a quoted example in the final answer and never grades the learn
 	scorePattern("fr", pattern, false);
 	const model = {
 		chat: vi.fn().mockResolvedValue({
-			content: JSON.stringify({ rule: pattern, evidence: miss.fix }),
+			content: JSON.stringify({
+				rules: [pattern],
+				evidence: miss.fix,
+				parts: [
+					{ text: "il faut que", role: "trigger" },
+					{ text: "viennes", role: "dependent verb" }
+				]
+			}),
 			usage: null
 		})
 	};
 	const plan = grammarPlan("fr");
-	const reply = "Je crois que " + miss.fix + " ici.";
+	const reply = "Oui, il faut que tu **viennes** ici.";
 	await plan.answered(model, reply);
 	await plan.answered(model, reply);
 	expect(model.chat).toHaveBeenCalledTimes(1);
@@ -561,11 +568,19 @@ it("accepts only a quoted example in the final answer and never grades the learn
 });
 
 it("does not count a missed suggestion, an invented quote or an example only in a correction", async () => {
+	const sample = (rule: string, evidence: string, part = evidence) =>
+		JSON.stringify({
+			rules: [rule],
+			evidence,
+			parts: [{ text: part, role: "trigger" }]
+		});
 	for (const content of [
 		"{}",
-		JSON.stringify({ rule: "another function", evidence: "D’accord" }),
-		JSON.stringify({ rule: pattern, evidence: "acc" }),
-		JSON.stringify({ rule: pattern, evidence: miss.fix }),
+		sample("another function", "D’accord"),
+		sample(pattern, "acc"),
+		sample(pattern, miss.fix),
+		sample(pattern, "D’accord", "absent"),
+		JSON.stringify({ rules: [pattern], evidence: "D’accord", parts: [] }),
 		"bad json"
 	]) {
 		storage.clear();
