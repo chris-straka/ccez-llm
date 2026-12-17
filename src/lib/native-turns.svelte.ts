@@ -1,4 +1,4 @@
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet, SvelteURL } from "svelte/reactivity";
 import type { Attachment } from "./attachments";
 import {
 	beginNativeResend,
@@ -13,6 +13,7 @@ import {
 	type ChatId,
 	type ChatMsgId,
 	type ChatState,
+	type PendingPractice,
 	type PasteFold
 } from "./chat";
 import type { AppSettings } from "./settings";
@@ -61,6 +62,13 @@ export type TurnListen = <T>(
 export interface NativeTurnsDeps {
 	getChatState: () => ChatState;
 	getSettings: () => AppSettings;
+	keysReady?: Promise<void>;
+	restorePractice?: (
+		saved: PendingPractice,
+		text: string,
+		previous: string,
+		sameProvider: boolean
+	) => { note: string; onAnswered: (reply: string) => void };
 	routeFacts: () => NativeRouteFacts;
 	/** System prompt for a resumed or resent turn on this chat. */
 	systemFor: (chat: Chat | undefined) => string;
@@ -148,6 +156,60 @@ export class NativeTurns {
 		return this.state.chats.find((c) => c.id === id);
 	}
 
+	// Keep provider identity, never credentials or query parameters.
+	private routeId(config: NativeTurnConfig): string {
+		try {
+			const endpoint = new SvelteURL(config.baseUrl);
+			return JSON.stringify([
+				this.deps.getSettings().activeProviderId,
+				endpoint.origin,
+				config.model
+			]);
+		} catch {
+			return "";
+		}
+	}
+
+	private recovered(chat: Chat, replyId: ChatMsgId) {
+		const index = chat.messages.findIndex((m) => m.id === replyId);
+		const saved = chat.messages[index]?.pendingPractice;
+		const question = chat.messages[index - 1];
+		if (!saved || question?.role !== "user" || saved.userId !== question.id)
+			return;
+		const previous = chat.messages[index - 2];
+		try {
+			const route = this.route(question.attachments ?? []);
+			const same =
+				!!route && !!saved.route && saved.route === this.routeId(route);
+			return this.deps.restorePractice?.(
+				saved,
+				question.content,
+				previous?.role === "assistant" ? previous.content : "",
+				same
+			);
+		} catch {
+			// Optional practice cannot block applying a completed reply.
+			return;
+		}
+	}
+
+	// Both the event and the boot scan consume the same persisted placeholder.
+	// Capture its plan before applyTurnFile clears it with the final answer.
+	private finish(file: NativeTurnFile, live?: (reply: string) => void) {
+		const chat = this.chatById(file.chat_id);
+		const completed = file.status === "done" && !!file.content.trim();
+		const answer =
+			completed && chat
+				? (live ?? this.recovered(chat, file.message_id)?.onAnswered)
+				: undefined;
+		const outcome = applyTurnFile(this.state, file);
+		if (outcome === "applied") {
+			settleNativeSend(this.state, file.chat_id);
+			answer?.(file.content);
+		}
+		return outcome;
+	}
+
 	/** Native route decision (network text turns). Returns the provider
 	config for the native runner, or null when the TypeScript engine
 	stays on (including keyless: the provider resolution raises
@@ -218,6 +280,7 @@ export class NativeTurns {
 		kept: Attachment[];
 		pasteFolds: PasteFold[];
 		planned?: string | undefined;
+		practice?: Omit<PendingPractice, "userId" | "route">;
 		onAnswered?: ((reply: string) => void) | undefined;
 		config: NativeTurnConfig;
 		system: string;
@@ -225,6 +288,10 @@ export class NativeTurns {
 		// Before the append below (see stuckToBottom).
 		const stuck = this.deps.stuckToBottom();
 		const opened = beginNativeSend(this.state, opts.baked, {
+			practice: opts.practice && {
+				...opts.practice,
+				route: this.routeId(opts.config)
+			},
 			attachments: opts.kept,
 			pasteFolds: opts.pasteFolds
 		});
@@ -277,6 +344,14 @@ export class NativeTurns {
 		const owned = ownedNativeTurnIds(this.turns, chatId);
 		for (const turnId of owned) {
 			this.stopped.add(turnId);
+			const chat = this.chatById(chatId);
+			const replyId = this.turns.get(turnId)?.replyId;
+			if (chat)
+				chat.messages = chat.messages.map((m) =>
+					m.id === replyId && m.pendingPractice
+						? { ...m, pendingPractice: undefined }
+						: m
+				);
 			try {
 				await stopNativeTurn(turnId);
 			} catch {
@@ -446,6 +521,16 @@ export class NativeTurns {
 	async onDone({ turn_id }: TurnDoneEvent): Promise<void> {
 		const owned = this.turns.get(turn_id);
 		if (!owned) {
+			// A completion can beat adoption on boot. Let the scan read the
+			// file before anyone dismisses it, including during key hydration.
+			if (
+				!this.stopped.has(turn_id) &&
+				!this.settling.has(turn_id) &&
+				this.state.chats.some((c) => c.messages.at(-1)?.pendingPractice)
+			) {
+				await this.reconcile();
+				return;
+			}
 			try {
 				await dismissNativeTurn(turn_id);
 			} catch {
@@ -463,14 +548,8 @@ export class NativeTurns {
 			} catch {
 				file = errorTurnFile(turn_id, owned.chatId, owned.replyId);
 			}
-			const outcome = applyTurnFile(this.state, file);
-			settleNativeSend(this.state, owned.chatId);
-			if (
-				outcome === "applied" &&
-				file.status === "done" &&
-				file.content.trim()
-			)
-				owned.onAnswered?.(file.content);
+			const outcome = this.finish(file, owned.onAnswered);
+			if (outcome !== "applied") settleNativeSend(this.state, owned.chatId);
 			// A visible page marks the turn seen, which stands down the
 			// runner's background ping; backgrounded pages never call it.
 			// Either way a ping for a reply rendering in front of the user
@@ -555,7 +634,16 @@ export class NativeTurns {
 		// instead of erroring.
 		const config = this.route(prev.attachments ?? []);
 		if (!config) return false;
-		const history = nativeHistoryInput(target, last.id);
+		const saved = last.pendingPractice;
+		if (
+			saved &&
+			(saved.userId !== prev.id ||
+				!saved.route ||
+				saved.route !== this.routeId(config))
+		)
+			return false;
+		const practice = this.recovered(target, last.id);
+		const history = nativeHistoryInput(target, last.id, practice?.note);
 		const state = this.state;
 		state.sendingChatIds = [...state.sendingChatIds, target.id];
 		state.sending = true;
@@ -564,8 +652,17 @@ export class NativeTurns {
 			target.id,
 			last.id,
 			config,
-			this.deps.systemFor(target),
-			history
+			this.deps.systemFor(
+				saved
+					? {
+							...target,
+							replyLang: saved.replyLang,
+							correction: saved.correction
+						}
+					: target
+			),
+			history,
+			practice?.onAnswered
 		);
 		return true;
 	}
@@ -588,6 +685,7 @@ export class NativeTurns {
 		}
 		this.reconciling = (async () => {
 			try {
+				if (this.deps.keysReady) await this.deps.keysReady;
 				do {
 					this.rescan = false;
 					await this.scanOnce();
@@ -654,10 +752,7 @@ export class NativeTurns {
 					if (wasLive) this.deps.afterSend(file.chat_id);
 				}
 			} else {
-				if (applyTurnFile(this.state, file) === "applied") {
-					settleNativeSend(this.state, file.chat_id);
-					if (file.status === "done" && file.content.trim())
-						owned?.onAnswered?.(file.content);
+				if (this.finish(file, owned?.onAnswered) === "applied") {
 					if (wasLive) this.deps.afterSend(file.chat_id);
 				}
 			}

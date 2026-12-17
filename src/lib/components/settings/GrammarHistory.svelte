@@ -79,8 +79,8 @@
 								{#if row.exposed}<span
 										>In a reply · {dates.format(row.exposed)}</span
 									>{/if}
-								{#if !row.interest && !row.mistake && !row.correct && row.at}<span
-										>Imported · {dates.format(row.at)}</span
+								{#if !row.interest && (row.imported || (!row.mistake && !row.correct && row.at))}<span
+										>Imported · {dates.format(row.imported ?? row.at)}</span
 									>{/if}
 							</div>
 						</div>

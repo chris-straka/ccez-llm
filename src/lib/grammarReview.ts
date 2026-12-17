@@ -1,7 +1,7 @@
 import { loadDraftAnnotations } from "./annotation-drafts-store";
 import type { Chat } from "./chat";
 import { extractCorrection } from "./correction";
-import { noteInterest } from "./grammarHistory";
+import { interestSource, noteInterest } from "./grammarHistory";
 import {
 	classifyInterests,
 	lookupInterest,
@@ -36,7 +36,13 @@ export function importCardNames(chats: Chat[]) {
 				const lang = studyLanguage(
 					note.card?.lang ?? note.story?.lang ?? chat.replyLang
 				);
-				if (lang) noteInterest(lang, form.name, true);
+				if (lang)
+					noteInterest(
+						lang,
+						form.name,
+						true,
+						interestSource(true, note.answeredAt)
+					);
 			}
 		}
 		localStorage.setItem(localKey, "1");
@@ -46,7 +52,7 @@ export function importCardNames(chats: Chat[]) {
 }
 
 export function reviewItems(chats: Chat[]) {
-	const items = new Map<string, Interest>();
+	const items = new Map<string, Interest & { studiedAt: number | undefined }>();
 	for (const chat of chats) {
 		if (chat.listen || chat.music) continue;
 		for (const [i, message] of chat.messages.entries()) {
@@ -76,7 +82,7 @@ export function reviewItems(chats: Chat[]) {
 				body,
 				prior?.role === "assistant" ? prior.content : ""
 			);
-			if (item) items.set(message.id, item);
+			if (item) items.set(message.id, { ...item, studiedAt: message.sentAt });
 			else {
 				const lang = writingStudyLanguage(text, chat.replyLang, correction);
 				if (
@@ -87,6 +93,7 @@ export function reviewItems(chats: Chat[]) {
 				)
 					continue;
 				items.set(message.id, {
+					studiedAt: message.sentAt,
 					lang,
 					writing: text,
 					...(correction && safeExcerpt(correction) ? { correction } : {})
@@ -111,18 +118,22 @@ export function reviewItems(chats: Chat[]) {
 				)
 			};
 			const lookup = lookupInterest(query, note.answer, note.card);
-			if (lookup) items.set(note.id, lookup);
+			if (lookup) items.set(note.id, { ...lookup, studiedAt: note.answeredAt });
 			note.thread?.forEach((turn, i) => {
 				const follow =
 					turn.a && lookupInterest({ ...query, question: turn.q }, turn.a);
-				if (follow) items.set(note.id + "-" + i, follow);
+				if (follow)
+					items.set(note.id + "-" + i, {
+						...follow,
+						studiedAt: turn.answeredAt
+					});
 			});
 		}
 	}
 	return items;
 }
 
-// Checkpoint only successful batches. Keep local message IDs here and
+// Checkpoint successful items, including deliberate abstentions. Keep local message IDs here and
 // omit them from both the model request and the practice journal.
 export async function reviewChats(
 	provider: Pick<ChatProvider, "chat">,
@@ -134,15 +145,26 @@ export async function reviewChats(
 	);
 	const items = [...reviewItems(chats)].filter(([id]) => !reviewed.has(id));
 	progress(0, items.length);
+	let completed = 0;
 	for (let i = 0; i < items.length; i += 5) {
 		const batch = items.slice(i, i + 5);
-		await classifyInterests(
+		const retry = await classifyInterests(
 			provider,
-			batch.map(([, item]) => item),
-			true
+			batch.map(([, { studiedAt, ...item }]) => {
+				void studiedAt;
+				return item;
+			}),
+			true,
+			batch.map(([, item]) => item.studiedAt)
 		);
-		for (const [id] of batch) reviewed.add(id);
+		for (const [index, [id]] of batch.entries()) {
+			if (retry.has(index)) continue;
+			reviewed.add(id);
+			completed++;
+		}
 		localStorage.setItem(reviewedKey, JSON.stringify([...reviewed]));
-		progress(i + batch.length, items.length);
+		progress(completed, items.length);
 	}
+	if (completed < items.length)
+		throw new Error("Some grammar items need another review");
 }

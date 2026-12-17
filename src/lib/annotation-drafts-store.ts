@@ -52,7 +52,11 @@ function cleanThread(raw: unknown): { thread: AnnotationFollowUp[] } | null {
 		if (!item || typeof item !== "object") continue;
 		const f = item as Partial<AnnotationFollowUp>;
 		if (typeof f.q !== "string" || typeof f.a !== "string" || !f.a) continue;
-		thread.push({ q: f.q, a: f.a });
+		thread.push({
+			q: f.q,
+			a: f.a,
+			...(typeof f.answeredAt === "number" ? { answeredAt: f.answeredAt } : {})
+		});
 	}
 	return thread.length > 0 ? { thread } : null;
 }
@@ -82,6 +86,7 @@ function cleanDraftList(raw: unknown): Annotation[] {
 		if (typeof a.quote !== "string" || typeof a.comment !== "string") continue;
 		out.push({
 			id: a.id,
+			...(typeof a.answeredAt === "number" ? { answeredAt: a.answeredAt } : {}),
 			...(messageId ? { messageId } : {}),
 			...(story ? { story } : {}),
 			...(messageId && a.aidScope === "tashkeel"

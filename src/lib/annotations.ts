@@ -27,6 +27,7 @@ export interface StoryAnchor {
 
 export interface Annotation {
 	id: AnnotationId;
+	answeredAt?: number;
 	/** Message the selection came from (drives badge placement).
 	 * Absent on story-anchored notes (no message row exists). */
 	messageId?: ChatMsgId;
@@ -79,6 +80,7 @@ export interface Annotation {
 export interface AnnotationFollowUp {
 	q: string;
 	a?: string;
+	answeredAt?: number;
 }
 
 export function newAnnotationId(): AnnotationId {
@@ -258,7 +260,12 @@ export function attachAnnotationAnswer(
 		touched = true;
 		const { card: _stale, ...rest } = a;
 		void _stale;
-		return { ...rest, answer: reply, ...(card ? { card } : {}) };
+		return {
+			...rest,
+			answer: reply,
+			answeredAt: Date.now(),
+			...(card ? { card } : {})
+		};
 	});
 	return touched ? next : list;
 }
@@ -293,7 +300,7 @@ export function attachFollowUpAnswer(
 		if (!entry) return ann;
 		touched = true;
 		const thread = [...(ann.thread ?? [])];
-		thread[index] = { ...entry, a: text };
+		thread[index] = { ...entry, a: text, answeredAt: Date.now() };
 		return { ...ann, thread };
 	});
 	return touched ? next : list;

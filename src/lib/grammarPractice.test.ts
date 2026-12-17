@@ -844,7 +844,9 @@ it("keeps concise lesson follow-ups and separates the subject from the reply lan
 		content: answer
 	});
 	const interest = questionInterest("fr", q, answer)!;
-	expect([...reviewItems([chat]).values()]).toEqual([interest]);
+	expect([...reviewItems([chat]).values()]).toEqual([
+		{ ...interest, studiedAt: chat.messages.at(-2)!.sentAt }
+	]);
 	const rule = "verb final in subordinate clauses";
 	const model = {
 		chat: vi.fn().mockResolvedValue({
@@ -853,7 +855,8 @@ it("keeps concise lesson follow-ups and separates the subject from the reply lan
 			})
 		})
 	};
-	await classifyInterests(model, [interest]);
+	await reviewChats(model, [chat], vi.fn());
+	expect(JSON.stringify(model.chat.mock.calls)).not.toContain("studiedAt");
 	expect(targets("de")[0]?.pattern).toBe(rule);
 	expect(targets("fr")).toEqual([]);
 });

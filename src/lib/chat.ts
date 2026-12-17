@@ -13,7 +13,7 @@ import { stripAttachmentMarkers } from "./attachments";
 import type { KeyValueStore } from "./settings";
 import { memoryStore } from "./settings";
 import { replyLanguageFor } from "./languages";
-import { practiceForHistory } from "./weakSpots";
+import { practiceForHistory, type PracticeSelection } from "./weakSpots";
 import { reportSaveFailure } from "./save-failure";
 import { applyToolEvent, lookupLabel, storedToolCalls } from "./web-sources";
 
@@ -38,8 +38,21 @@ export interface PasteFold {
 	open?: boolean;
 }
 
+/** Only on a fresh native assistant placeholder. No key or copy of the
+ * user's text. The IDs bind recovery to the original question and reply. */
+export interface PendingPractice {
+	selection: PracticeSelection;
+	replyLang: string | null;
+	correction: boolean;
+	grade: boolean;
+	route: string;
+	userId: ChatMsgId;
+}
+
 export interface ChatMsg {
 	id: ChatMsgId;
+	sentAt?: number;
+	pendingPractice?: PendingPractice | undefined;
 	role: "user" | "assistant";
 	content: string;
 	usage: TokenUsage | null;
@@ -845,6 +858,7 @@ export function stageMessage(
 		{
 			id: newChatMsgId(),
 			role: "user",
+			sentAt: Date.now(),
 			content: trimmed,
 			usage: null,
 			error: null,
@@ -1458,6 +1472,7 @@ export async function sendMessage(
 		{
 			id: newChatMsgId(),
 			role: "user",
+			sentAt: Date.now(),
 			content: trimmed,
 			usage: null,
 			error: null,
@@ -1725,6 +1740,7 @@ export function beginNativeSend(
 	state: ChatState,
 	text: string,
 	opts: {
+		practice?: Omit<PendingPractice, "userId"> | undefined;
 		attachments?: Attachment[] | undefined;
 		pasteFolds?: PasteFold[] | undefined;
 	} = {},
@@ -1746,13 +1762,23 @@ export function beginNativeSend(
 		{
 			id: userId,
 			role: "user",
+			sentAt: Date.now(),
 			content: trimmed,
 			usage: null,
 			error: null,
 			...(attachments.length > 0 ? { attachments } : {}),
 			...(pasteFolds.length > 0 ? { pasteFolds } : {})
 		},
-		{ id: replyId, role: "assistant", content: "", usage: null, error: null }
+		{
+			id: replyId,
+			role: "assistant",
+			content: "",
+			usage: null,
+			error: null,
+			...(opts.practice
+				? { pendingPractice: { ...opts.practice, userId } }
+				: {})
+		}
 	];
 	state.sendingChatIds = [...state.sendingChatIds, chat.id];
 	state.sending = true;

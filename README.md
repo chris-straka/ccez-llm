@@ -40,7 +40,10 @@ can sync over the owner’s private network.
   Old cards contribute saved construction names locally. Settings → Chat →
   Review past chats uses the current provider for excerpts from retained
   study messages, corrections and answered annotations on this device,
-  five at a time. Lookups retain the selected occurrence in context. It skips completed batches and never awards mastery.
+  five at a time. Lookups retain the selected occurrence in context.
+  Review skips completed items and deliberate abstentions. Malformed
+  results stay eligible for retry. Undated items show their import date.
+  Review never awards mastery.
   Ordinary replies and news discussions can model a relevant construction
   alongside due vocabulary. Higher scores receive more turns, with
   a two-reply rest shared after sync. The service keeps the two most
@@ -53,7 +56,10 @@ can sync over the owner’s private network.
   fails or the construction didn't fit.
   Grammar scores sync over the same private network as the vocabulary.
   Only labels, their practice guidance, timestamps, score changes, hide and restore choices,
-  exposure events and random event IDs sync.
+  exposure events, import flags and random event and lookup IDs sync.
+  On Android a fresh reply can resume its practice step after the chat
+  reloads. It keeps the original language and suggested rule. Recovery
+  skips grading if the provider, server origin or model changed.
   Offline changes retry on reconnect. The last 60 days of evidence feed
   practice across active targets in each language. Chats and corrections stay out
   of the practice history.

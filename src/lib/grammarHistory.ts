@@ -91,6 +91,8 @@ interface Observation {
 	points: number;
 	at: number;
 	seed: boolean;
+	lookup?: string;
+	imported?: boolean;
 }
 // Only the sync service supplies guidance. It never travels on upload.
 type Local = Observation & {
@@ -197,6 +199,11 @@ function parse(row: Local, now: number): Local[] {
 		seed,
 		sent: row.sent === true
 	};
+	if (!seed && points === 1) {
+		if (typeof row.lookup === "string" && /^[a-f0-9-]{36}$/.test(row.lookup))
+			out.lookup = row.lookup;
+		if (row.imported === true) out.imported = true;
+	}
 	if (
 		typeof row.guide?.broad === "boolean" &&
 		Array.isArray(row.guide.related)
@@ -260,6 +267,7 @@ export interface HistoryRow extends Target {
 	lang: string;
 	hidden: boolean;
 	interest?: number;
+	imported?: number;
 	mistake?: number;
 	correct?: number;
 }
@@ -304,8 +312,9 @@ export function grammarHistory(language?: string): HistoryRow[] {
 			} else if (points === 0) {
 				current.exposed = at;
 			} else if (points === 1) {
-				current.interest = at;
-				if (!current.score) {
+				if (row.imported) current.imported = at;
+				else current.interest = at;
+				if (!current.score && !(row.imported && current.correct)) {
 					current.score = 1;
 					current.at = at;
 				}
@@ -359,12 +368,29 @@ export function scorePattern(
 	append(lang, pattern, correct ? -1 : 2);
 }
 
+/** Generate once per input, independently of the event IDs and clock.
+ * Old undated material gets an import date, never a guessed study date. */
+export function interestSource(historical: boolean, studiedAt?: number) {
+	const now = Date.now();
+	const dated =
+		typeof studiedAt === "number" &&
+		Number.isSafeInteger(studiedAt) &&
+		studiedAt > 0 &&
+		studiedAt <= now;
+	return {
+		lookup: crypto.randomUUID(),
+		at: dated ? studiedAt : now,
+		imported: historical && !dated
+	};
+}
+
 /** A curiosity starts at one. Re-opening the same topic today or
  * importing a past question cannot undo a subsequent correct use. */
 export function noteInterest(
 	lang: string,
 	label: unknown,
-	historical = false
+	historical = false,
+	source = interestSource(historical)
 ): void {
 	const pattern = discovery(label);
 	if (!pattern || !replyLanguageFor(lang) || lang === "en") return;
@@ -374,13 +400,15 @@ export function noteInterest(
 			(r) =>
 				r.points !== 0 &&
 				!rotation(r) &&
+				(historical || !r.imported) &&
 				r.lang === lang &&
 				r.pattern.toLowerCase() === pattern &&
 				r.at >= since
 		)
 	)
 		return;
-	append(lang, pattern, 1);
+	if (source.at <= Date.now() - lifetime) return;
+	append(lang, pattern, 1, source.at, source);
 }
 
 export function recordExposure(lang: string, pattern: string, at: number) {
@@ -391,7 +419,8 @@ function append(
 	lang: string,
 	pattern: string,
 	points: number,
-	at = Date.now()
+	at = Date.now(),
+	source?: Pick<Observation, "lookup" | "imported">
 ): void {
 	const rows = read();
 	rows.push({
@@ -400,6 +429,8 @@ function append(
 		pattern,
 		at,
 		points,
+		...(source?.lookup ? { lookup: source.lookup } : {}),
+		...(source?.imported ? { imported: true } : {}),
 		seed: false
 	});
 	store(rows);
@@ -418,13 +449,15 @@ export async function syncGrammar(
 			const out = read()
 				.filter((r) => !r.sent)
 				.slice(0, 256)
-				.map(({ id, lang, pattern, points, at, seed }) => ({
+				.map(({ id, lang, pattern, points, at, seed, lookup, imported }) => ({
 					id,
 					lang,
 					pattern,
 					points,
 					at,
-					seed
+					seed,
+					...(lookup ? { lookup } : {}),
+					...(imported ? { imported } : {})
 				}));
 			const res = await send(server + "/grammar", {
 				method: "POST",

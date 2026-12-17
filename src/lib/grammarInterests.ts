@@ -1,5 +1,6 @@
 import {
 	discovery,
+	interestSource,
 	labelInstructions,
 	noteInterest,
 	targets
@@ -203,8 +204,12 @@ export function lookupInterest(
 export async function classifyInterests(
 	provider: Model,
 	items: Interest[],
-	historical = false
+	historical = false,
+	studiedAt: (number | undefined)[] = []
 ) {
+	const sources = items.map((_, index) =>
+		interestSource(historical, studiedAt[index])
+	);
 	const languages = new Set<string>();
 	for (const item of items) {
 		if (item.lang) languages.add(item.lang);
@@ -253,21 +258,31 @@ export async function classifyInterests(
 	};
 	if (!Array.isArray(data?.items)) throw new Error("Missing grammar review");
 	const seen = new Set<number>();
+	const retry = new Set<number>();
+	let unidentified = false;
 	const pending: Candidate[] = [];
+	const accepted: Candidate[] = [];
 	for (const row of data.items) {
-		const index = row?.index;
+		const index = resultIndex(row?.index);
+		if (index === undefined || !items[index]) {
+			unidentified = true;
+			continue;
+		}
+		const item = items[index];
 		if (
-			typeof index !== "number" ||
-			!Number.isInteger(index) ||
-			!items[index] ||
 			seen.has(index) ||
 			!Array.isArray(row.patterns) ||
 			typeof row.language !== "string"
-		)
+		) {
+			retry.add(index);
 			continue;
-		const item = items[index];
+		}
 		const lang = studyLanguage(row.language);
-		if (!lang || (item.lang && item.lang !== lang)) continue;
+		if (!lang || (item.lang && item.lang !== lang)) {
+			retry.add(index);
+			continue;
+		}
+		// An unrelated row must not claim this input ahead of a valid answer.
 		seen.add(index);
 		const names = new Set<string>();
 		for (const label of row.patterns.slice(0, 3)) {
@@ -276,8 +291,11 @@ export async function classifyInterests(
 			const name = discovery(
 				typeof label === "string" ? label.replace(/…|\.{3}/g, " ") : label
 			);
+			if (!name) {
+				retry.add(index);
+				continue;
+			}
 			if (
-				!name ||
 				[item.quote, item.writing].some((input) =>
 					input?.toLowerCase().includes(name)
 				)
@@ -291,11 +309,37 @@ export async function classifyInterests(
 			if (names.size === 1 && partialMarker(item, row.template, name)) continue;
 			if (names.size > 1 || row.check === true || repeated)
 				pending.push({ index, lang, name });
-			else noteInterest(lang, name, historical);
+			else accepted.push({ index, lang, name });
 		}
 	}
-	if (pending.length)
-		await reviewCandidates(provider, items, pending, historical);
+	// A valid omission is a negative decision. If a malformed row cannot
+	// be attributed, retain only the unaccounted inputs for retry.
+	if (unidentified)
+		for (const index of items.keys()) if (!seen.has(index)) retry.add(index);
+	if (pending.length) {
+		try {
+			accepted.push(
+				...(await reviewCandidates(provider, items, pending, retry))
+			);
+		} catch (error) {
+			if (!historical) throw error;
+			// A failed second read leaves only its own items outstanding.
+			for (const row of pending) retry.add(row.index);
+		}
+	}
+	for (const { index, lang, name } of accepted) {
+		if (!historical || !retry.has(index))
+			noteInterest(lang, name, historical, sources[index]);
+	}
+	return retry;
+}
+
+function resultIndex(raw: unknown) {
+	const n =
+		typeof raw === "string" && /^(0|[1-9]\d*)$/.test(raw) ? Number(raw) : raw;
+	return typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+		? n
+		: undefined;
 }
 
 interface Candidate {
@@ -334,7 +378,13 @@ function supportsSelection(context: string, quote: string, evidence: string) {
 	const selected = "【" + quote + "】";
 	if (!context.includes(selected))
 		return evidence.includes(quote) && context.includes(evidence);
-	if (evidence === quote || evidence === selected) return false;
+	const plain = context.replace(selected, quote).toLowerCase();
+	const excerpt = evidence.replace(selected, quote).toLowerCase();
+	if (
+		!/\p{L}/u.test(excerpt.replaceAll(quote.toLowerCase(), "")) ||
+		plain.indexOf(excerpt) !== plain.lastIndexOf(excerpt)
+	)
+		return false;
 	if (evidence.includes(selected)) return context.includes(evidence);
 	// The reviewer may omit the brackets. Reinsert them only around
 	// the occurrence it claims, never strip them from the source.
@@ -359,7 +409,7 @@ async function reviewCandidates(
 	provider: Model,
 	items: Interest[],
 	pending: Candidate[],
-	historical: boolean
+	retry: Set<number>
 ) {
 	const sources = Object.fromEntries(
 		pending.map(({ index }) => [index, items[index]])
@@ -386,24 +436,32 @@ async function reviewCandidates(
 		result.content.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, "")
 	) as { approved?: { id?: unknown; evidence?: unknown }[] };
 	if (!Array.isArray(data?.approved)) throw new Error("Missing grammar checks");
+	const accepted: Candidate[] = [];
 	for (const approval of data.approved) {
-		const id = approval?.id;
-		if (typeof id !== "number" || !Number.isInteger(id)) continue;
-		const candidate = pending[id];
-		if (!candidate || typeof approval.evidence !== "string") continue;
+		const id = resultIndex(approval?.id);
+		const candidate = id === undefined ? undefined : pending[id];
+		if (!candidate) {
+			for (const row of pending) retry.add(row.index);
+			continue;
+		}
 		const item = items[candidate.index];
-		const evidence = approval.evidence.trim();
-		if (!item || !/\p{L}/u.test(evidence)) continue;
-		const direct = [
-			item.question,
-			item.writing,
-			repeatedQuote(item) ? undefined : item.quote
-		].some((s) => s?.includes(evidence));
+		const evidence =
+			typeof approval.evidence === "string" ? approval.evidence.trim() : "";
+		if (!item || !/\p{L}/u.test(evidence)) {
+			retry.add(candidate.index);
+			continue;
+		}
+		const direct =
+			!repeatedQuote(item) &&
+			[item.question, item.writing, item.quote].some((s) =>
+				s?.includes(evidence)
+			);
 		const phrase =
 			item.quote && supportsSelection(item.context ?? "", item.quote, evidence);
-		if (direct || phrase)
-			noteInterest(candidate.lang, candidate.name, historical);
+		if (direct || phrase) accepted.push(candidate);
+		else retry.add(candidate.index);
 	}
+	return accepted;
 }
 
 export function learnInterest(provider: Model, item: Interest | undefined) {

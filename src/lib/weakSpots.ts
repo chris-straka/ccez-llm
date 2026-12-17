@@ -122,14 +122,22 @@ function practiceLanguage(
 	return lang && base(lang) !== "en" ? base(lang) : null;
 }
 
+export interface PracticeSelection {
+	lang: string | null;
+	pattern: string | null;
+}
+
 /** Freeze the actual prompt and its completion callback together. */
 export function planPractice(
 	replyLang: string | null,
 	lastUser: string,
-	previous = ""
+	previous = "",
+	saved?: PracticeSelection
 ) {
-	const lang = practiceLanguage(replyLang, lastUser, previous);
-	const grammar = lang ? grammarPlan(lang) : null;
+	const lang = saved
+		? saved.lang
+		: practiceLanguage(replyLang, lastUser, previous);
+	const grammar = lang ? grammarPlan(lang, saved?.pattern) : null;
 	const items =
 		lang && wordSource
 			? dueItems(
@@ -140,6 +148,7 @@ export function planPractice(
 				)
 			: [];
 	return {
+		selection: { lang, pattern: grammar?.pattern ?? null },
 		note: [lang ? practiceNote(lang, items) : "", grammar?.note]
 			.filter(Boolean)
 			.join("\n"),

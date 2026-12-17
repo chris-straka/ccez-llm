@@ -266,6 +266,7 @@ export function applyTurnFile(
 			m.id === file.message_id
 				? {
 						...m,
+						pendingPractice: undefined,
 						content: file.content,
 						usage: file.usage
 							? {
@@ -286,7 +287,11 @@ export function applyTurnFile(
 	} else {
 		chat.messages = chat.messages.map((m) =>
 			m.id === file.message_id
-				? { ...m, error: file.error ?? "Reply failed." }
+				? {
+						...m,
+						pendingPractice: undefined,
+						error: file.error ?? "Reply failed."
+					}
 				: m
 		);
 	}
@@ -320,7 +325,9 @@ export function markTurnInterrupted(
 	const message = chat?.messages.find((m) => m.id === file.message_id);
 	if (!chat || !message) return false;
 	chat.messages = chat.messages.map((m) =>
-		m.id === file.message_id ? { ...m, error: INTERRUPTED_COPY } : m
+		m.id === file.message_id
+			? { ...m, pendingPractice: undefined, error: INTERRUPTED_COPY }
+			: m
 	);
 	persistChats(state, store);
 	return true;

@@ -619,7 +619,11 @@
 	import { importCardNames } from "$lib/grammarReview";
 	import { offerReview } from "$lib/grammarReview.svelte";
 	import { watchGrammar } from "$lib/grammarHistory";
-	import { planPractice, useWordSource } from "$lib/weakSpots";
+	import {
+		planPractice,
+		useWordSource,
+		type PracticeSelection
+	} from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
 	import {
 		cleanPhraseForm,
@@ -950,7 +954,18 @@
 			mock: useMock,
 			onDevice: isOnDeviceProvider(settings.activeProviderId)
 		}),
-		systemFor: (target) => replySystemPrompt(settings, activeReplyCode, target),
+		systemFor: (target) =>
+			replySystemPrompt(settings, target?.replyLang, target),
+		keysReady: providerKeys.ready,
+		restorePractice: (saved, text, previous, sameProvider) =>
+			replyPractice(
+				saved.replyLang,
+				text,
+				previous,
+				saved.correction,
+				saved.grade && sameProvider ? providerKeys.resolve() : null,
+				saved.selection
+			),
 		isShell: () => tauriBackendAvailable(),
 		isVisible: () => document.visibilityState === "visible",
 		stuckToBottom: () => stuckToBottom(),
@@ -8541,18 +8556,14 @@
 		const correcting = sentFrom.correction;
 		const last = sentFrom.messages.at(-1);
 		const previous = last?.role === "assistant" ? last.content : "";
-		const practiced = planPractice(language, baked, previous);
-		const onAnswered = (reply: string) => {
-			void practiced.answered?.(useMock ? null : grader, reply);
-			if (grader) {
-				void learnGrammar(grader, language, baked, correcting ? reply : "");
-				if (!useMock)
-					learnInterest(
-						grader,
-						questionInterest(language, baked, reply, previous)
-					);
-			}
-		};
+		const practiced = replyPractice(
+			language,
+			baked,
+			previous,
+			correcting,
+			grader
+		);
+		const { onAnswered } = practiced;
 		// Native turns detach here and complete via turn-done (or the
 		// return/boot scan); the shared tail runs at completion, not here.
 		if (nativeConfig) {
@@ -8561,6 +8572,12 @@
 				kept,
 				pasteFolds,
 				planned: practiced.note,
+				practice: {
+					selection: practiced.selection,
+					replyLang: language,
+					correction: correcting,
+					grade: !!grader
+				},
 				onAnswered,
 				config: nativeConfig,
 				system: nativeSystem
@@ -8612,6 +8629,31 @@
 		// send-time reset keeps them); the reply lands on them in
 		// afterSend, so nothing resets here.
 		afterSend(sentFrom.id);
+	}
+
+	function replyPractice(
+		language: string | null,
+		text: string,
+		previous: string,
+		correcting: boolean,
+		grader: ReturnType<typeof providerKeys.resolve>,
+		saved?: PracticeSelection
+	) {
+		const practiced = planPractice(language, text, previous, saved);
+		return {
+			note: practiced.note,
+			selection: practiced.selection,
+			onAnswered: (reply: string) => {
+				void practiced.answered?.(useMock ? null : grader, reply);
+				if (!grader) return;
+				void learnGrammar(grader, language, text, correcting ? reply : "");
+				if (!useMock)
+					learnInterest(
+						grader,
+						questionInterest(language, text, reply, previous)
+					);
+			}
+		};
 	}
 
 	async function resend() {
