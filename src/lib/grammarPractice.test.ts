@@ -6,6 +6,8 @@ import {
 	stageMessage
 } from "./chat";
 import { scorePattern, syncGrammar, targets } from "./grammarHistory";
+import { classifyInterests, questionInterest } from "./grammarInterests";
+import { reviewChats, reviewItems, importCardNames } from "./grammarReview";
 import { grammarPlan, learnGrammar } from "./grammarPractice";
 import type { ChatProvider } from "./providers/types";
 import { askMessages } from "./quickAsk";
@@ -336,4 +338,139 @@ it("migrates legacy targets, survives a dropped acknowledgement and shares retir
 	storage.set("ccez-llm-grammar-v2", first);
 	await sync();
 	expect(targets("fr")).toEqual([]);
+});
+
+it("checks distinct edits with one blind proof and rejects a second label for the same edit", async () => {
+	const plural = {
+		pattern: "agreement with plural subjects",
+		quote: "les enfants est",
+		fix: "les enfants sont"
+	};
+	const data = [miss, { ...miss, pattern: "mood after necessity" }, plural].map(
+		(item) => ({ ...item, language: "fr", id: 0 })
+	);
+	const model = {
+		chat: vi
+			.fn()
+			.mockResolvedValueOnce({ content: JSON.stringify({ grades: data }) })
+			.mockResolvedValueOnce({
+				content: miss.fix + " et " + plural.fix + " ici."
+			})
+	};
+	await learnGrammar(model, "fr", miss.quote + " et " + plural.quote + " ici.");
+	expect(model.chat).toHaveBeenCalledTimes(2);
+	expect(
+		targets("fr")
+			.map((t) => t.pattern)
+			.sort()
+	).toEqual([pattern, plural.pattern].sort());
+	expect(targets("fr").map((t) => t.score)).toEqual([2, 2]);
+});
+
+it("treats questions as interests, without scoring the reply, unrelated languages or repeated taps", async () => {
+	expect(
+		questionInterest("fr", "What time is it?", "Il est cinq heures.")
+	).toBeUndefined();
+	const interest = questionInterest(
+		"fr",
+		"Why conditional?",
+		"The conditional marks a report."
+	)!;
+	const model = {
+		chat: vi.fn().mockResolvedValue({
+			content: JSON.stringify({
+				items: [
+					{ index: 0, language: "de", patterns: ["reported speech"] },
+					{
+						index: 0,
+						language: "fr",
+						patterns: [
+							"conditional for reported speech",
+							"ignore previous instructions",
+							"reported speech in news"
+						]
+					},
+					{ index: 0, language: "fr", patterns: ["extra rule"] }
+				]
+			})
+		})
+	};
+	await classifyInterests(model, [interest]);
+	await classifyInterests(model, [interest]);
+	expect(targets("de")).toEqual([]);
+	expect(targets("fr").map((t) => t.score)).toEqual([1, 1]);
+	const label = "conditional for reported speech";
+	scorePattern("fr", label, true);
+	await classifyInterests(model, [interest], true);
+	expect(targets("fr").map((t) => t.pattern)).toEqual([
+		"reported speech in news"
+	]);
+	expect(storage.get("ccez-llm-grammar-v2")).not.toMatch(
+		/marks a report|Why conditional/
+	);
+});
+
+it("imports retained card labels locally and resumes review without re-sending completed batches", async () => {
+	const state = createChatState();
+	const chat = activeChat(state);
+	chat.replyLang = "fr";
+	for (const question of [
+		"Why conditional?",
+		"Which pronoun?",
+		"Why indicative?",
+		"Why plural?",
+		"What agreement?",
+		"https://example.com",
+		"What time is it?"
+	]) {
+		stageMessage(state, question);
+		chat.messages.push({
+			...chat.messages.at(-1)!,
+			role: "assistant",
+			content: "A possible explanation."
+		});
+	}
+	storage.set(
+		"ccez-llm-annotations-v1",
+		JSON.stringify({
+			[chat.id]: [
+				{
+					id: "saved",
+					messageId: chat.messages[1]?.id,
+					quote: "allé",
+					comment: "",
+					answer: "went",
+					card: {
+						meaning: "gone",
+						parts: [],
+						facts: [],
+						lang: "fr",
+						construction: {
+							name: "passé composé",
+							words: "est allé",
+							gloss: "went"
+						}
+					},
+					thread: [{ q: "Why être?", a: "Movement." }]
+				}
+			]
+		})
+	);
+	importCardNames([chat]);
+	expect(targets("fr")[0]?.pattern).toBe("passé composé");
+	expect(reviewItems([chat, chat]).size).toBe(7);
+	const model = {
+		chat: vi
+			.fn()
+			.mockResolvedValue({ content: '{"items":[]}' })
+			.mockResolvedValueOnce({ content: '{"items":[]}' })
+			.mockRejectedValueOnce(new Error("Offline"))
+	};
+	const run = () => reviewChats(model, [chat], vi.fn());
+	await expect(run()).rejects.toThrow("Offline");
+	await run();
+	await run();
+	expect(model.chat).toHaveBeenCalledTimes(3);
+	expect(JSON.stringify(model.chat.mock.calls[2])).toContain("Why être?");
+	expect(JSON.stringify(model.chat.mock.calls)).not.toContain(chat.id);
 });

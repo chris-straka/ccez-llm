@@ -611,6 +611,13 @@
 	} from "$lib/reader";
 	import { WordList } from "$lib/wordList.svelte";
 	import { learnGrammar } from "$lib/grammarPractice";
+	import {
+		learnInterest,
+		lookupInterest,
+		questionInterest
+	} from "$lib/grammarInterests";
+	import { importCardNames } from "$lib/grammarReview";
+	import { offerReview } from "$lib/grammarReview.svelte";
 	import { watchGrammar } from "$lib/grammarHistory";
 	import { practiceCompletion, useWordSource } from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
@@ -1121,6 +1128,10 @@
 				lookup: wordLookup,
 				...(onPartial ? { onPartial } : {})
 			}),
+		onStudied: (provider, query, answer, card) => {
+			if (!useMock)
+				learnInterest(provider, lookupInterest(query, answer, card));
+		},
 		langFor: (ann) =>
 			ann.story?.lang ??
 			chatState.chats.find((c) => c.id === chatState.activeChatId)?.replyLang ??
@@ -5666,6 +5677,20 @@
 						lookup: wordLookup
 					}
 				);
+				if (!useMock)
+					learnInterest(
+						provider,
+						lookupInterest(
+							{
+								quote,
+								question: file.comment.trim(),
+								context: line,
+								lang: game.replyLang
+							},
+							answer,
+							card
+						)
+					);
 				const added = list[list.length - 1];
 				if (added) list = attachAnnotationAnswer(list, added.id, answer, card);
 			}
@@ -8522,8 +8547,11 @@
 		);
 		const onAnswered = (reply: string) => {
 			practiced?.();
-			if (grader)
+			if (grader) {
 				void learnGrammar(grader, language, baked, correcting ? reply : "");
+				if (!useMock)
+					learnInterest(grader, questionInterest(language, baked, reply));
+			}
 		};
 		// Native turns detach here and complete via turn-done (or the
 		// return/boot scan); the shared tail runs at completion, not here.
@@ -10747,6 +10775,13 @@
 		// What other apps starred or knew since last time, and as they do.
 		const stopWords = wordList.watch();
 		const stopGrammar = watchGrammar();
+		const stopReview = offerReview(
+			() => chatState.chats,
+			() => providerKeys.resolveActive()
+		);
+		const cardImport = setTimeout(() => {
+			if (!useMock) importCardNames(chatState.chats);
+		}, 2500);
 		// Chats and the key that unlocks the API keys stay: Safari
 		// clears a site's storage after a week away unless it's asked.
 		void navigator.storage?.persist?.().catch(() => {});
@@ -15798,6 +15833,8 @@
 		return () => {
 			stopWords();
 			stopGrammar();
+			stopReview();
+			clearTimeout(cardImport);
 			promptGlide?.detach();
 			promptGlide = null;
 			document.removeEventListener("click", onPressHaptic, true);

@@ -20,7 +20,15 @@ can sync over the owner’s private network.
   the same provider checks your writing in the background. It skips
   attachments, folded pastes and reruns. A proposed mistake must match a
   visible correction or a separate proofread. Correct uses get checked
-  for evidence of the whole rule. This can use two short background calls.
+  for evidence of the whole rule. Up to three constructions can count per
+  message. Proposed edits share one independent proofread. Explicit card
+  lookups and questions can add a low-priority interest, including from
+  Tube. Previewing a card does nothing. Repeated lookups cannot build up
+  the score. Background requests can use API credit.
+  Old cards contribute saved construction names locally. Settings → Chat →
+  Review past chats uses the current provider for excerpts from retained
+  study messages, corrections and answered annotations on this device,
+  five at a time. It skips completed batches and never awards mastery.
   Ordinary replies and news discussions can model a relevant construction
   alongside due vocabulary. Each suggested rule rests for two replies.
   Grammar scores sync over the same private network as the vocabulary.

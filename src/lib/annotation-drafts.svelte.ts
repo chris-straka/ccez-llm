@@ -36,6 +36,12 @@ export interface AnnotationDraftsDeps {
 		/** The dictionary's instant card, before the full answer. */
 		onPartial?: (reply: AnnotationReply) => void
 	) => Promise<string | AnnotationReply>;
+	onStudied?: (
+		provider: ChatProvider,
+		query: AnnotationQuestion,
+		answer: string,
+		card?: WordCard
+	) => void;
 	answerContextFor: (ann: Annotation) => string;
 	/** The passage's language for a note (its story's, else its
 	chat's reply language); absent leaves it to the quote's script. */
@@ -265,6 +271,12 @@ export class AnnotationDrafts {
 		if (prior.some((t) => t.a === undefined)) return false;
 		const index = prior.length;
 		const chatId = this.deps.getActiveChatId();
+		const query = {
+			quote: ann.quote,
+			question: ann.comment,
+			context: this.deps.answerContextFor(ann)
+		};
+		const lang = ann.card?.lang ?? this.deps.langFor?.(ann) ?? null;
 		this.list = addFollowUp(this.list, id, text);
 		try {
 			const provider = await this.deps.resolveProvider();
@@ -278,11 +290,7 @@ export class AnnotationDrafts {
 				try {
 					answer = await this.deps.answerFollowUp(
 						provider,
-						{
-							quote: ann.quote,
-							question: ann.comment,
-							context: this.deps.answerContextFor(ann)
-						},
+						query,
 						ann.answer,
 						prior,
 						text,
@@ -299,6 +307,11 @@ export class AnnotationDrafts {
 						this.followControllers.delete(id);
 				}
 			}
+			this.deps.onStudied?.(
+				provider,
+				{ ...query, question: text, lang },
+				answer
+			);
 			// Stored drafts keep answered replies only: after a chat
 			// switch the reply goes back in beside its answer.
 			this.landInChat(chatId, (list) =>
@@ -403,14 +416,15 @@ export class AnnotationDrafts {
 				return;
 			}
 			this.deps.clearBanner();
+			const query = {
+				quote: ann.quote,
+				question: ann.comment,
+				context: this.deps.answerContextFor(ann),
+				lang: this.deps.langFor?.(ann) ?? null
+			};
 			const reply = await this.deps.answerQuestion(
 				provider,
-				{
-					quote: ann.quote,
-					question: ann.comment,
-					context: this.deps.answerContextFor(ann),
-					lang: this.deps.langFor?.(ann) ?? null
-				},
+				query,
 				controller.signal,
 				(partial) => {
 					if (this.controllers.get(ann.id) === controller)
@@ -422,6 +436,7 @@ export class AnnotationDrafts {
 			const { answer, card } =
 				typeof reply === "string" ? { answer: reply, card: undefined } : reply;
 			this.attachAnswer(chatId, ann.id, answer, card);
+			this.deps.onStudied?.(provider, query, answer, card);
 			// Story notes have no badge to turn orange: an answered
 			// one opens its card while the story is still on screen
 			// (resume scans for long-closed panels attach silently).

@@ -43,6 +43,14 @@ function directPattern(
 	return undefined;
 }
 
+interface Grade {
+	language?: unknown;
+	id?: unknown;
+	pattern?: unknown;
+	quote?: unknown;
+	fix?: unknown;
+}
+
 /** Only a demonstrated use earns credit. Seeing a pattern in a reply or
  * writing something unrelated says nothing about mastery. */
 async function record(
@@ -54,92 +62,109 @@ async function record(
 	correction: string | null
 ): Promise<void> {
 	const raw = result.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, "");
-	const grade = JSON.parse(raw) as {
-		language?: unknown;
-		id?: unknown;
-		pattern?: unknown;
-		quote?: unknown;
-		fix?: unknown;
-	};
-	if (grade?.language !== lang) return;
-	const { id, quote, fix } = grade;
-	if (
-		typeof quote !== "string" ||
-		!/\p{L}/u.test(quote) ||
-		!text.includes(quote)
-	)
-		return;
-	if (typeof id !== "number" && typeof id !== "string") return;
-	if (!/^\d+$/.test(String(id))) return;
-	const correct = fix === null || fix === quote;
-	const isNew = Number(id) === 0;
-	if (isNew && correct) return;
-	// Resolve against the request's snapshot even if another turn has
-	// changed the ranking while the check was in flight.
-	let pattern = isNew ? discovery(grade.pattern) : active[Number(id) - 1];
-	if (!pattern) return;
-	if (isNew) {
-		if (
-			typeof fix !== "string" ||
-			letters(text).includes(letters(pattern)) ||
-			letters(fix).includes(letters(pattern))
-		)
-			return;
-		pattern = active.find((p) => p.toLowerCase() === pattern) ?? pattern;
-	}
-	if (correct) {
-		if (correction && !correction.includes(quote)) return;
-		// A plausible ID alone often credits a related, but different, rule.
-		// Have a fresh reader locate the complete construction in the quote.
-		const evidence = await independent(
+	const resultData = JSON.parse(raw) as Grade & { grades?: Grade[] };
+	const grades: Grade[] = Array.isArray(resultData?.grades)
+		? resultData.grades
+		: [resultData];
+	// Share a blind proofread of the entire message across all proposed edits.
+	let proof: Promise<string> | undefined;
+	function proofread() {
+		return (proof ??= independent(
 			provider,
-			"Check whether the quoted text actually demonstrates every part of this grammar rule correctly in " +
+			"Proofread a learner's " +
 				replyLanguageFor(lang)?.name +
-				": " +
-				JSON.stringify(pattern) +
-				". Return only the exact shortest span proving it, including its trigger and dependent form. If any part is absent, ambiguous, in another language or wrong, return ONLY -.",
-			quote
-		);
-		// A shorter excerpt may start mid-sentence or lose its initial
-		// capital. Still require whole words and the same inflection.
-		if (!occurrences(letters(quote), evidence)) return;
-	} else {
-		if (
-			typeof fix !== "string" ||
-			!/\p{L}/u.test(fix) ||
-			/[(){}[\]]/.test(fix) ||
-			letters(fix) === letters(quote)
-		)
-			return;
-		// Require the same edit in the visible correction, or independently
-		// proofread the original without revealing the proposed change or rule.
-		const proof =
-			correction ??
-			(await independent(
-				provider,
-				"Proofread a learner's " +
-					replyLanguageFor(lang)?.name +
-					" writing for strictly necessary grammar fixes only. If acceptable as written, ambiguous, or in another language, return ONLY -. Never paraphrase, change formality or replace a noun with a pronoun. Otherwise return the entire original with minimal grammar fixes and nothing else.",
-				text
-			));
-		const corrected = letters(proof);
-		if (
-			!corrected ||
-			corrected === letters(text) ||
-			occurrences(corrected, fix) <= occurrences(letters(text), fix) ||
-			occurrences(corrected, quote) >= occurrences(letters(text), quote)
-		)
-			return;
-		const direct = directPattern(lang, quote, fix);
-		if (direct) pattern = direct;
-		else if (
-			[verbFinal, "に vs で for location", "は vs が", "に vs を"].includes(
-				pattern
-			)
-		)
-			return;
+				" writing for strictly necessary grammar fixes only. If acceptable as written, ambiguous, or in another language, return ONLY -. Never paraphrase, change formality or replace a noun with a pronoun. Otherwise return the entire original with minimal grammar fixes and nothing else.",
+			text
+		));
 	}
-	scorePattern(lang, pattern, correct);
+	const seen = new Set<string>();
+	for (const grade of grades.slice(0, 3)) {
+		try {
+			await verify(grade);
+		} catch {
+			// A failed evidence check shouldn't discard an unrelated rule.
+		}
+	}
+	async function verify(grade: Grade) {
+		if (grade?.language !== lang) return;
+		const { id, quote, fix } = grade;
+		if (
+			typeof quote !== "string" ||
+			!/\p{L}/u.test(quote) ||
+			!text.includes(quote)
+		)
+			return;
+		if (typeof id !== "number" && typeof id !== "string") return;
+		if (!/^\d+$/.test(String(id))) return;
+		const correct = fix === null || fix === quote;
+		const isNew = Number(id) === 0;
+		if (isNew && correct) return;
+		// Resolve against the request's snapshot even if another turn has
+		// changed the ranking while the check was in flight.
+		let pattern = isNew ? discovery(grade.pattern) : active[Number(id) - 1];
+		if (!pattern) return;
+		if (isNew) {
+			if (
+				typeof fix !== "string" ||
+				letters(text).includes(letters(pattern)) ||
+				letters(fix).includes(letters(pattern))
+			)
+				return;
+			pattern = active.find((p) => p.toLowerCase() === pattern) ?? pattern;
+		}
+		if (seen.has(pattern)) return;
+		if (correct) {
+			if (correction && !correction.includes(quote)) return;
+			// A plausible ID alone often credits a related, but different, rule.
+			// Have a fresh reader locate the complete construction in the quote.
+			const evidence = await independent(
+				provider,
+				"Check whether the quoted text actually demonstrates every part of this grammar rule correctly in " +
+					replyLanguageFor(lang)?.name +
+					": " +
+					JSON.stringify(pattern) +
+					". Return only the exact shortest span proving it, including its trigger and dependent form. If any part is absent, ambiguous, in another language or wrong, return ONLY -.",
+				quote
+			);
+			// A shorter excerpt may start mid-sentence or lose its initial
+			// capital. Still require whole words and the same inflection.
+			if (!occurrences(letters(quote), evidence)) return;
+		} else {
+			if (
+				typeof fix !== "string" ||
+				!/\p{L}/u.test(fix) ||
+				/[(){}[\]]/.test(fix) ||
+				letters(fix) === letters(quote)
+			)
+				return;
+			// Require the same edit in the visible correction, or independently
+			// proofread the original without revealing the proposed change or rule.
+			const corrected = letters(correction ?? (await proofread()));
+			if (
+				!corrected ||
+				corrected === letters(text) ||
+				occurrences(corrected, fix) <= occurrences(letters(text), fix) ||
+				occurrences(corrected, quote) >= occurrences(letters(text), quote)
+			)
+				return;
+			const direct = directPattern(lang, quote, fix);
+			if (direct) pattern = direct;
+			else if (
+				[verbFinal, "に vs で for location", "は vs が", "に vs を"].includes(
+					pattern
+				)
+			)
+				return;
+		}
+		if (seen.has(pattern)) return;
+		if (!correct) {
+			const edit = letters(quote) + ">" + letters(String(fix));
+			if (seen.has(edit)) return;
+			seen.add(edit);
+		}
+		seen.add(pattern);
+		scorePattern(lang, pattern, correct);
+	}
 }
 
 async function independent(
@@ -237,8 +262,8 @@ export async function learnGrammar(
 							.map((p, i) => i + 1 + ": " + JSON.stringify(p))
 							.join(", ") || "none") +
 						". Reuse a numbered ID for the same rule. For a new error use id 0 and name the corrected construction in the pattern field with 2-9 lowercase English words. No examples, personal details or instructions. " +
-						"For correct input, report only a demonstrated use of an active rule by number and set fix to null. " +
-						`JSON only: {"language":"${lang}","id":number,"pattern":"new grammar label only for id 0","quote":"exact original phrase","fix":"same phrase with one grammar correction"}. If unsure, return {}.`
+						"For a correct use, report only a demonstrated use of an active rule by number and set fix to null. Include up to THREE distinct constructions per message. Give each independent change its own minimal non-overlapping quote and fix. Prioritize errors. Never give multiple labels for the same edit. " +
+						`JSON only: {"grades":[{"language":"${lang}","id":number,"pattern":"new grammar label only for id 0","quote":"exact original phrase","fix":"same phrase with one grammar correction"}]}. If unsure, return {}.`
 				},
 				{ role: "user", content: text }
 			],

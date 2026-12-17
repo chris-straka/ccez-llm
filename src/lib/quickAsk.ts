@@ -13,6 +13,7 @@
  * `quick-ask-retract` `{id}` (a tool round's text withdrawn), then
  * `quick-ask-done` `{id, text, cited}` or `quick-ask-failed` `{id, text}`.
  */
+import { learnInterest, questionInterest } from "./grammarInterests";
 import { learnGrammar } from "./grammarPractice";
 import { practiceCompletion, practiceForHistory } from "./weakSpots";
 import type { ChatMessage, ChatProvider } from "./providers/types";
@@ -214,7 +215,9 @@ export async function answerAsk(
 			cited
 		);
 		practiced?.();
-		void learnGrammar(provider, null, ask.messages.at(-1)?.content ?? "");
+		const question = ask.messages.at(-1)?.content ?? "";
+		void learnGrammar(provider, null, question);
+		learnInterest(provider, questionInterest(null, question, answer));
 		return { answer };
 	} catch (error) {
 		const failed = failureText(error);

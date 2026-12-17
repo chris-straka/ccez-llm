@@ -104,7 +104,7 @@ function parse(row: Local, now: number): Local[] {
 		!Number.isInteger(row.points) ||
 		!(row.seed
 			? row.points >= 1 && row.points <= 6
-			: row.points === -1 || row.points === 2) ||
+			: row.points === -1 || row.points === 1 || row.points === 2) ||
 		!Number.isSafeInteger(row.at) ||
 		now - row.at >= lifetime ||
 		row.at > now + 300000
@@ -156,6 +156,9 @@ export function targets(lang: string): Target[] {
 		for (const { pattern, at, points, seed } of rows) {
 			const old = scores.get(pattern)?.score ?? 0;
 			// Two installations importing their prior scores do not add them together.
+			// A lookup can introduce a topic. It cannot make a previous
+			// mistake more severe, even across disconnected devices.
+			if (!seed && points === 1 && old > 0) continue;
 			const score = seed ? Math.max(old, points) : Math.min(6, old + points);
 			if (score <= 0) scores.delete(pattern);
 			else scores.set(pattern, { pattern, score, at });
@@ -175,13 +178,37 @@ export function scorePattern(
 	correct: boolean
 ): void {
 	if (correct && !targets(lang).some((t) => t.pattern === pattern)) return;
+	append(lang, pattern, correct ? -1 : 2);
+}
+
+/** A curiosity starts at one. Re-opening the same topic today or
+ * importing a past question cannot undo a subsequent correct use. */
+export function noteInterest(
+	lang: string,
+	label: unknown,
+	historical = false
+): void {
+	const pattern = discovery(label);
+	if (!pattern || !replyLanguageFor(lang) || lang === "en") return;
+	const since = historical ? 0 : Date.now() - 86_400_000;
+	if (
+		read().some(
+			(r) =>
+				r.lang === lang && r.pattern.toLowerCase() === pattern && r.at >= since
+		)
+	)
+		return;
+	append(lang, pattern, 1);
+}
+
+function append(lang: string, pattern: string, points: number): void {
 	const rows = read();
 	rows.push({
 		id: crypto.randomUUID(),
 		lang,
 		pattern,
 		at: Date.now(),
-		points: correct ? -1 : 2,
+		points,
 		seed: false
 	});
 	localStorage.setItem(journal, JSON.stringify(rows));

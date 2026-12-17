@@ -5,6 +5,7 @@
 	import { tauriBackendAvailable } from "$lib/secrets";
 	import { micAvailable } from "$lib/voice";
 	import DictionariesSection from "./DictionariesSection.svelte";
+	import { grammarReview } from "$lib/grammarReview.svelte";
 	import SettingRow from "./SettingRow.svelte";
 	import "./panels.css";
 
@@ -92,6 +93,20 @@
 			<span>Keep only the last 5</span>
 		</label>
 	</SettingRow>
+	{#if grammarReview.start}
+		<SettingRow name="Grammar practice">
+			<button
+				type="button"
+				disabled={grammarReview.running}
+				onclick={() => void grammarReview.start?.()}>Review past chats</button
+			>
+			{#snippet below()}
+				<span aria-live="polite">{grammarReview.status}</span>
+				Sends excerpts of saved study messages, corrections and lookups on this device
+				to your current model. May use API credit.
+			{/snippet}
+		</SettingRow>
+	{/if}
 	<!-- Older messages fold as newer ones arrive; a fold opened by
 	hand stays open. Both off by default. -->
 	<SettingRow name="Fold older msgs">
