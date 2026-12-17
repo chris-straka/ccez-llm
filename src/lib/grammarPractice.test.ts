@@ -6,6 +6,7 @@ import {
 	stageMessage
 } from "./chat";
 import {
+	watchGrammar,
 	grammarHistory,
 	setGrammarHidden,
 	scorePattern,
@@ -720,4 +721,20 @@ it("syncs a reversible hide separately from correction and practice history", as
 	scorePattern("fr", pattern, true);
 	expect(targets("fr")).toEqual([]);
 	expect(grammarHistory("fr")[0]?.correct).toBe(Date.now());
+});
+
+it("keeps the standalone UI test app's sample interests off the live server", async () => {
+	vi.stubEnv("VITE_CCEZ_DRIVE", "1");
+	const send = vi.fn();
+	vi.stubGlobal("fetch", send);
+	try {
+		const stop = watchGrammar();
+		noteInterest("fr", "agreement with subjects");
+		await Promise.resolve();
+		expect(targets("fr")).toHaveLength(1);
+		expect(send).not.toHaveBeenCalled();
+		stop();
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });

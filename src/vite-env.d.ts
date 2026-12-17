@@ -8,6 +8,7 @@
 interface ImportMetaEnv {
 	readonly VITE_BUILD_STAMP?: string;
 	readonly VITE_APP_VERSION?: string;
+	readonly VITE_CCEZ_DRIVE?: string;
 	// Dev-only `.env` prefill (settings.ts devEnv); never in a build.
 	readonly VITE_DEEPSEEK_API_KEY?: string;
 	readonly VITE_DEEPSEEK_BASE_URL?: string;

@@ -40,7 +40,11 @@ if (process.argv.includes("--build") || !existsSync(APP))
 			"--config",
 			JSON.stringify(config)
 		],
-		{ stdio: "inherit" }
+		{
+			stdio: "inherit",
+			// This separate test profile can import sample annotations on startup.
+			env: { ...process.env, VITE_CCEZ_DRIVE: "1" }
+		}
 	);
 // Opening a running app sends it a reopen, which brings its window
 // forward (focus_main): never open it twice.

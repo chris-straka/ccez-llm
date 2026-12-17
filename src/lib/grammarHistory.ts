@@ -405,6 +405,9 @@ export async function syncGrammar(
 }
 
 export function watchGrammar(): () => void {
+	// The separate native UI test app has its own cards. Never publish its
+	// local imports or pull the learner's history into that profile.
+	if (import.meta.env.VITE_CCEZ_DRIVE === "1") return () => {};
 	let server = WORDS_SERVER;
 	try {
 		if (
