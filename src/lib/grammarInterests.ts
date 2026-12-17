@@ -327,9 +327,17 @@ export async function classifyInterests(
 			for (const row of pending) retry.add(row.index);
 		}
 	}
-	for (const { index, lang, name } of accepted) {
-		if (!historical || !retry.has(index))
-			noteInterest(lang, name, historical, sources[index]);
+	for (const index of items.keys()) {
+		if (historical && retry.has(index)) continue;
+		const group = accepted.filter((row) => row.index === index);
+		const first = group[0];
+		if (first)
+			noteInterest(
+				first.lang,
+				group.map((row) => row.name),
+				historical,
+				sources[index]
+			);
 	}
 	return retry;
 }

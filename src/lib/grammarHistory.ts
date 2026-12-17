@@ -384,31 +384,56 @@ export function interestSource(historical: boolean, studiedAt?: number) {
 	};
 }
 
-/** A curiosity starts at one. Re-opening the same topic today or
- * importing a past question cannot undo a subsequent correct use. */
+/** Deduplicate a selection together. Dropping just one repeated label
+ * would strand its new companion before the service could compare them. */
 export function noteInterest(
 	lang: string,
-	label: unknown,
+	labels: string | string[],
 	historical = false,
 	source = interestSource(historical)
 ): void {
-	const pattern = discovery(label);
-	if (!pattern || !replyLanguageFor(lang) || lang === "en") return;
-	const since = historical ? 0 : Date.now() - 86_400_000;
 	if (
-		read().some(
-			(r) =>
-				r.points !== 0 &&
-				!rotation(r) &&
-				(historical || !r.imported) &&
-				r.lang === lang &&
-				r.pattern.toLowerCase() === pattern &&
-				r.at >= since
-		)
+		!replyLanguageFor(lang) ||
+		lang === "en" ||
+		source.at <= Date.now() - lifetime
 	)
 		return;
-	if (source.at <= Date.now() - lifetime) return;
-	append(lang, pattern, 1, source.at, source);
+	const patterns = new Set(
+		(Array.isArray(labels) ? labels : [labels])
+			.map(discovery)
+			.filter((name) => name !== undefined)
+	);
+	if (!patterns.size) return;
+	const rows = read();
+	const since = historical ? source.at : source.at - 86_400_000;
+	const found = new Map<string, Set<string>>();
+	for (const row of rows) {
+		if (row.lang !== lang || rotation(row) || row.points === 0) continue;
+		const name = row.pattern.toLowerCase();
+		if (!patterns.has(name)) continue;
+		// An undated import never displaces a real date. A dated review
+		// can improve an older entry, regardless of traversal order.
+		if (!source.imported && (row.imported || row.at < since)) continue;
+		if (historical && !source.imported && (row.seed || row.points !== 1))
+			continue;
+		if (patterns.size === 1) return;
+		if (!row.lookup) continue;
+		const group = found.get(row.lookup) ?? new Set<string>();
+		group.add(name);
+		if (group.size === patterns.size) return;
+		found.set(row.lookup, group);
+	}
+	for (const pattern of patterns)
+		rows.push({
+			id: crypto.randomUUID(),
+			lang,
+			pattern,
+			points: 1,
+			seed: false,
+			...source
+		});
+	store(rows);
+	changed?.();
 }
 
 export function recordExposure(lang: string, pattern: string, at: number) {
@@ -419,8 +444,7 @@ function append(
 	lang: string,
 	pattern: string,
 	points: number,
-	at = Date.now(),
-	source?: Pick<Observation, "lookup" | "imported">
+	at = Date.now()
 ): void {
 	const rows = read();
 	rows.push({
@@ -429,8 +453,6 @@ function append(
 		pattern,
 		at,
 		points,
-		...(source?.lookup ? { lookup: source.lookup } : {}),
-		...(source?.imported ? { imported: true } : {}),
 		seed: false
 	});
 	store(rows);

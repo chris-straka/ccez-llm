@@ -7,6 +7,7 @@ import {
 } from "./chat";
 import {
 	watchGrammar,
+	interestSource,
 	grammarHistory,
 	setGrammarHidden,
 	scorePattern,
@@ -444,6 +445,33 @@ it("treats questions as interests, without scoring the reply, unrelated language
 	expect(storage.get("ccez-llm-grammar-v2")).not.toMatch(
 		/marks a report|Why conditional/
 	);
+});
+
+it("keeps overlapping selections intact and uses the newest real study date in either review order", () => {
+	const earlier = Date.now() - 5000;
+	const later = earlier + 1000;
+	const a = "noun agreement",
+		b = "article agreement",
+		c = "adjective agreement";
+	noteInterest("fr", [a, b]);
+	noteInterest("fr", [a, c]);
+	noteInterest("fr", [c, a]);
+	const rows = JSON.parse(storage.get("ccez-llm-grammar-v2")!) as {
+		lookup: string;
+		pattern: string;
+	}[];
+	expect(rows).toHaveLength(4);
+	expect(rows[0]?.lookup).toBe(rows[1]?.lookup);
+	expect(rows[2]?.lookup).toBe(rows[3]?.lookup);
+	expect(rows[0]?.lookup).not.toBe(rows[2]?.lookup);
+	expect(targets("fr").find((t) => t.pattern === a)?.score).toBe(1);
+	noteInterest("de", a, true);
+	for (const at of [earlier, later, earlier])
+		noteInterest("de", a, true, interestSource(true, at));
+	expect(grammarHistory("de")[0]?.interest).toBe(later);
+	scorePattern("de", a, true);
+	noteInterest("de", a, true, interestSource(true, later + 1));
+	expect(targets("de")).toEqual([]);
 });
 
 it("imports retained card labels locally and resumes review without re-sending completed batches", async () => {
