@@ -138,8 +138,33 @@ html[data-theme="dark"] .settings-inner .voice-refresh:hover:not(:disabled) {
 	padding-right: 2rem;
 	cursor: pointer;
 }
-.settings-inner details.note summary {
+.settings-inner details > summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.6rem;
+	min-height: 2.75rem;
+	color: var(--ink);
+	font-size: 0.95rem;
+	font-weight: 500;
 	cursor: pointer;
+	list-style: none;
+}
+.settings-inner details > summary::-webkit-details-marker {
+	display: none;
+}
+.settings-inner details > summary::after {
+	content: "";
+	flex: none;
+	width: 0.46rem;
+	height: 0.46rem;
+	margin-inline-end: 0.4rem;
+	border: solid var(--muted);
+	border-width: 0 0.12rem 0.12rem 0;
+	transform: rotate(45deg);
+}
+.settings-inner details[open] > summary::after {
+	transform: rotate(225deg);
 }
 .settings-inner .provider-add form {
 	margin-top: 0.75rem;
@@ -534,6 +559,11 @@ a hollow dot (no color). */
 .settings-inner .set-action {
 	color: var(--ink);
 	font-weight: 400;
+}
+.settings-inner .grammar-practice .set-action {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 .settings-inner .set-action:disabled {
 	opacity: 0.5;
@@ -1011,6 +1041,21 @@ size an auto-fill grid inside it (Enable) at its narrowest. */
 .settings-inner section > label > .model-row {
 	margin-top: 0.45rem;
 }
+/* Keep the review action beside its heading when they fit. On a
+narrow or zoomed sheet the button wraps to the same leading edge. */
+.settings-inner .setting.grammar-practice > .setting-label {
+	flex-basis: auto;
+}
+.settings-inner .setting.grammar-practice > .setting-control {
+	flex: 0 1 auto;
+	margin-left: 0;
+}
+.settings-inner .grammar-practice .note {
+	line-height: 1.4;
+}
+.settings-inner .review-status:empty {
+	display: none;
+}
 .settings-inner .provider-add label {
 	display: block;
 	margin-top: 0.6rem;
@@ -1096,7 +1141,7 @@ line under the name, and a thumb-sized hit row. */
 .app[data-android] .settings-inner .segmented button,
 .app[data-android] .settings-inner .provider-row button,
 .app[data-android] .settings-inner .set-action {
-	min-height: 2.5rem;
+	min-height: max(40px, 2.5rem);
 	padding: 0.35rem 0.85rem;
 	font-size: 0.92rem;
 }

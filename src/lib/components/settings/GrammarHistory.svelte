@@ -87,6 +87,7 @@
 						{#if row.hidden || row.score > 0}
 							<button
 								type="button"
+								class="set-action"
 								aria-label={(row.hidden ? "Restore " : "Hide ") + row.pattern}
 								onclick={() => toggle(row)}
 								>{row.hidden ? "Restore" : "Hide"}</button
@@ -102,15 +103,9 @@
 <style>
 	details {
 		border-top: 1px solid var(--line-soft);
-		color: var(--strong);
+		color: var(--ink);
 		font-size: 0.94rem;
 		line-height: 1.35;
-	}
-	summary {
-		cursor: pointer;
-		font-weight: 550;
-		padding: 0.85rem 0 0.35rem;
-		color: var(--focus);
 	}
 	p,
 	.tools,
@@ -127,7 +122,7 @@
 		flex-wrap: wrap;
 	}
 	.tools {
-		margin: 0.5rem 0 0.75rem;
+		margin: 0.25rem 0 0.75rem;
 	}
 	.tools select {
 		width: auto;

@@ -313,9 +313,7 @@ test.describe("ios-voice", () => {
 	test("iphone rides the phone ui", async ({ page }) => {
 		await expect(page.locator("[data-android]")).toHaveCount(1);
 		await expect(
-			page
-				.locator(".settings-panel")
-				.getByText("Show msg buttons only when tapped")
+			page.locator(".settings-panel").getByText("Show buttons on tap")
 		).toBeVisible();
 	});
 
@@ -323,12 +321,10 @@ test.describe("ios-voice", () => {
 	Enable; the bubble background is a look, so it lives in Look. */
 	test("message toggles grouped by kind", async ({ page }) => {
 		const box = page.locator(".settings-panel .setting", {
-			hasText: "only when tapped"
+			hasText: "Show buttons on tap"
 		});
 		await expect(box.locator(".setting-label")).toHaveText("Messages");
-		await expect(
-			box.getByText("Show msg buttons only when tapped")
-		).toBeVisible();
+		await expect(box.getByText("Show buttons on tap")).toBeVisible();
 		const enable = page.locator(".settings-panel .setting.toggles");
 		await expect(enable.locator(".setting-label")).toHaveText("Enable");
 		await expect(enable.getByText("Haptic feedback")).toBeVisible();

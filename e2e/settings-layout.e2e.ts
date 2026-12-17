@@ -74,7 +74,7 @@ test.describe("desktop window", () => {
 			"Chat width",
 			"Color scheme",
 			"Thinking level",
-			"Fold older msgs",
+			"Fold older messages",
 			"Msg buttons on hover"
 		]) {
 			const parts = await rowParts(page, name);
@@ -211,6 +211,8 @@ test.describe("phone sheet", () => {
 			);
 		});
 		const panel = page.locator(".settings-panel");
+		const review = panel.getByRole("button", { name: "Review past chats" });
+		await expect(review).toHaveAccessibleDescription(/API credit/);
 		await panel.getByText("Practice history", { exact: true }).click();
 		const picker = panel.getByRole("combobox", { name: "Practice language" });
 		await expect(picker).toHaveValue("fr");
@@ -218,7 +220,13 @@ test.describe("phone sheet", () => {
 			.locator("details")
 			.filter({ hasText: "Practice history" });
 		await expect(list.getByText(/Correction ·/)).toBeVisible();
-		await list.getByRole("button", { name: /Hide passive/ }).click();
+		const hide = list.getByRole("button", { name: /Hide passive/ });
+		for (const action of [review, hide]) {
+			expect(
+				await action.evaluate((el) => el.getBoundingClientRect().height)
+			).toBeGreaterThanOrEqual(40);
+		}
+		await hide.click();
 		await expect(list.getByText("Hidden", { exact: true })).toBeVisible();
 		expect(
 			await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)

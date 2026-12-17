@@ -33,6 +33,7 @@
 	);
 	// Packs need the native backend; the web build never downloads one.
 	const dictionaries = tauriBackendAvailable();
+	const reviewHint = $props.id();
 	const active = $derived(activeProviderSettings(settings));
 	/** This model's thinking dial (native knob or prompt hints); hidden
 	 * when a single level exists. Recomputes from the model field, so a
@@ -88,33 +89,38 @@
 	{/if}
 	<!-- On by default (owner, 2026-11-11): each chat keeps its newest
 	five messages; older ones and their notes are deleted. -->
-	<SettingRow name="Old msgs">
+	<SettingRow name="Chat history">
 		<label class="check">
 			<input type="checkbox" bind:checked={settings.keepRecentOnly} />
-			<span>Keep only the last 5</span>
+			<span>Keep only the last 5 messages</span>
 		</label>
 	</SettingRow>
 	{#if grammarReview.start}
-		<SettingRow name="Grammar practice">
+		<SettingRow name="Grammar practice" class="grammar-practice">
 			<button
 				type="button"
+				class="set-action"
+				aria-describedby={reviewHint}
 				disabled={grammarReview.running}
 				onclick={() => void grammarReview.start?.()}>Review past chats</button
 			>
 			{#snippet below()}
-				<span aria-live="polite">{grammarReview.status}</span>
-				Sends excerpts of saved study messages, corrections and lookups on this device
-				to your current model. May use API credit.
+				<p class="note" id={reviewHint}>
+					Sends study excerpts to your model. May use API credit.
+				</p>
+				<span class="note review-status" role="status"
+					>{grammarReview.status}</span
+				>
 				<GrammarHistory />
 			{/snippet}
 		</SettingRow>
 	{/if}
 	<!-- Older messages fold as newer ones arrive; a fold opened by
 	hand stays open. Both off by default. -->
-	<SettingRow name="Fold older msgs">
+	<SettingRow name="Fold older messages">
 		<label class="check">
 			<input type="checkbox" bind:checked={settings.autoFoldOwn} />
-			<span>My msgs</span>
+			<span>Mine</span>
 		</label>
 		<label class="check">
 			<input type="checkbox" bind:checked={settings.autoFoldAssistant} />
@@ -125,14 +131,14 @@
 		<SettingRow name="Messages" layout="stacked">
 			<label class="check">
 				<input type="checkbox" bind:checked={settings.hideButtons} />
-				<span>Show msg buttons only when tapped</span>
+				<span>Show buttons on tap</span>
 			</label>
 			<label class="check">
 				<input
 					type="checkbox"
 					bind:checked={settings.annotationAnswersInPassageLang}
 				/>
-				<span>Answer annotations in the passage's language</span>
+				<span>Notes in the passage’s language</span>
 			</label>
 		</SettingRow>
 		{#if dictionaries}
@@ -238,7 +244,7 @@
 				type="checkbox"
 				bind:checked={settings.annotationAnswersInPassageLang}
 			/>
-			<span>Answer annotations in the passage's language</span>
+			<span>Notes in the passage’s language</span>
 		</label>
 		{#if dictionaries}
 			<DictionariesSection bind:settings />
