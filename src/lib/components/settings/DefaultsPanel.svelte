@@ -5,6 +5,7 @@
 	import { tauriBackendAvailable } from "$lib/secrets";
 	import { micAvailable } from "$lib/voice";
 	import DictionariesSection from "./DictionariesSection.svelte";
+	import GrammarHistory from "./GrammarHistory.svelte";
 	import { grammarReview } from "$lib/grammarReview.svelte";
 	import SettingRow from "./SettingRow.svelte";
 	import "./panels.css";
@@ -104,6 +105,7 @@
 				<span aria-live="polite">{grammarReview.status}</span>
 				Sends excerpts of saved study messages, corrections and lookups on this device
 				to your current model. May use API credit.
+				<GrammarHistory />
 			{/snippet}
 		</SettingRow>
 	{/if}

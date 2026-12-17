@@ -93,6 +93,28 @@ type Local = Observation & {
 	guide?: { broad: boolean; related: string[] };
 };
 const journal = "ccez-llm-grammar-v2";
+// Reserved journal values, skipped by older clients. Preferences never
+// change the score or count as a demonstration of a rule.
+const HIDE = -10,
+	RESTORE = -11;
+const updates = new EventTarget();
+
+export function onGrammarChange(refresh: () => void) {
+	updates.addEventListener("update", refresh);
+	const storage = (e: StorageEvent) => {
+		if (!e.key || e.key === journal) refresh();
+	};
+	window.addEventListener("storage", storage);
+	return () => {
+		updates.removeEventListener("update", refresh);
+		window.removeEventListener("storage", storage);
+	};
+}
+
+function store(rows: Local[]) {
+	localStorage.setItem(journal, JSON.stringify(rows));
+	updates.dispatchEvent(new Event("update"));
+}
 
 function parse(row: Local, now: number): Local[] {
 	if (
@@ -110,7 +132,9 @@ function parse(row: Local, now: number): Local[] {
 		!Number.isInteger(row.points) ||
 		!(row.seed
 			? row.points >= 1 && row.points <= 6
-			: row.points === -1 ||
+			: row.points === HIDE ||
+				row.points === RESTORE ||
+				row.points === -1 ||
 				row.points === 0 ||
 				row.points === 1 ||
 				row.points === 2) ||
@@ -177,10 +201,31 @@ export function targets(lang: string): Target[] {
 	return practiceTargets(lang).slice(0, 12);
 }
 export function practiceTargets(lang: string): Target[] {
+	return grammarHistory(lang)
+		.filter((r) => r.score > 0 && !r.hidden)
+		.map(({ pattern, score, at, exposed, related }) => ({
+			pattern,
+			score,
+			at,
+			...(exposed ? { exposed } : {}),
+			...(related ? { related } : {})
+		}));
+}
+
+export interface HistoryRow extends Target {
+	lang: string;
+	hidden: boolean;
+	interest?: number;
+	mistake?: number;
+	correct?: number;
+}
+
+// Replay the same evidence for the settings view and the practice prompt.
+// Keep the latest successful use visible after a rule leaves rotation.
+export function grammarHistory(language?: string): HistoryRow[] {
 	try {
-		const scores = new Map<string, Target>();
 		const rows = read()
-			.filter((r) => r.lang === lang)
+			.filter((r) => !language || r.lang === language)
 			.sort(
 				(a, b) =>
 					a.at - b.at ||
@@ -188,41 +233,75 @@ export function practiceTargets(lang: string): Target[] {
 					b.points - a.points ||
 					a.id.localeCompare(b.id)
 			);
+		const keyOf = (r: Local) => r.lang + ":" + r.pattern;
 		const guidance = new Map(
-			rows.filter((r) => r.guide).map((r) => [r.pattern, r.guide])
+			rows.filter((r) => r.guide).map((r) => [keyOf(r), r.guide])
 		);
-		for (const { pattern, at, points, seed } of rows) {
-			const guide = guidance.get(pattern);
+		const scores = new Map<string, HistoryRow>();
+		for (const row of rows) {
+			const { lang, pattern, points, at, seed } = row;
+			const key = keyOf(row);
+			const guide = guidance.get(key);
 			if (guide?.broad) continue;
-			const current = scores.get(pattern);
-			// The assistant demonstrated the construction. Keep this completely
-			// separate from evidence about the learner's own writing.
-			if (!seed && points === 0) {
-				if (current) current.exposed = at;
-				continue;
+			const current: HistoryRow = scores.get(key) ?? {
+				lang,
+				pattern,
+				score: 0,
+				at: 0,
+				hidden: false,
+				...(guide?.related.length ? { related: guide.related } : {})
+			};
+			scores.set(key, current);
+			if (points === HIDE || points === RESTORE) {
+				current.hidden = points === HIDE;
+			} else if (seed) {
+				current.score = Math.max(current.score, points);
+				current.at = at;
+			} else if (points === 0) {
+				current.exposed = at;
+			} else if (points === 1) {
+				current.interest = at;
+				if (!current.score) {
+					current.score = 1;
+					current.at = at;
+				}
+			} else {
+				if (points === 2) current.mistake = at;
+				else current.correct = at;
+				current.score = Math.max(0, Math.min(6, current.score + points));
+				current.at = at;
 			}
-			const old = scores.get(pattern)?.score ?? 0;
-			// Two installations importing their prior scores do not add them together.
-			// A lookup can introduce a topic. It cannot make a previous
-			// mistake more severe, even across disconnected devices.
-			if (!seed && points === 1 && old > 0) continue;
-			const score = seed ? Math.max(old, points) : Math.min(6, old + points);
-			if (score <= 0) scores.delete(pattern);
-			else
-				scores.set(pattern, {
-					...current,
-					pattern,
-					score,
-					at,
-					...(guide?.related.length ? { related: guide.related } : {})
-				});
 		}
-		return [...scores.values()].sort(
-			(a, b) => b.score - a.score || b.at - a.at
-		);
+		return [...scores.values()]
+			.filter((r) => r.at > 0 || r.hidden)
+			.sort((a, b) => b.score - a.score || b.at - a.at);
 	} catch {
 		return [];
 	}
+}
+
+export function setGrammarHidden(
+	lang: string,
+	pattern: string,
+	hidden: boolean
+) {
+	const entry = grammarHistory(lang).find((r) => r.pattern === pattern);
+	if (!entry || hidden === entry.hidden) return;
+	const last = read().reduce(
+		(t, r) =>
+			r.lang === lang &&
+			r.pattern === pattern &&
+			(r.points === HIDE || r.points === RESTORE)
+				? Math.max(t, r.at)
+				: t,
+		0
+	);
+	append(
+		lang,
+		pattern,
+		hidden ? HIDE : RESTORE,
+		Math.max(Date.now(), last + 1)
+	);
 }
 
 let changed: (() => void) | undefined;
@@ -278,7 +357,7 @@ function append(
 		points,
 		seed: false
 	});
-	localStorage.setItem(journal, JSON.stringify(rows));
+	store(rows);
 	changed?.();
 }
 
@@ -317,7 +396,7 @@ export async function syncGrammar(
 			);
 			const rows = new Map(read().map((r) => [r.id, r]));
 			for (const row of incoming) rows.set(row.id, { ...row, sent: true });
-			localStorage.setItem(journal, JSON.stringify([...rows.values()]));
+			store([...rows.values()]);
 			more = out.length === 256 && out.every((r) => rows.get(r.id)?.sent);
 		} while (more);
 	} catch {

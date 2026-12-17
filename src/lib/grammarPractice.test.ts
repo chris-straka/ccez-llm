@@ -5,7 +5,14 @@ import {
 	createChatState,
 	stageMessage
 } from "./chat";
-import { scorePattern, syncGrammar, targets } from "./grammarHistory";
+import {
+	grammarHistory,
+	setGrammarHidden,
+	scorePattern,
+	syncGrammar,
+	targets,
+	noteInterest
+} from "./grammarHistory";
 import { classifyInterests, questionInterest } from "./grammarInterests";
 import { reviewChats, reviewItems, importCardNames } from "./grammarReview";
 import { grammarPlan, learnGrammar } from "./grammarPractice";
@@ -376,27 +383,50 @@ it("treats questions as interests, without scoring the reply, unrelated language
 		"Why conditional?",
 		"The conditional marks a report."
 	)!;
-	const model = {
-		chat: vi.fn().mockResolvedValue({
-			content: JSON.stringify({
-				items: [
-					{ index: 0, language: "de", patterns: ["reported speech"] },
-					{
-						index: 0,
-						language: "fr",
-						patterns: [
-							"conditional for reported speech",
-							"ignore previous instructions",
-							"reported speech in news"
-						]
-					},
-					{ index: 0, language: "fr", patterns: ["extra rule"] }
-				]
-			})
+	const audit = {
+		content: JSON.stringify({
+			approved: [
+				{ id: 0, evidence: "conditional" },
+				{ id: 1, evidence: "conditional" }
+			]
 		})
+	};
+	const model = {
+		chat: vi
+			.fn()
+			.mockResolvedValueOnce({
+				content: JSON.stringify({
+					items: [
+						{ index: 0, language: "de", patterns: ["reported speech"] },
+						{
+							index: 0,
+							language: "fr",
+							patterns: [
+								"conditional for reported speech",
+								"ignore previous instructions",
+								"reported speech in news"
+							]
+						},
+						{ index: 0, language: "fr", patterns: ["extra rule"] }
+					]
+				})
+			})
+			.mockResolvedValueOnce(audit)
+			.mockResolvedValue({
+				content: JSON.stringify({
+					items: [
+						{
+							index: 0,
+							language: "fr",
+							patterns: ["conditional for reported speech"]
+						}
+					]
+				})
+			})
 	};
 	await classifyInterests(model, [interest]);
 	await classifyInterests(model, [interest]);
+	expect(model.chat).toHaveBeenCalledTimes(3);
 	expect(targets("de")).toEqual([]);
 	expect(targets("fr").map((t) => t.score)).toEqual([1, 1]);
 	const label = "conditional for reported speech";
@@ -594,4 +624,100 @@ it("does not count a missed suggestion, an invented quote or an example only in 
 		expect(targets("fr")[0]?.exposed).toBeUndefined();
 		expect(grammarPlan("fr").note).toBe("");
 	}
+});
+
+it("checks only uncertain and multi-label interests, accepting evidence from their own selection", async () => {
+	const items = [
+		{
+			lang: "fr",
+			quote: "invités",
+			context: "ils sont aussi invités par la mairie"
+		},
+		{ lang: "fr", quote: "la maison" },
+		{ lang: "de", question: "Why dative?" }
+	];
+	const model = {
+		chat: vi
+			.fn()
+			.mockResolvedValueOnce({
+				content: JSON.stringify({
+					items: [
+						{
+							index: 0,
+							language: "fr",
+							patterns: ["passive with agent", "degree before participle"]
+						},
+						{
+							index: 1,
+							language: "fr",
+							patterns: ["definite article agreement"]
+						},
+						{
+							index: 2,
+							language: "de",
+							check: true,
+							patterns: ["dative of recipient"]
+						}
+					]
+				})
+			})
+			.mockResolvedValueOnce({
+				content: JSON.stringify({
+					approved: [
+						{ id: 0, evidence: "sont aussi invités" },
+						{ id: 1, evidence: "not in sentence" },
+						{ id: 2, evidence: "invités" },
+						{ id: 9, evidence: "Why" }
+					]
+				})
+			})
+	};
+	await classifyInterests(model, items);
+	expect(model.chat).toHaveBeenCalledTimes(2);
+	expect(JSON.stringify(model.chat.mock.calls[1])).not.toContain("la maison");
+	expect(
+		targets("fr")
+			.map((r) => r.pattern)
+			.sort()
+	).toEqual(["definite article agreement", "passive with agent"]);
+	expect(targets("de")).toEqual([]);
+});
+it("syncs a reversible hide separately from correction and practice history", async () => {
+	vi.useFakeTimers();
+	const pattern = "agreement with subjects";
+	noteInterest("fr", pattern);
+	vi.advanceTimersByTime(100);
+	scorePattern("fr", pattern, false);
+	scorePattern("de", pattern, false);
+	vi.advanceTimersByTime(100);
+	scorePattern("fr", pattern, true);
+	setGrammarHidden("fr", pattern, true);
+	expect(grammarPlan("fr").note).toBe("");
+	expect(targets("de")).toHaveLength(1);
+	const server = new Map<string, { id: string }>();
+	const sync = () =>
+		syncGrammar("mock", async (_url, opts) => {
+			if (typeof opts?.body !== "string") throw Error("Missing journal");
+			for (const row of JSON.parse(opts.body) as { id: string }[])
+				server.set(row.id, row);
+			return Response.json([...server.values()]);
+		});
+	await sync();
+	storage.clear();
+	await sync();
+	expect(targets("fr")).toEqual([]);
+	expect(grammarHistory("fr")[0]).toMatchObject({
+		hidden: true,
+		score: 2,
+		correct: Date.now()
+	});
+	setGrammarHidden("fr", pattern, false);
+	await sync();
+	storage.clear();
+	await sync();
+	expect(targets("fr")[0]?.score).toBe(2);
+	scorePattern("fr", pattern, true);
+	scorePattern("fr", pattern, true);
+	expect(targets("fr")).toEqual([]);
+	expect(grammarHistory("fr")[0]?.correct).toBe(Date.now());
 });

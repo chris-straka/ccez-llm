@@ -23,7 +23,12 @@ can sync over the owner’s private network.
   for evidence of the whole rule. Up to three constructions can count per
   message. Proposed edits share one independent proofread. Explicit card
   lookups and questions can add a low-priority interest, including from
-  Tube. Previewing a card does nothing. Repeated lookups cannot build up
+  Tube. Settings → Chat → Practice history shows the most recent study
+  interest, correction, correct use and example in a reply for each rule.
+  Hide and Restore sync across devices for 60 days without changing the
+  evidence. For multiple or ambiguous suggestions from a study item, the
+  current provider checks each against the original excerpt in the background.
+  Previewing a card does nothing. Repeated lookups cannot build up
   the score. Background requests can use API credit.
   Old cards contribute saved construction names locally. Settings → Chat →
   Review past chats uses the current provider for excerpts from retained
@@ -38,7 +43,7 @@ can sync over the owner’s private network.
   records exposure, never mastery. Rotation continues even if a check
   fails or the construction didn't fit.
   Grammar scores sync over the same private network as the vocabulary.
-  Only labels, their practice guidance, timestamps, score changes,
+  Only labels, their practice guidance, timestamps, score changes, hide and restore choices,
   exposure events and random event IDs sync.
   Offline changes retry on reconnect. The last 60 days of evidence feed
   practice across active targets in each language. Chats and corrections stay out

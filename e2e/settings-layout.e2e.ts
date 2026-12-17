@@ -192,6 +192,45 @@ test.describe("phone sheet", () => {
 	});
 	test.beforeEach(async ({ page }) => openSettings(page));
 
+	test("grammar history keeps scores and visibility separate across languages", async ({
+		page
+	}) => {
+		await page.evaluate(() => {
+			localStorage.setItem(
+				"ccez-llm-grammar-v2",
+				JSON.stringify(
+					["fr", "de"].map((lang, i) => ({
+						id: crypto.randomUUID(),
+						lang,
+						pattern: "passive voice with an explicit agent",
+						points: 2 - i,
+						at: Date.now() - 10,
+						seed: false
+					}))
+				)
+			);
+		});
+		const panel = page.locator(".settings-panel");
+		await panel.getByText("Practice history", { exact: true }).click();
+		const picker = panel.getByRole("combobox", { name: "Practice language" });
+		await expect(picker).toHaveValue("fr");
+		const list = panel
+			.locator("details")
+			.filter({ hasText: "Practice history" });
+		await expect(list.getByText(/Correction ·/)).toBeVisible();
+		await list.getByRole("button", { name: /Hide passive/ }).click();
+		await expect(list.getByText("Hidden", { exact: true })).toBeVisible();
+		expect(
+			await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+		).toBe(true);
+		await picker.selectOption("de");
+		await expect(list.getByText(/Study interest ·/)).toBeVisible();
+		await expect(list.getByText("Hidden", { exact: true })).toHaveCount(0);
+		await picker.selectOption("fr");
+		await list.getByRole("button", { name: /Restore passive/ }).click();
+		await expect(list.getByText("Higher priority")).toBeVisible();
+	});
+
 	test("a slider takes the whole line under its name", async ({ page }) => {
 		const parts = await rowParts(page, "Voice volume");
 		expect(parts).not.toBeNull();
