@@ -27,7 +27,9 @@ can sync over the owner’s private network.
   for evidence of the whole rule. Up to three constructions can count per
   message. Proposed edits share one independent proofread. Explicit card
   lookups and questions can add a low-priority interest, including from
-  Tube. Settings → Chat → Practice history shows the most recent study
+  Tube. For a lookup the model identifies the fixed parts of the construction
+  before naming the rule. This temporary template stays out of practice history.
+  Settings → Chat → Practice history shows the most recent study
   interest, correction, correct use and example in a reply for each rule.
   Hide and Restore sync across devices for 60 days without changing the
   evidence. When a word repeats in a paragraph or a study item suggests several

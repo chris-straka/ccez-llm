@@ -931,6 +931,51 @@ it("can credit two adjacent substitutions without crossing them", async () => {
 	);
 });
 
+it("keeps a separated construction together without saving the lookup template", async () => {
+	const context = "Zoé ne boit que du thé.";
+	const lookup = { lang: "fr", quote: "que", context };
+	const pair = { language: "fr", template: "… ne … que …" };
+	const items = [
+		{
+			...pair,
+			index: 0,
+			patterns: ["restrictive que with indefinite article"]
+		},
+		{ ...pair, index: 1, patterns: ["restrictive ne … que"] },
+		{
+			index: 2,
+			language: "fr",
+			template: "du …",
+			patterns: ["partitive article with mass nouns"]
+		},
+		{
+			index: 3,
+			language: "de",
+			template: "weder ... noch",
+			patterns: ["weder...noch paired negation"]
+		}
+	];
+	const chat = vi
+		.fn()
+		.mockResolvedValue({ content: JSON.stringify({ items }) });
+	await classifyInterests({ chat }, [
+		lookup,
+		{ ...lookup, context: "On ne part que demain." },
+		{ ...lookup, quote: "du" },
+		{ lang: "de", quote: "noch", context: "Er trinkt weder Kaffee noch Tee." }
+	]);
+	expect(chat).toHaveBeenCalledTimes(1);
+	expect(
+		targets("fr")
+			.map((t) => t.pattern)
+			.sort()
+	).toEqual(["partitive article with mass nouns", "restrictive ne que"]);
+	expect(targets("de").map((t) => t.pattern)).toEqual([
+		"weder noch paired negation"
+	]);
+	expect([...storage.values()].join("")).not.toMatch(/…|Zoé|Kaffee/);
+});
+
 it("checks the tapped occurrence even when the original paragraph contains identical brackets", async () => {
 	const source =
 		"【例】駅【に】着く。" + "今日は晴れです。".repeat(65) + "彼に渡した。";
