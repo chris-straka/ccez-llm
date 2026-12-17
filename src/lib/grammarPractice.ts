@@ -1,47 +1,9 @@
-import { discovery, scorePattern, targets } from "./grammarHistory";
+import { discovery, scorePattern, practiceTargets } from "./grammarHistory";
 import { extractCorrection } from "./correction";
-import { identifyLangOffline, identifyLangShort } from "./langId";
+import { writingLanguage } from "./grammarInterests";
 import { replyLanguageFor } from "./languages";
 import type { ChatProvider } from "./providers/types";
 import { wordLanguage as base } from "./wordList.svelte";
-
-const verbFinal = "verb-final clauses with weil or dass";
-
-/** Recognize a single particle swap or a verb moved to the end of
- * a subordinate clause directly from a correction. No second call
- * needed, and no opportunity for the model to misname the change. */
-function directPattern(
-	lang: string,
-	quote: string,
-	fix: string
-): string | undefined {
-	if (lang === "de") {
-		const before = letters(quote).split(" ");
-		const after = letters(fix).split(" ");
-		const first = before.findIndex((word, i) => word !== after[i]);
-		if (
-			first < 1 ||
-			!before.slice(0, first).some((w) => w === "weil" || w === "dass")
-		)
-			return;
-		const [moved] = before.splice(first, 1);
-		return moved === after.pop() && before.join(" ") === after.join(" ")
-			? verbFinal
-			: undefined;
-	}
-	if (lang !== "ja") return;
-	if (quote.length !== fix.length) return;
-	let pair = "";
-	for (let i = 0; i < quote.length; i++) {
-		if (quote[i] === fix[i]) continue;
-		if (pair) return;
-		pair = quote.charAt(i) + fix.charAt(i);
-	}
-	if (pair === "にで" || pair === "でに") return "に vs で for location";
-	if (pair === "はが" || pair === "がは") return "は vs が";
-	if (pair === "にを" || pair === "をに") return "に vs を";
-	return undefined;
-}
 
 interface Grade {
 	language?: unknown;
@@ -147,14 +109,6 @@ async function record(
 				occurrences(corrected, quote) >= occurrences(letters(text), quote)
 			)
 				return;
-			const direct = directPattern(lang, quote, fix);
-			if (direct) pattern = direct;
-			else if (
-				[verbFinal, "に vs で for location", "は vs が", "に vs を"].includes(
-					pattern
-				)
-			)
-				return;
 		}
 		if (seen.has(pattern)) return;
 		if (!correct) {
@@ -233,21 +187,18 @@ export async function learnGrammar(
 			return;
 
 		// A language pill controls the reply. The writing can still be English.
-		const detected = identifyLangOffline(text) ?? identifyLangShort(text);
+		const detected = writingLanguage(text);
 		if (detected && base(detected) === "en") return;
 		// Several languages share a script (Ukrainian/Russian, Japanese/
 		// Chinese). Use the selected language as a hypothesis for the
 		// grader to verify, never count evidence for a different language.
 		const lang = base(replyLang ?? detected ?? "");
 		const name = replyLanguageFor(lang)?.name;
-		if (!name) return;
-		const active = targets(lang).map((r) => r.pattern);
+		if (!name || lang === "en") return;
+		const active = practiceTargets(lang).map((r) => r.pattern);
 		const correction = reply ? extractCorrection(reply).correction : null;
-		if (correction) {
-			if (!active.length && letters(correction) === letters(text)) return;
-			const direct = directPattern(lang, text, correction);
-			if (direct) return scorePattern(lang, direct, false);
-		}
+		if (correction && !active.length && letters(correction) === letters(text))
+			return;
 
 		const result = await provider.chat(
 			[

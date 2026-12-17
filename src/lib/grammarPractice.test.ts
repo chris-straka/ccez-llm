@@ -14,7 +14,12 @@ import {
 	targets,
 	noteInterest
 } from "./grammarHistory";
-import { classifyInterests, questionInterest } from "./grammarInterests";
+import { paragraphForQuote } from "./quote-match";
+import {
+	classifyInterests,
+	questionInterest,
+	lookupInterest
+} from "./grammarInterests";
 import { reviewChats, reviewItems, importCardNames } from "./grammarReview";
 import { grammarPlan, learnGrammar } from "./grammarPractice";
 import type { ChatProvider } from "./providers/types";
@@ -223,7 +228,7 @@ it("skips English, quotes, code, links, long pastes and isolated words before co
 it("keeps Japanese and German observations separate and lets old evidence expire", async () => {
 	vi.useFakeTimers();
 	const ja = {
-		pattern: "に vs で for location",
+		pattern: "particle choice for location",
 		quote: "図書館に勉強する",
 		fix: "図書館で勉強する"
 	};
@@ -239,12 +244,8 @@ it("keeps Japanese and German observations separate and lets old evidence expire
 		"Ich warte hier, weil ich bin müde.",
 		"```correction\nIch warte hier, weil ich müde bin.\n```"
 	);
-	expect(grader.chat).not.toHaveBeenCalled();
-	await learnGrammar(
-		grade("ja", { ...ja, pattern: "particle choice for location" }),
-		null,
-		ja.quote
-	);
+	expect(grader.chat).toHaveBeenCalledTimes(1);
+	await learnGrammar(grade("ja", ja), null, ja.quote);
 	expect(practiceFor("ja", "")).toContain(ja.pattern);
 	expect(practiceFor("ja", "")).not.toContain(de.pattern);
 	expect(practiceFor("de", "")).toContain(de.pattern);
@@ -584,7 +585,7 @@ it("accepts only a quoted example in the final answer and never grades the learn
 	const data = JSON.parse(storage.get("ccez-llm-grammar-v2")!) as {
 		points: number;
 	}[];
-	expect(data.map((row) => row.points)).toEqual([2, 0]);
+	expect(data.map((row) => row.points)).toEqual([2, -12, 0]);
 	let posted = "";
 	await syncGrammar("mock", async (_url, opts) => {
 		posted = typeof opts?.body === "string" ? opts.body : "";
@@ -737,4 +738,150 @@ it("keeps the standalone UI test app's sample interests off the live server", as
 	} finally {
 		vi.unstubAllEnvs();
 	}
+});
+
+it("uses the function of a particle in the sentence even with a visible correction", async () => {
+	const change = {
+		quote: "箸に食べます",
+		fix: "箸で食べます",
+		pattern: "instrument marker for means"
+	};
+	const model = grade("ja", change);
+	await learnGrammar(
+		model,
+		"ja",
+		change.quote,
+		"\x60\x60\x60correction\n" + change.fix + "\n\x60\x60\x60"
+	);
+	expect(targets("ja").map((t) => t.pattern)).toEqual([change.pattern]);
+});
+
+it("ordinary English questions don't go to a grammar provider in live or historical review", async () => {
+	const state = createChatState();
+	const chat = activeChat(state);
+	const model = { chat: vi.fn() };
+	for (const lang of [null, "fr"]) {
+		chat.replyLang = lang;
+		for (const q of [
+			"What does my rental agreement say about pets?",
+			"How do I add a conditional breakpoint?",
+			"How do I change the subject?",
+			'What is "airplane mode"?'
+		]) {
+			expect(
+				questionInterest(lang, q, "The subject is up to you.")
+			).toBeUndefined();
+			await learnGrammar(model, lang, q);
+			stageMessage(state, q);
+			chat.messages.push({
+				...chat.messages.at(-1)!,
+				role: "assistant",
+				content: "The subject is up to you."
+			});
+		}
+		await reviewChats(model, [chat], vi.fn());
+	}
+	expect(model.chat).not.toHaveBeenCalled();
+	expect(
+		questionInterest(
+			null,
+			"Why does French use the subjunctive here?",
+			"It's obligatory."
+		)
+	).toBeDefined();
+	expect(questionInterest("fr", "Oblique?", "It is a case.")).toBeDefined();
+});
+
+it("preserves the selected occurrence in live and retained lookups, including follow-ups", () => {
+	const state = createChatState();
+	const chat = activeChat(state);
+	chat.replyLang = "fr";
+	stageMessage(state, "Bonjour");
+	const source = chat.messages.at(-1)!;
+	source.role = "assistant";
+	const quote = "que";
+	storage.set(
+		"ccez-llm-annotations-v1",
+		JSON.stringify({
+			[chat.id]: [
+				{
+					id: "note",
+					messageId: source.id,
+					quote,
+					at: 1,
+					comment: "",
+					answer: "what",
+					thread: [{ q: "Why?", a: "Relative." }]
+				}
+			]
+		})
+	);
+	for (const separator of [" ", "\n\n"]) {
+		source.content =
+			"J’espère que vous allez bien. " +
+			"Il fait beau. ".repeat(50) +
+			separator +
+			"Voici ce que je veux dire.";
+		const live = lookupInterest(
+			{
+				quote,
+				question: "",
+				lang: "fr",
+				context: paragraphForQuote(source.content, quote, 1, "prompt")
+			},
+			"what"
+		);
+		const old = reviewItems([chat]);
+		expect(live?.context?.replace(/[【】]/g, "")).toContain(
+			"ce que je veux dire"
+		);
+		expect(live?.context).not.toContain("espère");
+		expect(old.get("note")?.context).toBe(live?.context);
+		expect(old.get("note-0")?.context).toBe(live?.context);
+	}
+});
+
+it("awards credit for a correct use outside the first dozen interests", async () => {
+	vi.useFakeTimers();
+	noteInterest("fr", pattern);
+	vi.advanceTimersByTime(10);
+	for (const word of "one two three four five six seven eight nine ten eleven twelve".split(
+		" "
+	))
+		noteInterest("fr", "related practice " + word);
+	expect(grammarHistory("fr").at(-1)?.pattern).toBe(pattern);
+	await learnGrammar(grade("fr", success), "fr", success.quote);
+	expect(grammarHistory("fr").find((t) => t.pattern === pattern)?.score).toBe(
+		0
+	);
+});
+
+it("shares two turns of spacing across devices without recording unverified examples", async () => {
+	vi.useFakeTimers();
+	const server = new Map<string, { id: string }>();
+	const switchDevice = async () => {
+		const sync = () =>
+			syncGrammar("memory", async (_, opts) => {
+				if (typeof opts?.body !== "string") throw Error("expected JSON");
+				const rows = JSON.parse(opts.body) as { id: string }[];
+				for (const row of rows) server.set(row.id, row);
+				return Response.json([...server.values()]);
+			});
+		await sync();
+		storage.clear();
+		vi.advanceTimersByTime(100);
+		await sync();
+	};
+	noteInterest("fr", pattern);
+	await grammarPlan("fr").answered();
+	await switchDevice();
+	for (let i = 0; i < 2; i++) {
+		const plan = grammarPlan("fr");
+		expect(plan.note).toBe("");
+		await plan.answered();
+		await switchDevice();
+	}
+	expect(grammarPlan("fr").note).toContain(pattern);
+	expect(grammarHistory("fr")[0]?.exposed).toBeUndefined();
+	expect(grammarHistory("fr")[0]?.score).toBe(1);
 });

@@ -18,7 +18,9 @@ can sync over the owner’s private network.
   highlight aloud with a readings popup.
 - **Grammar practice in chat.** After a new message in a study language,
   the same provider checks your writing in the background. It skips
-  attachments, folded pastes and reruns. A proposed mistake must match a
+  attachments, folded pastes and reruns. An English question can still
+  teach a study interest when it asks about the language. Ambiguous
+  keywords alone in general English conversation don't qualify. A proposed mistake must match a
   visible correction or a separate proofread. Correct uses get checked
   for evidence of the whole rule. Up to three constructions can count per
   message. Proposed edits share one independent proofread. Explicit card
@@ -33,10 +35,12 @@ can sync over the owner’s private network.
   Old cards contribute saved construction names locally. Settings → Chat →
   Review past chats uses the current provider for excerpts from retained
   study messages, corrections and answered annotations on this device,
-  five at a time. It skips completed batches and never awards mastery.
+  five at a time. Lookups retain the selected occurrence in context. It skips completed batches and never awards mastery.
   Ordinary replies and news discussions can model a relevant construction
   alongside due vocabulary. Higher scores receive more turns, with
-  a two-reply rest. The shared service flags broad topics and related
+  a two-reply rest shared after sync. The service keeps the two most
+  recent suggestions or rests per language, separate from scores.
+  All active rules are eligible for credit when used correctly. The shared service flags broad topics and related
   rules so only concrete targets rotate and related rules are spaced
   apart. After a successful fresh reply the answering provider may check
   up to 4,000 characters of its prose for a verbatim example. An example

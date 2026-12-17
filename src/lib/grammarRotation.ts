@@ -1,5 +1,11 @@
 import { extractCorrection } from "./correction";
-import { practiceTargets, recordExposure, type Target } from "./grammarHistory";
+import {
+	practiceTargets,
+	recentTurns,
+	recordTurn,
+	recordExposure,
+	type Target
+} from "./grammarHistory";
 import { replyLanguageFor } from "./languages";
 import type { ChatProvider } from "./providers/types";
 
@@ -9,14 +15,11 @@ interface Rotation {
 	cost: Map<string, number>;
 }
 
-function read(key: string): Rotation {
+function read(key: string): Map<string, number> {
 	try {
 		const data = JSON.parse(localStorage.getItem(key) ?? "{}") as {
-			recent?: string[];
 			cost?: [string, number][];
 		};
-		// Older clients kept just the last two suggestions.
-		const recent: unknown = Array.isArray(data) ? data : data.recent;
 		const cost = new Map<string, number>();
 		for (const [label, value] of data.cost ?? []) {
 			if (
@@ -27,16 +30,9 @@ function read(key: string): Rotation {
 			)
 				cost.set(label, value);
 		}
-		return {
-			recent: Array.isArray(recent)
-				? (recent as unknown[])
-						.filter((x): x is string => typeof x === "string")
-						.slice(-2)
-				: [],
-			cost
-		};
+		return cost;
 	} catch {
-		return { recent: [], cost: new Map() };
+		return new Map();
 	}
 }
 
@@ -63,7 +59,7 @@ function choose(pool: Target[], { recent, cost }: Rotation) {
 }
 
 function advance(key: string, pool: Target[], target?: Target) {
-	const { recent, cost } = read(key);
+	const cost = read(key);
 	if (target)
 		cost.set(
 			target.pattern,
@@ -79,7 +75,6 @@ function advance(key: string, pool: Target[], target?: Target) {
 	localStorage.setItem(
 		key,
 		JSON.stringify({
-			recent: [...recent, target?.pattern ?? ""].slice(-2),
 			cost: next
 		})
 	);
@@ -163,7 +158,7 @@ export function grammarPlan(lang: string) {
 	const name = replyLanguageFor(lang);
 	const key = "ccez-llm-grammar-rest-" + lang;
 	const pool = practiceTargets(lang);
-	const state = read(key);
+	const state = { recent: recentTurns(lang), cost: read(key) };
 	const target = choose(pool, state);
 	let finished = false;
 	return {
@@ -173,10 +168,12 @@ export function grammarPlan(lang: string) {
 					"Skip it if it repeats a recent example or feels forced. Preserve the requested language, meaning, facts, quotes, level and format. Never announce the practice or explain the grammar unless asked."
 				: "",
 		answered: async (provider?: Model | null, reply = "") => {
-			if (finished || (!target && !state.recent.length)) return;
+			if (finished || !pool.length || (!target && !state.recent.some(Boolean)))
+				return;
 			finished = true;
 			try {
 				advance(key, pool, target);
+				recordTurn(lang, target?.pattern);
 				if (provider && target && reply)
 					await verifyExposure(provider, lang, target, reply, Date.now());
 			} catch {

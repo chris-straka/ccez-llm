@@ -7,10 +7,12 @@ import {
 	lookupInterest,
 	questionInterest,
 	safeExcerpt,
+	writingLanguage,
 	studyLanguage,
 	type Interest
 } from "./grammarInterests";
-import { identifyLangOffline, identifyLangShort } from "./langId";
+import { paragraphForQuote } from "./quote-match";
+import { aidDisplayText } from "./reading";
 import type { ChatProvider } from "./providers/types";
 
 const localKey = "ccez-llm-grammar-card-import-v1";
@@ -70,7 +72,7 @@ export function reviewItems(chats: Chat[]) {
 			const item = questionInterest(chat.replyLang, text, body);
 			if (item) items.set(message.id, item);
 			else {
-				const detected = identifyLangOffline(text) ?? identifyLangShort(text);
+				const detected = writingLanguage(text);
 				const lang = studyLanguage(
 					detected ?? (correction ? chat.replyLang : null)
 				);
@@ -90,7 +92,7 @@ export function reviewItems(chats: Chat[]) {
 		}
 		for (const note of loadDraftAnnotations(chat.id)) {
 			if (!note.answer) continue;
-			const context =
+			const source =
 				note.story?.title ??
 				chat.messages.find((m) => m.id === note.messageId)?.content ??
 				"";
@@ -98,7 +100,12 @@ export function reviewItems(chats: Chat[]) {
 				quote: note.quote,
 				question: note.comment,
 				lang: note.card?.lang ?? note.story?.lang ?? chat.replyLang,
-				context
+				context: paragraphForQuote(
+					aidDisplayText(source),
+					note.quote,
+					note.at,
+					"prompt"
+				)
 			};
 			const lookup = lookupInterest(query, note.answer, note.card);
 			if (lookup) items.set(note.id, lookup);

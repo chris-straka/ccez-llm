@@ -96,7 +96,45 @@ const journal = "ccez-llm-grammar-v2";
 // Reserved journal values, skipped by older clients. Preferences never
 // change the score or count as a demonstration of a rule.
 const HIDE = -10,
-	RESTORE = -11;
+	RESTORE = -11,
+	SUGGEST = -12,
+	REST = -13;
+
+const rotation = (r: Observation) => r.points === SUGGEST || r.points === REST;
+const newestFirst = (a: Observation, b: Observation) =>
+	b.at - a.at || b.id.localeCompare(a.id);
+
+function turns(lang: string) {
+	return read()
+		.filter((r) => r.lang === lang && rotation(r))
+		.sort(newestFirst)
+		.slice(0, 2);
+}
+
+export function recentTurns(lang: string) {
+	try {
+		return turns(lang)
+			.reverse()
+			.map((r) => (r.points === REST ? "" : r.pattern));
+	} catch {
+		return [];
+	}
+}
+
+export function recordTurn(lang: string, pattern?: string) {
+	const recent = turns(lang);
+	// Carry the previous label through a rest so no placeholder rule
+	// enters the shared vocabulary. Stop after two intervening replies.
+	const label = pattern ?? recent.find((r) => r.points === SUGGEST)?.pattern;
+	if (!label) return;
+	append(
+		lang,
+		label,
+		pattern ? SUGGEST : REST,
+		Math.max(Date.now(), (recent[0]?.at ?? 0) + 1)
+	);
+}
+
 const updates = new EventTarget();
 
 export function onGrammarChange(refresh: () => void) {
@@ -132,7 +170,8 @@ function parse(row: Local, now: number): Local[] {
 		!Number.isInteger(row.points) ||
 		!(row.seed
 			? row.points >= 1 && row.points <= 6
-			: row.points === HIDE ||
+			: rotation(row) ||
+				row.points === HIDE ||
 				row.points === RESTORE ||
 				row.points === -1 ||
 				row.points === 0 ||
@@ -196,7 +235,7 @@ function read(): Local[] {
 		: [];
 }
 
-// Limit labels sent for grading, never the pool that can be practised.
+// Limit reuse hints for new interests only. Grading needs the full practice pool.
 export function targets(lang: string): Target[] {
 	return practiceTargets(lang).slice(0, 12);
 }
@@ -225,7 +264,7 @@ export interface HistoryRow extends Target {
 export function grammarHistory(language?: string): HistoryRow[] {
 	try {
 		const rows = read()
-			.filter((r) => !language || r.lang === language)
+			.filter((r) => !rotation(r) && (!language || r.lang === language))
 			.sort(
 				(a, b) =>
 					a.at - b.at ||
@@ -329,6 +368,7 @@ export function noteInterest(
 		read().some(
 			(r) =>
 				r.points !== 0 &&
+				!rotation(r) &&
 				r.lang === lang &&
 				r.pattern.toLowerCase() === pattern &&
 				r.at >= since
@@ -396,8 +436,18 @@ export async function syncGrammar(
 			);
 			const rows = new Map(read().map((r) => [r.id, r]));
 			for (const row of incoming) rows.set(row.id, { ...row, sent: true });
+			// The server keeps only the last two turns in each language.
+			// Include newer offline turns made while the request was in flight.
+			const counts = new Map<string, number>();
+			for (const row of [...rows.values()].filter(rotation).sort(newestFirst)) {
+				const n = counts.get(row.lang) ?? 0;
+				if (n >= 2) rows.delete(row.id);
+				else counts.set(row.lang, n + 1);
+			}
 			store([...rows.values()]);
-			more = out.length === 256 && out.every((r) => rows.get(r.id)?.sent);
+			more =
+				out.length === 256 &&
+				out.every((r) => rows.get(r.id)?.sent || !rows.has(r.id));
 		} while (more);
 	} catch {
 		/* Keep unsent observations for the next foreground or online sync. */

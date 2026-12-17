@@ -193,9 +193,12 @@ export function locateQuoteRepeats(
 	return out;
 }
 
+const selectionNotice =
+	"The selected occurrence is inside 【】. Omit the markers in your answer.\n";
+
 function selectedContext(text: string, start: number, end: number): string {
 	return (
-		"The selected occurrence is inside 【】. Omit the markers in your answer.\n" +
+		selectionNotice +
 		(
 			text.slice(0, start) +
 			"【" +
@@ -204,6 +207,19 @@ function selectedContext(text: string, start: number, end: number): string {
 			text.slice(end)
 		).trim()
 	);
+}
+
+/** Preserve the occurrence chosen by paragraphForQuote even when a long
+ * paragraph must be shortened for the grammar request. */
+export function studyContext(context: string, quote: string) {
+	const marked = context.startsWith(selectionNotice);
+	const text = marked ? context.slice(selectionNotice.length) : context;
+	const at = marked
+		? text.indexOf("【")
+		: locateQuote([text], quote)?.startOffset;
+	if (at === undefined || at < 0) return "";
+	const start = Math.max(0, at - 125);
+	return text.slice(start, start + 400);
 }
 
 /**
