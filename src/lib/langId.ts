@@ -613,6 +613,24 @@ function stopCounts(tokens: string[]): Map<string, number> {
 	return counts;
 }
 
+/** A weak vote can corroborate a selected language on a short fragment.
+ * Do not let a reply preference alone classify unrecognized writing. */
+export function supportsWritingLanguage(text: string, code: string): boolean {
+	const counts = stopCounts(latinTokens(text));
+	const locale = STOP_WORDS.find(
+		(entry) => entry.lang.split("-")[0] === code
+	)?.lang;
+	if (!locale) return false;
+	const score = counts.get(locale) ?? 0;
+	return (
+		score > 0 && score === Math.max(...counts.values()) && !counts.get("en-US")
+	);
+}
+
+export const englishFunctionWords: ReadonlySet<string> = new Set(
+	STOP_WORDS.find((entry) => entry.lang === "en-US")?.words
+);
+
 /** Leading entry and its margin over the runner-up. */
 function leader(counts: Map<string, number>): {
 	lang: string | null;

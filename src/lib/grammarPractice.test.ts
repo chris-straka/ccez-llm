@@ -18,6 +18,7 @@ import { paragraphForQuote } from "./quote-match";
 import {
 	classifyInterests,
 	questionInterest,
+	writingStudyLanguage,
 	lookupInterest
 } from "./grammarInterests";
 import { reviewChats, reviewItems, importCardNames } from "./grammarReview";
@@ -52,7 +53,10 @@ function grade(
 		chat: vi.fn(async (messages: { content: unknown }[]) => {
 			const prompt = String(messages[0]?.content);
 			if (prompt.startsWith("Proofread"))
-				return { content: fix ?? "-", usage: null };
+				return {
+					content: fix ? String(messages[1]?.content).replace(quote, fix) : "-",
+					usage: null
+				};
 			if (prompt.startsWith("Check whether"))
 				return { content: quote, usage: null };
 			const row = [...prompt.matchAll(/(\d+): "([^"]+)"/g)].find(
@@ -766,6 +770,14 @@ it("ordinary English questions don't go to a grammar provider in live or histori
 			"What does my rental agreement say about pets?",
 			"How do I add a conditional breakpoint?",
 			"How do I change the subject?",
+			"What does my French rental agreement say about pets?",
+			"What's the subject of that German movie?",
+			"Why is the German government opposed to this agreement?",
+			"Check my lease agreement",
+			"Is this rental agreement valid?",
+			"Should I get a German shepherd?",
+			"My French Agreement",
+			"I like French music.",
 			'What is "airplane mode"?'
 		]) {
 			expect(
@@ -790,6 +802,146 @@ it("ordinary English questions don't go to a grammar provider in live or histori
 		)
 	).toBeDefined();
 	expect(questionInterest("fr", "Oblique?", "It is a case.")).toBeDefined();
+});
+
+it("keeps concise lesson follow-ups and separates the subject from the reply language", async () => {
+	for (const q of [
+		"Why is it conditional?",
+		"Why is this in the conditional?",
+		"Why is this oblique?",
+		"What does 'oblique' mean?",
+		"Explain conditional"
+	]) {
+		expect(
+			questionInterest("fr", q, "It marks an unconfirmed report.")?.lang
+		).toBe("fr");
+		expect(
+			questionInterest(
+				null,
+				q,
+				"It signals uncertainty.",
+				"Il serait déjà parti avec ses amis."
+			)?.lang
+		).toBe("fr");
+	}
+	const state = createChatState();
+	const chat = activeChat(state);
+	chat.replyLang = "fr";
+	expect(
+		questionInterest(
+			"fr",
+			"Why conditional?",
+			"It shows uncertainty.",
+			"In German, this is reported speech."
+		)?.lang
+	).toBe("de");
+	const q = "Why does German put the verb last after weil?";
+	const answer = "La proposition est subordonnée.";
+	stageMessage(state, q);
+	chat.messages.push({
+		...chat.messages.at(-1)!,
+		role: "assistant",
+		content: answer
+	});
+	const interest = questionInterest("fr", q, answer)!;
+	expect([...reviewItems([chat]).values()]).toEqual([interest]);
+	const rule = "verb final in subordinate clauses";
+	const model = {
+		chat: vi.fn().mockResolvedValue({
+			content: JSON.stringify({
+				items: [{ index: 0, language: "de", patterns: [rule] }]
+			})
+		})
+	};
+	await classifyInterests(model, [interest]);
+	expect(targets("de")[0]?.pattern).toBe(rule);
+	expect(targets("fr")).toEqual([]);
+});
+
+it("uses the reply preference only to resolve ambiguous writing", () => {
+	expect(writingStudyLanguage("Я читаю нову книжку.", "uk", null)).toBe("uk");
+	expect(
+		writingStudyLanguage("Ich warte hier, weil ich müde bin.", "fr", null)
+	).toBe("de");
+	expect(
+		writingStudyLanguage("Is this rental agreement valid?", "fr", null)
+	).toBe("");
+});
+
+it("matches a change to its clause when the same form also appears elsewhere", async () => {
+	const text = "Je va au marché et mon frère vont à la gare.";
+	const reply =
+		"\x60\x60\x60correction\nJe vais au marché et mon frère va à la gare.\n\x60\x60\x60";
+	const grades = [
+		{ quote: "vont", fix: "vais", pattern: "wrong clause pairing" },
+		{
+			quote: "va",
+			fix: "vais",
+			pattern: "first person singular verb agreement"
+		},
+		{
+			quote: "vont",
+			fix: "va",
+			pattern: "third person singular verb agreement"
+		}
+	].map((g) => ({ ...g, language: "fr", id: 0 }));
+	const model = {
+		chat: vi.fn().mockResolvedValue({ content: JSON.stringify({ grades }) })
+	};
+	await learnGrammar(model, "fr", text, reply);
+	expect(
+		targets("fr")
+			.map((t) => t.pattern)
+			.sort()
+	).toEqual(grades.slice(1).map((g) => g.pattern));
+});
+
+it("can credit two adjacent substitutions without crossing them", async () => {
+	const grades = [
+		{ quote: "chat", fix: "noirs", pattern: "incorrect pairing" },
+		{
+			quote: "chat",
+			fix: "chats",
+			pattern: "plural noun after plural article"
+		},
+		{
+			quote: "noir",
+			fix: "noirs",
+			pattern: "adjective agreement with plural noun"
+		}
+	].map((g) => ({ ...g, language: "fr", id: 0 }));
+	const model = {
+		chat: vi.fn().mockResolvedValue({ content: JSON.stringify({ grades }) })
+	};
+	await learnGrammar(
+		model,
+		"fr",
+		"Je vois les chat noir ici.",
+		"\x60\x60\x60correction\nJe vois les chats noirs ici.\n\x60\x60\x60"
+	);
+	expect(
+		targets("fr")
+			.map((t) => t.pattern)
+			.sort()
+	).toEqual(
+		grades
+			.slice(1)
+			.map((g) => g.pattern)
+			.sort()
+	);
+});
+
+it("keeps the tapped occurrence when the original paragraph contains identical brackets", () => {
+	const source =
+		"【例】駅【に】着く。" + "今日は晴れです。".repeat(65) + "彼に渡した。";
+	const context = paragraphForQuote(source, "に", 1, "prompt");
+	const item = lookupInterest(
+		{ quote: "に", lang: "ja", context, question: "" },
+		"to"
+	);
+	expect(item?.context).toContain("彼【に】渡した");
+	expect(item?.context).not.toContain("駅");
+	expect(paragraphForQuote(source, "に", 1)).toBe(source);
 });
 
 it("preserves the selected occurrence in live and retained lookups, including follow-ups", () => {

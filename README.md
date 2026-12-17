@@ -19,9 +19,11 @@ can sync over the owner’s private network.
 - **Grammar practice in chat.** After a new message in a study language,
   the same provider checks your writing in the background. It skips
   attachments, folded pastes and reruns. An English question can still
-  teach a study interest when it asks about the language. Ambiguous
-  keywords alone in general English conversation don't qualify. A proposed mistake must match a
-  visible correction or a separate proofread. Correct uses get checked
+  teach a study interest when it asks about the language. The subject
+  can differ from the reply language. Short follow-ups use the previous
+  answer for a local language hint. Ambiguous keywords alone in ordinary
+  English conversation don't qualify. Each proposed edit must match its
+  location in a visible correction or a separate proofread. Correct uses get checked
   for evidence of the whole rule. Up to three constructions can count per
   message. Proposed edits share one independent proofread. Explicit card
   lookups and questions can add a low-priority interest, including from

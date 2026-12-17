@@ -197,14 +197,18 @@ const selectionNotice =
 	"The selected occurrence is inside 【】. Omit the markers in your answer.\n";
 
 function selectedContext(text: string, start: number, end: number): string {
+	// Reserve the selection delimiters for this occurrence in the prompt.
+	// Headings and examples in the original can contain the same brackets.
+	const surrounding = (s: string) =>
+		s.replaceAll("【", "〔").replaceAll("】", "〕");
 	return (
 		selectionNotice +
 		(
-			text.slice(0, start) +
+			surrounding(text.slice(0, start)) +
 			"【" +
 			text.slice(start, end) +
 			"】" +
-			text.slice(end)
+			surrounding(text.slice(end))
 		).trim()
 	);
 }

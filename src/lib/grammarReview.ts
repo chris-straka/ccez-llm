@@ -7,7 +7,7 @@ import {
 	lookupInterest,
 	questionInterest,
 	safeExcerpt,
-	writingLanguage,
+	writingStudyLanguage,
 	studyLanguage,
 	type Interest
 } from "./grammarInterests";
@@ -69,13 +69,16 @@ export function reviewItems(chats: Chat[]) {
 			const text = message.content.trim();
 			if (!safeExcerpt(text) || !text) continue;
 			const { body, correction } = extractCorrection(next.content);
-			const item = questionInterest(chat.replyLang, text, body);
+			const prior = chat.messages[i - 1];
+			const item = questionInterest(
+				chat.replyLang,
+				text,
+				body,
+				prior?.role === "assistant" ? prior.content : ""
+			);
 			if (item) items.set(message.id, item);
 			else {
-				const detected = writingLanguage(text);
-				const lang = studyLanguage(
-					detected ?? (correction ? chat.replyLang : null)
-				);
+				const lang = writingStudyLanguage(text, chat.replyLang, correction);
 				if (
 					!lang ||
 					text === correction ||

@@ -219,7 +219,10 @@ export async function answerAsk(
 		void practiced.answered?.(provider, answer);
 		const question = ask.messages.at(-1)?.content ?? "";
 		void learnGrammar(provider, null, question);
-		learnInterest(provider, questionInterest(null, question, answer));
+		learnInterest(
+			provider,
+			questionInterest(null, question, answer, ask.messages.at(-2)?.content)
+		);
 		return { answer };
 	} catch (error) {
 		const failed = failureText(error);

@@ -114,8 +114,21 @@ export function correctionTokens(text: string): string[] {
  * runs, not tokens.
  */
 export function diffCorrection(before: string, after: string): CorrectionOp[] {
-	const a = correctionTokens(before);
-	const b = correctionTokens(after);
+	const ops: CorrectionOp[] = [];
+	diffTokens(correctionTokens(before), correctionTokens(after), (op) => {
+		const prev = ops[ops.length - 1];
+		if (prev && prev.type === op.type) prev.text += op.text;
+		else ops.push(op);
+	});
+	return ops;
+}
+
+/** Share the same alignment with grading, before display runs are merged. */
+export function diffTokens(
+	a: string[],
+	b: string[],
+	push: (op: CorrectionOp) => void
+) {
 	const n = a.length;
 	const m = b.length;
 	const lcs: number[][] = Array.from({ length: n + 1 }, () =>
@@ -129,14 +142,8 @@ export function diffCorrection(before: string, after: string): CorrectionOp[] {
 					: Math.max(lcs[i + 1]![j] ?? 0, lcs[i]![j + 1] ?? 0);
 		}
 	}
-	const ops: CorrectionOp[] = [];
 	let i = 0;
 	let j = 0;
-	const push = (op: CorrectionOp): void => {
-		const prev = ops[ops.length - 1];
-		if (prev && prev.type === op.type) prev.text += op.text;
-		else ops.push(op);
-	};
 	while (i < n && j < m) {
 		if (a[i] === b[j]) {
 			push({ type: "same", text: a[i]! });
@@ -158,7 +165,6 @@ export function diffCorrection(before: string, after: string): CorrectionOp[] {
 		push({ type: "ins", text: b[j]! });
 		j++;
 	}
-	return ops;
 }
 
 /** Escape for diff HTML (the render carries it raw via {@html}). */

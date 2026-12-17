@@ -8540,17 +8540,17 @@
 		const language = sentFrom.replyLang;
 		const correcting = sentFrom.correction;
 		const last = sentFrom.messages.at(-1);
-		const practiced = planPractice(
-			language,
-			baked,
-			last?.role === "assistant" ? last.content : ""
-		);
+		const previous = last?.role === "assistant" ? last.content : "";
+		const practiced = planPractice(language, baked, previous);
 		const onAnswered = (reply: string) => {
 			void practiced.answered?.(useMock ? null : grader, reply);
 			if (grader) {
 				void learnGrammar(grader, language, baked, correcting ? reply : "");
 				if (!useMock)
-					learnInterest(grader, questionInterest(language, baked, reply));
+					learnInterest(
+						grader,
+						questionInterest(language, baked, reply, previous)
+					);
 			}
 		};
 		// Native turns detach here and complete via turn-done (or the

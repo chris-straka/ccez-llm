@@ -1,9 +1,8 @@
 import { discovery, scorePattern, practiceTargets } from "./grammarHistory";
-import { extractCorrection } from "./correction";
-import { writingLanguage } from "./grammarInterests";
+import { correctionTokens, diffTokens, extractCorrection } from "./correction";
+import { writingStudyLanguage } from "./grammarInterests";
 import { replyLanguageFor } from "./languages";
 import type { ChatProvider } from "./providers/types";
-import { wordLanguage as base } from "./wordList.svelte";
 
 interface Grade {
 	language?: unknown;
@@ -30,6 +29,7 @@ async function record(
 		: [resultData];
 	// Share a blind proofread of the entire message across all proposed edits.
 	let proof: Promise<string> | undefined;
+	let match: ReturnType<typeof alignedCorrection> | undefined;
 	function proofread() {
 		return (proof ??= independent(
 			provider,
@@ -101,21 +101,12 @@ async function record(
 				return;
 			// Require the same edit in the visible correction, or independently
 			// proofread the original without revealing the proposed change or rule.
-			const corrected = letters(correction ?? (await proofread()));
-			if (
-				!corrected ||
-				corrected === letters(text) ||
-				occurrences(corrected, fix) <= occurrences(letters(text), fix) ||
-				occurrences(corrected, quote) >= occurrences(letters(text), quote)
-			)
-				return;
-		}
-		if (seen.has(pattern)) return;
-		if (!correct) {
-			const edit = letters(quote) + ">" + letters(String(fix));
-			if (seen.has(edit)) return;
+			match ??= alignedCorrection(text, correction ?? (await proofread()));
+			const edit = match(quote, fix);
+			if (!edit || seen.has(edit)) return;
 			seen.add(edit);
 		}
+		if (seen.has(pattern)) return;
 		seen.add(pattern);
 		scorePattern(lang, pattern, correct);
 	}
@@ -139,6 +130,64 @@ async function independent(
 		{ signal: AbortSignal.timeout(15000) }
 	);
 	return check.content.trim();
+}
+
+// Anchor both ends of a proposal to the same region of the visible
+// correction. A word that disappears in one clause can reappear in another.
+function alignedCorrection(original: string, corrected: string) {
+	const tokens = (s: string) =>
+		correctionTokens(letters(s).replace(/\p{Script=Thai}/gu, "$& "))
+			.map((t) => t.trim())
+			.filter(Boolean);
+	if (!corrected || corrected.length > 2000) return () => undefined;
+	const before = tokens(original);
+	const after = tokens(corrected);
+	const anchors = [{ i: 0, j: 0, changes: 0 }];
+	let i = 0,
+		j = 0,
+		changes = 0;
+	// A run of deletions and insertions is one replacement. Don't pair
+	// its source with a fix from the other side of an unchanged word.
+	const mark = () => {
+		const last = anchors.at(-1)!;
+		if (last.i === i && last.j === j) return;
+		// Equally long runs also allow individual adjacent substitutions.
+		if (i - last.i === j - last.j) {
+			for (let n = 1; n < i - last.i; n++) {
+				anchors.push({
+					i: last.i + n,
+					j: last.j + n,
+					changes: last.changes + 2 * n
+				});
+			}
+		}
+		anchors.push({ i, j, changes });
+	};
+	diffTokens(before, after, ({ type }) => {
+		if (type === "same") mark();
+		else changes++;
+		if (type !== "ins") i++;
+		if (type !== "del") j++;
+		if (type === "same") mark();
+	});
+	mark();
+	return (quote: string, fix: string) => {
+		const from = tokens(quote),
+			to = tokens(fix);
+		for (const start of anchors) {
+			if (
+				!from.every((t, k) => before[start.i + k] === t) ||
+				!to.every((t, k) => after[start.j + k] === t)
+			)
+				continue;
+			const end = anchors.find(
+				(a) => a.i === start.i + from.length && a.j === start.j + to.length
+			);
+			if (end && end.changes > start.changes)
+				return start.changes + ":" + end.changes;
+		}
+		return;
+	};
 }
 
 // Match whole words so a one-letter extension (a plural, for example)
@@ -186,17 +235,11 @@ export async function learnGrammar(
 		)
 			return;
 
-		// A language pill controls the reply. The writing can still be English.
-		const detected = writingLanguage(text);
-		if (detected && base(detected) === "en") return;
-		// Several languages share a script (Ukrainian/Russian, Japanese/
-		// Chinese). Use the selected language as a hypothesis for the
-		// grader to verify, never count evidence for a different language.
-		const lang = base(replyLang ?? detected ?? "");
-		const name = replyLanguageFor(lang)?.name;
-		if (!name || lang === "en") return;
-		const active = practiceTargets(lang).map((r) => r.pattern);
 		const correction = reply ? extractCorrection(reply).correction : null;
+		const lang = writingStudyLanguage(text, replyLang, correction);
+		const name = replyLanguageFor(lang)?.name;
+		if (!name) return;
+		const active = practiceTargets(lang).map((r) => r.pattern);
 		if (correction && !active.length && letters(correction) === letters(text))
 			return;
 
