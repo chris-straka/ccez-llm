@@ -1,7 +1,9 @@
 import { LANGUAGE_MENUS, replyLanguageFor } from "./languages";
 import { WORDS_SERVER } from "./wordList.svelte";
 
-interface Target {
+export interface Target {
+	related?: string[];
+	exposed?: number;
 	pattern: string;
 	score: number;
 	at: number;
@@ -85,7 +87,11 @@ interface Observation {
 	at: number;
 	seed: boolean;
 }
-type Local = Observation & { sent?: boolean };
+// Only the sync service supplies guidance. It never travels on upload.
+type Local = Observation & {
+	sent?: boolean;
+	guide?: { broad: boolean; related: string[] };
+};
 const journal = "ccez-llm-grammar-v2";
 
 function parse(row: Local, now: number): Local[] {
@@ -104,14 +110,39 @@ function parse(row: Local, now: number): Local[] {
 		!Number.isInteger(row.points) ||
 		!(row.seed
 			? row.points >= 1 && row.points <= 6
-			: row.points === -1 || row.points === 1 || row.points === 2) ||
+			: row.points === -1 ||
+				row.points === 0 ||
+				row.points === 1 ||
+				row.points === 2) ||
 		!Number.isSafeInteger(row.at) ||
 		now - row.at >= lifetime ||
 		row.at > now + 300000
 	)
 		return [];
 	const { id, lang, pattern, points, at, seed } = row;
-	return [{ id, lang, pattern, points, at, seed, sent: row.sent === true }];
+	const out: Local = {
+		id,
+		lang,
+		pattern,
+		points,
+		at,
+		seed,
+		sent: row.sent === true
+	};
+	if (
+		typeof row.guide?.broad === "boolean" &&
+		Array.isArray(row.guide.related)
+	) {
+		out.guide = {
+			broad: row.guide.broad,
+			related: row.guide.related.filter(
+				(name) =>
+					typeof name === "string" &&
+					(legacyLabels.has(name) || discovery(name) === name)
+			)
+		};
+	}
+	return [out];
 }
 
 function read(): Local[] {
@@ -141,7 +172,11 @@ function read(): Local[] {
 		: [];
 }
 
+// Limit labels sent for grading, never the pool that can be practised.
 export function targets(lang: string): Target[] {
+	return practiceTargets(lang).slice(0, 12);
+}
+export function practiceTargets(lang: string): Target[] {
 	try {
 		const scores = new Map<string, Target>();
 		const rows = read()
@@ -153,7 +188,19 @@ export function targets(lang: string): Target[] {
 					b.points - a.points ||
 					a.id.localeCompare(b.id)
 			);
+		const guidance = new Map(
+			rows.filter((r) => r.guide).map((r) => [r.pattern, r.guide])
+		);
 		for (const { pattern, at, points, seed } of rows) {
+			const guide = guidance.get(pattern);
+			if (guide?.broad) continue;
+			const current = scores.get(pattern);
+			// The assistant demonstrated the construction. Keep this completely
+			// separate from evidence about the learner's own writing.
+			if (!seed && points === 0) {
+				if (current) current.exposed = at;
+				continue;
+			}
 			const old = scores.get(pattern)?.score ?? 0;
 			// Two installations importing their prior scores do not add them together.
 			// A lookup can introduce a topic. It cannot make a previous
@@ -161,11 +208,18 @@ export function targets(lang: string): Target[] {
 			if (!seed && points === 1 && old > 0) continue;
 			const score = seed ? Math.max(old, points) : Math.min(6, old + points);
 			if (score <= 0) scores.delete(pattern);
-			else scores.set(pattern, { pattern, score, at });
+			else
+				scores.set(pattern, {
+					...current,
+					pattern,
+					score,
+					at,
+					...(guide?.related.length ? { related: guide.related } : {})
+				});
 		}
-		return [...scores.values()]
-			.sort((a, b) => b.score - a.score || b.at - a.at)
-			.slice(0, 12);
+		return [...scores.values()].sort(
+			(a, b) => b.score - a.score || b.at - a.at
+		);
 	} catch {
 		return [];
 	}
@@ -177,7 +231,8 @@ export function scorePattern(
 	pattern: string,
 	correct: boolean
 ): void {
-	if (correct && !targets(lang).some((t) => t.pattern === pattern)) return;
+	if (correct && !practiceTargets(lang).some((t) => t.pattern === pattern))
+		return;
 	append(lang, pattern, correct ? -1 : 2);
 }
 
@@ -194,20 +249,32 @@ export function noteInterest(
 	if (
 		read().some(
 			(r) =>
-				r.lang === lang && r.pattern.toLowerCase() === pattern && r.at >= since
+				r.points !== 0 &&
+				r.lang === lang &&
+				r.pattern.toLowerCase() === pattern &&
+				r.at >= since
 		)
 	)
 		return;
 	append(lang, pattern, 1);
 }
 
-function append(lang: string, pattern: string, points: number): void {
+export function recordExposure(lang: string, pattern: string, at: number) {
+	if (practiceTargets(lang).some((t) => t.pattern === pattern))
+		append(lang, pattern, 0, at);
+}
+function append(
+	lang: string,
+	pattern: string,
+	points: number,
+	at = Date.now()
+): void {
 	const rows = read();
 	rows.push({
 		id: crypto.randomUUID(),
 		lang,
 		pattern,
-		at: Date.now(),
+		at,
 		points,
 		seed: false
 	});

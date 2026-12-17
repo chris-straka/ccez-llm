@@ -619,7 +619,7 @@
 	import { importCardNames } from "$lib/grammarReview";
 	import { offerReview } from "$lib/grammarReview.svelte";
 	import { watchGrammar } from "$lib/grammarHistory";
-	import { practiceCompletion, useWordSource } from "$lib/weakSpots";
+	import { planPractice, useWordSource } from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
 	import {
 		cleanPhraseForm,
@@ -8540,13 +8540,13 @@
 		const language = sentFrom.replyLang;
 		const correcting = sentFrom.correction;
 		const last = sentFrom.messages.at(-1);
-		const practiced = practiceCompletion(
+		const practiced = planPractice(
 			language,
 			baked,
 			last?.role === "assistant" ? last.content : ""
 		);
 		const onAnswered = (reply: string) => {
-			practiced?.();
+			void practiced.answered?.(useMock ? null : grader, reply);
 			if (grader) {
 				void learnGrammar(grader, language, baked, correcting ? reply : "");
 				if (!useMock)
@@ -8560,6 +8560,7 @@
 				baked,
 				kept,
 				pasteFolds,
+				planned: practiced.note,
 				onAnswered,
 				config: nativeConfig,
 				system: nativeSystem
@@ -8584,6 +8585,7 @@
 				attachments: kept,
 				thinking: activeThinkingId(settings),
 				pasteFolds,
+				planned: practiced.note,
 				onAnswered,
 				// Haptic rumble as the reply starts arriving — only while
 				// its chat is still open. A mid-stream switch must not

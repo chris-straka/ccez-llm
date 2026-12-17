@@ -285,18 +285,18 @@ it("rejects an optional paraphrase and unrelated mastery without leaking the dia
 	}
 });
 
-it("rests each suggestion for two successful replies without awarding mastery", () => {
+it("rests each suggestion for two successful replies without awarding mastery", async () => {
 	scorePattern("fr", pattern, false);
 	const first = grammarPlan("fr");
 	expect(grammarPlan("fr").note).toContain(pattern);
-	first.answered();
+	await first.answered();
 	scorePattern("fr", "possessive relative pronoun", false);
 	const second = grammarPlan("fr");
 	expect(second.note).toContain("possessive relative pronoun");
-	second.answered();
+	await second.answered();
 	const third = grammarPlan("fr");
 	expect(third.note).toBe("");
-	third.answered();
+	await third.answered();
 	expect(grammarPlan("fr").note).toContain(pattern);
 	expect(targets("fr").map((row) => row.score)).toEqual([2, 2]);
 });
@@ -473,4 +473,110 @@ it("imports retained card labels locally and resumes review without re-sending c
 	expect(model.chat).toHaveBeenCalledTimes(3);
 	expect(JSON.stringify(model.chat.mock.calls[2])).toContain("Why être?");
 	expect(JSON.stringify(model.chat.mock.calls)).not.toContain(chat.id);
+});
+
+it("rotates through the full pool, weighting mistakes and spacing related rules even if suggestions go unused", async () => {
+	const labels = [
+		"subject inversion",
+		"agreement with plural subjects",
+		"adjective placement",
+		"object agreement",
+		"noun agreement",
+		"negative imperative",
+		"agreement after numerals",
+		"indirect commands",
+		"reported speech",
+		"habitual past",
+		"future intention",
+		"past possibility",
+		"restrictive negation",
+		"prepositional phrase"
+	];
+	const rows = labels.map((pattern, i) => ({
+		id: crypto.randomUUID(),
+		lang: "fr",
+		pattern,
+		points: i === 0 ? 2 : 1,
+		seed: false,
+		at: Date.now() - i,
+		guide: {
+			broad: i === 13,
+			related: i === 1 ? [labels[3]] : i === 3 ? [labels[1]] : []
+		}
+	}));
+	await syncGrammar("mock", async () => Response.json(rows));
+	const selected: number[] = [];
+	for (let i = 0; i < 84; i++) {
+		const plan = grammarPlan("fr");
+		const id = labels.findIndex((label) =>
+			plan.note.includes(JSON.stringify(label))
+		);
+		if (id >= 0) {
+			expect(selected.slice(-2)).not.toContain(id);
+			if (id === 1 || id === 3)
+				expect(selected.at(-1)).not.toBe(id === 1 ? 3 : 1);
+		}
+		selected.push(id);
+		await plan.answered();
+	}
+	expect(new Set(selected.filter((i) => i >= 0)).size).toBe(13);
+	expect(selected).not.toContain(13);
+	expect(selected.filter((i) => i === 0).length).toBeGreaterThan(
+		selected.filter((i) => i === 1).length
+	);
+	expect(targets("fr")[0]?.score).toBe(2);
+});
+
+it("accepts only a quoted example in the final answer and never grades the learner for it", async () => {
+	scorePattern("fr", pattern, false);
+	const model = {
+		chat: vi.fn().mockResolvedValue({
+			content: JSON.stringify({ rule: pattern, evidence: miss.fix }),
+			usage: null
+		})
+	};
+	const plan = grammarPlan("fr");
+	const reply = "Je crois que " + miss.fix + " ici.";
+	await plan.answered(model, reply);
+	await plan.answered(model, reply);
+	expect(model.chat).toHaveBeenCalledTimes(1);
+	expect(targets("fr")[0]?.score).toBe(2);
+	expect(targets("fr")[0]?.exposed).toBeTypeOf("number");
+	expect(storage.get("ccez-llm-grammar-v2")).not.toContain(reply);
+	const data = JSON.parse(storage.get("ccez-llm-grammar-v2")!) as {
+		points: number;
+	}[];
+	expect(data.map((row) => row.points)).toEqual([2, 0]);
+	let posted = "";
+	await syncGrammar("mock", async (_url, opts) => {
+		posted = typeof opts?.body === "string" ? opts.body : "";
+		return new Response(posted);
+	});
+	storage.clear();
+	await syncGrammar("mock", async () => new Response(posted));
+	expect(targets("fr")[0]?.exposed).toBeDefined();
+	scorePattern("fr", pattern, true);
+	scorePattern("fr", pattern, true);
+	expect(targets("fr")).toEqual([]);
+});
+
+it("does not count a missed suggestion, an invented quote or an example only in a correction", async () => {
+	for (const content of [
+		"{}",
+		JSON.stringify({ rule: "another function", evidence: "D’accord" }),
+		JSON.stringify({ rule: pattern, evidence: "acc" }),
+		JSON.stringify({ rule: pattern, evidence: miss.fix }),
+		"bad json"
+	]) {
+		storage.clear();
+		scorePattern("fr", pattern, false);
+		const model = { chat: vi.fn().mockResolvedValue({ content }) };
+		await grammarPlan("fr").answered(
+			model,
+			"D’accord.\n```correction\n" + miss.fix + "\n```"
+		);
+		expect(JSON.stringify(model.chat.mock.calls)).not.toContain(miss.fix);
+		expect(targets("fr")[0]?.exposed).toBeUndefined();
+		expect(grammarPlan("fr").note).toBe("");
+	}
 });

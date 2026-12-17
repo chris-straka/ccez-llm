@@ -30,11 +30,18 @@ can sync over the owner’s private network.
   study messages, corrections and answered annotations on this device,
   five at a time. It skips completed batches and never awards mastery.
   Ordinary replies and news discussions can model a relevant construction
-  alongside due vocabulary. Each suggested rule rests for two replies.
+  alongside due vocabulary. Higher scores receive more turns, with
+  a two-reply rest. The shared service flags broad topics and related
+  rules so only concrete targets rotate and related rules are spaced
+  apart. After a successful fresh reply the answering provider may check
+  up to 4,000 characters of its prose for a verbatim example. An example
+  records exposure, never mastery. Rotation continues even if a check
+  fails or the construction didn't fit.
   Grammar scores sync over the same private network as the vocabulary.
-  Only labels, timestamps, score changes and random event IDs sync.
+  Only labels, their practice guidance, timestamps, score changes,
+  exposure events and random event IDs sync.
   Offline changes retry on reconnect. The last 60 days of evidence feed
-  up to 12 active targets per language. Chats and corrections stay out
+  practice across active targets in each language. Chats and corrections stay out
   of the practice history.
 - **Speech throughout.** Voice readback with word tracking, per-sentence
   voice matching (Latin reads Italian, Sanskrit Hindi until dedicated

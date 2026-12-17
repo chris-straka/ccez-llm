@@ -15,7 +15,7 @@
  */
 import { learnInterest, questionInterest } from "./grammarInterests";
 import { learnGrammar } from "./grammarPractice";
-import { practiceCompletion, practiceForHistory } from "./weakSpots";
+import { planPractice, practiceForHistory } from "./weakSpots";
 import type { ChatMessage, ChatProvider } from "./providers/types";
 import { tauriBackendAvailable } from "./secrets";
 
@@ -80,8 +80,10 @@ export function readAsk(payload: unknown): QuickAsk | null {
 }
 
 /** What the provider gets: a line on where it was asked, then the thread. */
-export function askMessages(thread: AskTurn[]): ChatMessage[] {
-	const practice = practiceForHistory(null, thread);
+export function askMessages(
+	thread: AskTurn[],
+	practice = practiceForHistory(null, thread)
+): ChatMessage[] {
 	return [
 		{ role: "system", content: [SYSTEM, practice].filter(Boolean).join("\n") },
 		...thread.map((m) => ({ role: m.role, content: m.content }))
@@ -184,7 +186,7 @@ export async function answerAsk(
 		to(QUICK_ASK_FAILED_EVENT, { id: ask.id, text: failed });
 		return { failed };
 	}
-	const practiced = practiceCompletion(
+	const practiced = planPractice(
 		null,
 		ask.messages.at(-1)?.content ?? "",
 		ask.messages.at(-2)?.content
@@ -192,7 +194,7 @@ export async function answerAsk(
 	let streamed = "";
 	try {
 		const result = await provider.stream(
-			askMessages(ask.messages),
+			askMessages(ask.messages, practiced.note),
 			{
 				onToken: (text) => {
 					streamed += text;
@@ -214,7 +216,7 @@ export async function answerAsk(
 			[...ask.messages, { role: "assistant", content: answer }],
 			cited
 		);
-		practiced?.();
+		void practiced.answered?.(provider, answer);
 		const question = ask.messages.at(-1)?.content ?? "";
 		void learnGrammar(provider, null, question);
 		learnInterest(provider, questionInterest(null, question, answer));

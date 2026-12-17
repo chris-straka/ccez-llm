@@ -1372,14 +1372,15 @@ export function requestTurns(chat: Chat, turns: ChatMsg[]): ChatMsg[] {
 export function buildApiMessages(
 	chat: Chat,
 	systemPrompt: string,
-	excludeId?: ChatMsgId
+	excludeId?: ChatMsgId,
+	planned?: string
 ): ChatMessage[] {
 	const api: ChatMessage[] = [{ role: "system", content: systemPrompt }];
 	const { summary, turns } = selectHistoryWindow(chat, excludeId);
 	if (summary) api.push({ role: "system", content: summaryBlock(summary) });
 	const drill = drillContextBlock(chat);
 	if (drill) api.push({ role: "system", content: drill });
-	const practice = practiceForHistory(chat.replyLang, turns);
+	const practice = planned ?? practiceForHistory(chat.replyLang, turns);
 	if (practice) api.push({ role: "system", content: practice });
 	for (const m of requestTurns(chat, turns)) api.push(apiMessage(m));
 	return api;
@@ -1434,6 +1435,7 @@ export async function sendMessage(
 		attachments?: Attachment[] | undefined;
 		thinking?: string | undefined;
 		pasteFolds?: PasteFold[] | undefined;
+		planned?: string | undefined;
 		onAnswered?: ((reply: string) => void) | undefined;
 		onFirstToken?: (() => void) | undefined;
 		onToken?: (() => void) | undefined;
@@ -1471,6 +1473,7 @@ export async function sendMessage(
 		{
 			signal: opts.signal,
 			thinking: opts.thinking,
+			planned: opts.planned,
 			onAnswered: opts.onAnswered,
 			onFirstToken: opts.onFirstToken,
 			onToken: opts.onToken
@@ -1522,6 +1525,7 @@ export async function streamAssistantReply(
 	opts: {
 		signal?: AbortSignal | undefined;
 		thinking?: string | undefined;
+		planned?: string | undefined;
 		onAnswered?: ((reply: string) => void) | undefined;
 		onFirstToken?: (() => void) | undefined;
 		onToken?: (() => void) | undefined;
@@ -1595,7 +1599,12 @@ export async function streamAssistantReply(
 			{ signal: controller.signal, excludeId: replyId },
 			store
 		);
-		const apiMessages = buildApiMessages(chat, systemPrompt, replyId);
+		const apiMessages = buildApiMessages(
+			chat,
+			systemPrompt,
+			replyId,
+			opts.planned
+		);
 		const result = await provider.stream(
 			apiMessages,
 			{

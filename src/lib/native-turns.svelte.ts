@@ -97,6 +97,7 @@ export class NativeTurns {
 		{
 			chatId: ChatId;
 			replyId: ChatMsgId;
+
 			onAnswered?: ((reply: string) => void) | undefined;
 		}
 	>();
@@ -216,6 +217,7 @@ export class NativeTurns {
 		baked: string;
 		kept: Attachment[];
 		pasteFolds: PasteFold[];
+		planned?: string | undefined;
 		onAnswered?: ((reply: string) => void) | undefined;
 		config: NativeTurnConfig;
 		system: string;
@@ -230,7 +232,8 @@ export class NativeTurns {
 		if (!opened) return;
 		const history = nativeHistoryInput(
 			this.chatById(opened.chatId),
-			opened.replyId
+			opened.replyId,
+			opts.planned
 		);
 		if (stuck) this.deps.scrollAfterRender();
 		await this.start(

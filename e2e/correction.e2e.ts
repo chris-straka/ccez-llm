@@ -173,6 +173,8 @@ test("with Correct off, a background grammar check shapes a later French chat af
 	);
 	expect(turns[1]?.join(" ")).toContain(pattern);
 	expect(turns[1]?.join(" ")).not.toContain(quote);
-	expect(checks).toHaveLength(2);
+	await expect.poll(() => checks.length).toBe(3);
+	expect(checks[2]?.[0]).toContain("Inspect the assistant");
+	expect(checks[2]?.[1]).toBe("Prends soin de toi !");
 	expect(checks[1]?.[0]).not.toContain(pattern);
 });

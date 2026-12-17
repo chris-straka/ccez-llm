@@ -122,28 +122,34 @@ function practiceLanguage(
 	return lang && base(lang) !== "en" ? base(lang) : null;
 }
 
-/** Capture the suggestion before the asynchronous reply can change
- * the active chat, grades or selected language. Only advance on success. */
-export function practiceCompletion(
+/** Freeze the actual prompt and its completion callback together. */
+export function planPractice(
 	replyLang: string | null,
 	lastUser: string,
 	previous = ""
 ) {
 	const lang = practiceLanguage(replyLang, lastUser, previous);
-	return lang ? grammarPlan(lang).answered : undefined;
+	const grammar = lang ? grammarPlan(lang) : null;
+	const items =
+		lang && wordSource
+			? dueItems(
+					lang,
+					wordSource.statuses,
+					wordSource.review,
+					Date.now() / 1000
+				)
+			: [];
+	return {
+		note: [lang ? practiceNote(lang, items) : "", grammar?.note]
+			.filter(Boolean)
+			.join("\n"),
+		answered: grammar?.answered
+	};
 }
-
 export function practiceFor(
 	replyLang: string | null,
 	lastUser: string,
 	previous = ""
-): string {
-	const lang = practiceLanguage(replyLang, lastUser, previous);
-	if (!lang) return "";
-	const items = wordSource
-		? dueItems(lang, wordSource.statuses, wordSource.review, Date.now() / 1000)
-		: [];
-	return [practiceNote(lang, items), grammarPlan(lang).note]
-		.filter(Boolean)
-		.join("\n");
+) {
+	return planPractice(replyLang, lastUser, previous).note;
 }

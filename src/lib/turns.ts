@@ -212,7 +212,8 @@ export interface NativeHistoryInput {
  */
 export function nativeHistoryInput(
 	chat: Chat | undefined,
-	excludeId: ChatMsgId | null
+	excludeId: ChatMsgId | null,
+	planned?: string
 ): NativeHistoryInput {
 	const empty: NativeHistoryInput = {
 		messages: [],
@@ -228,7 +229,7 @@ export function nativeHistoryInput(
 	const messages = turnHistory(requestTurns(chat, turns));
 	const drill = drillContextBlock(chat);
 	if (drill) messages.unshift({ role: "system", content: drill });
-	const practice = practiceForHistory(chat.replyLang, turns);
+	const practice = planned ?? practiceForHistory(chat.replyLang, turns);
 	if (practice) messages.unshift({ role: "system", content: practice });
 	if (summary && fold.length === 0)
 		messages.unshift({ role: "system", content: summaryBlock(summary) });
