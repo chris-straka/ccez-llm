@@ -931,7 +931,7 @@ it("can credit two adjacent substitutions without crossing them", async () => {
 	);
 });
 
-it("keeps the tapped occurrence when the original paragraph contains identical brackets", () => {
+it("checks the tapped occurrence even when the original paragraph contains identical brackets", async () => {
 	const source =
 		"【例】駅【に】着く。" + "今日は晴れです。".repeat(65) + "彼に渡した。";
 	const context = paragraphForQuote(source, "に", 1, "prompt");
@@ -942,6 +942,25 @@ it("keeps the tapped occurrence when the original paragraph contains identical b
 	expect(item?.context).toContain("彼【に】渡した");
 	expect(item?.context).not.toContain("駅");
 	expect(paragraphForQuote(source, "に", 1)).toBe(source);
+	const rule = "recipient particle with transfer verbs";
+	for (const evidence of ["に", "駅に着く", "彼【に】渡した"]) {
+		const provider = {
+			chat: vi
+				.fn()
+				.mockResolvedValueOnce({
+					content: JSON.stringify({
+						items: [
+							{ index: 0, language: "ja", check: false, patterns: [rule] }
+						]
+					})
+				})
+				.mockResolvedValueOnce({
+					content: JSON.stringify({ approved: [{ id: 0, evidence }] })
+				})
+		};
+		await classifyInterests(provider, [item!]);
+		expect(targets("ja").length).toBe(evidence.includes("渡した") ? 1 : 0);
+	}
 });
 
 it("preserves the selected occurrence in live and retained lookups, including follow-ups", () => {

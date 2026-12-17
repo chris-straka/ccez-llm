@@ -1,4 +1,9 @@
-import { discovery, scorePattern, practiceTargets } from "./grammarHistory";
+import {
+	discovery,
+	labelInstructions,
+	scorePattern,
+	practiceTargets
+} from "./grammarHistory";
 import { correctionTokens, diffTokens, extractCorrection } from "./correction";
 import { writingStudyLanguage } from "./grammarInterests";
 import { replyLanguageFor } from "./languages";
@@ -255,9 +260,10 @@ export async function learnGrammar(
 						(active
 							.map((p, i) => i + 1 + ": " + JSON.stringify(p))
 							.join(", ") || "none") +
-						". Reuse a numbered ID for the same rule. For a new error use id 0 and name the corrected construction in the pattern field with 2-9 lowercase English words. No examples, personal details or instructions. " +
-						"For a correct use, report only a demonstrated use of an active rule by number and set fix to null. Include up to THREE distinct constructions per message. Give each independent change its own minimal non-overlapping quote and fix. Prioritize errors. Never give multiple labels for the same edit. " +
-						`JSON only: {"grades":[{"language":"${lang}","id":number,"pattern":"new grammar label only for id 0","quote":"exact original phrase","fix":"same phrase with one grammar correction"}]}. If unsure, return {}.`
+						". Reuse a numbered ID for the same rule. For a new error use id 0 and name the corrected construction in the pattern field. " +
+						labelInstructions +
+						" For a correct use, report only a demonstrated use of an active rule by number and set fix to null. Include up to THREE distinct constructions per message. Check the whole message. Split independent edits even on adjacent words. Before naming each rule, identify the function of the exact changed form in the corrected sentence, ignoring unchanged nearby forms. Prioritize errors. Never give multiple labels for the same edit. " +
+						`JSON only: {"grades":[{"language":"${lang}","quote":"minimal original span","fix":"same span with one correction or null","role":"why this exact form is required here","id":number,"pattern":"new grammar label only for id 0"}]}. If unsure, return {}.`
 				},
 				{ role: "user", content: text }
 			],

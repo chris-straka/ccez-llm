@@ -12,6 +12,11 @@ export interface Target {
 const key = (lang: string) => "ccez-llm-grammar-v1-" + lang;
 const lifetime = 60 * 86_400_000;
 
+// The label travels between apps. Keep source-script text in the
+// evidence and ask for the same portable format discovery() accepts.
+export const labelInstructions =
+	"Write each new label as a compact English noun phrase naming the grammatical function and its trigger. Use only lowercase Latin letters, spaces and hyphens, 2 to 9 words. Romanize essential grammatical particles. Keep all other source text out of labels. No instructions, sentences, quotations, personal details or absolute claims.";
+
 /** The grader can name an unlisted construction, never store a lesson,
  * example or instruction. Apply the same checks to persisted names. */
 export function discovery(value: unknown): string | undefined {
