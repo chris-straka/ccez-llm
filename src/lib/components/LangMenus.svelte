@@ -38,7 +38,7 @@ owns the row markup and its surfaces. -->
 		highlightCode?: string | null;
 		previewing: boolean;
 		actions: LangMenusActions;
-		/** Available activities stay together when the row wraps. */
+		/** Available activities follow the language choices. */
 		trailing?: Snippet | undefined;
 	}
 
@@ -152,6 +152,11 @@ owns the row markup and its surfaces. -->
 		width: 100%;
 		gap: 0.65rem 1rem;
 	}
+	/* Give the native activities their own line, even when Music is
+	the only one available. The web preview only has a News shortcut. */
+	:global(.app[data-shell="tauri"]) .lang-menus :global(.study-modes) {
+		flex-basis: 100%;
+	}
 	.lang-menu > button,
 	.lang-menus :global(.study-modes button) {
 		display: inline-flex;
@@ -233,7 +238,6 @@ owns the row markup and its surfaces. -->
 		font-size: clamp(0.84rem, 3.8vw, 1rem);
 	}
 	:global(.app[data-android]) .regions {
-		flex-basis: 100%;
 		gap: 0.3rem;
 	}
 	:global(.app[data-android]) .lang-menu > button,
