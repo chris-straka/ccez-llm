@@ -1,10 +1,5 @@
-<!-- Empty-chat hero: greeting, mock-provider note, and the pills
-slot (phones render LangMenus here; the composer dock site is a
-separate call). The page owns emptiness and the pills; this component
-owns the hero markup and its surfaces. Pills cross as a children
-snippet so their props stay with their own usage, not drilled
-through the hero. In news mode the welcome text goes away and the
-pills become the top rail above the story cards. -->
+<!-- On a fresh chat the language menus sit below the greeting. They
+move to the top of the thread when News or Listen opens. -->
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { fade } from "svelte/transition";
@@ -84,18 +79,24 @@ pills become the top rail above the story cards. -->
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 0.6rem;
-		padding: 1rem 0.5rem;
+		gap: 1.25rem;
+		padding: 1rem 0;
 		align-self: center;
 		width: 100%;
 		max-width: min(100%, calc(var(--chat-width, 36) * 1rem));
 		box-sizing: border-box;
+	}
+	/* Shrink the wrapper on short screens so its contents overflow
+	downward into the thread scroller, never above its origin. */
+	.empty-state:not(.news-mode) {
+		min-height: 0;
 	}
 	/* News mode drops the greeting, so the pill rail becomes first
 	content: stand it off the drag strip like the first article
 	(browser strip, shell strip taller by its padding). */
 	.empty-state.news-mode {
 		margin-top: 1.75rem;
+		gap: 0.6rem;
 		/* Headlines browse wider than a chat column reads: up to three
 		cards across on a laptop, never narrower than the chat. */
 		max-width: min(100%, max(calc(var(--chat-width, 36) * 1rem), 68rem));
@@ -111,9 +112,10 @@ pills become the top rail above the story cards. -->
 		margin: 0;
 		text-align: center;
 		text-wrap: balance;
-		font-size: 1.65rem;
-		font-weight: 650;
-		letter-spacing: -0.01em;
+		font-size: clamp(1.65rem, 1.5rem + 0.5vw, 2rem);
+		line-height: 1.2;
+		font-weight: 600;
+		letter-spacing: -0.025em;
 		/* Welcome text is chrome, not content: never selectable. */
 		user-select: none;
 		-webkit-user-select: none;

@@ -7,6 +7,7 @@ sheet anchor, the active code, and every behavior; this component
 owns the row markup and its surfaces. -->
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import ActionIcon from "./ActionIcon.svelte";
 	import {
 		LANGUAGE_MENUS,
 		menuSections,
@@ -37,7 +38,7 @@ owns the row markup and its surfaces. -->
 		highlightCode?: string | null;
 		previewing: boolean;
 		actions: LangMenusActions;
-		/** Ways in (news, listening, music) at the row's end, after a rule (owner, 2026-11-05: not a lone button under it). */
+		/** Available activities stay together when the row wraps. */
 		trailing?: Snippet | undefined;
 	}
 
@@ -69,299 +70,221 @@ owns the row markup and its surfaces. -->
 	inert={previewing}
 	bind:this={root}
 >
-	{#each LANGUAGE_MENUS as menu (menu.id)}
-		{@const sections = menuSections(menu)}
-		<div class="lang-menu">
-			<button
-				type="button"
-				aria-haspopup="true"
-				aria-expanded={openId === menu.id}
-				title="Reply in a {menu.label.toLowerCase()} language"
-				onclick={(e) => actions.toggle(menu.id, e.currentTarget)}
-			>
-				<span aria-hidden="true">{menu.marker}</span>
-				{menu.label}
-			</button>
-			{#if openId === menu.id}
-				<!-- The open list escapes the thread scroller as a fitted
-				fixed sheet (left/top/max-height ride inline from the
-				pill rect): in-flow it would clip past the scroller box.
-				Every list drops under its pill, capped with a scroll. -->
-				<div
-					class="lang-list"
-					class:lang-list-fixed={anchor !== null}
-					class:lang-list-drop={anchor !== null}
-					role="menu"
-					style={anchor
-						? `left: ${anchor.left}px; max-height: ${anchor.maxH}px; top: ${anchor.top}px;`
-						: undefined}
+	<div class="regions">
+		{#each LANGUAGE_MENUS as menu (menu.id)}
+			{@const sections = menuSections(menu)}
+			<div class="lang-menu">
+				<button
+					type="button"
+					aria-haspopup="menu"
+					class:current={menu.languages.some(
+						(lang) => lang.code === activeCode
+					)}
+					aria-expanded={openId === menu.id}
+					title="Reply language · {menu.label}"
+					onclick={(e) => actions.toggle(menu.id, e.currentTarget)}
 				>
-					<!-- Menu-click clears only languages without a number key
-					(keyed ones clear by repeating the key). -->
-					{#each [sections.top, sections.rest] as group, g (g)}
-						{#if g === 1 && sections.top.length > 0 && group.length > 0}
-							<span class="lang-sep" role="separator"></span>
-						{/if}
-						{#each group as lang (lang.code)}
-							{@const quickKey = quickKeyFor(
-								lang.code,
-								currentPlatform().isMac
-							)}
-							<button
-								type="button"
-								role="menuitem"
-								class:selected={activeCode === lang.code}
-								class:typed={highlightCode === lang.code}
-								data-lang={lang.code}
-								title={quickKey && tauriBackendAvailable()
-									? `${lang.name} (${quickKey})`
-									: lang.name}
-								onclick={() => actions.pick(lang)}
-								onpointerenter={() => actions.hover?.(lang)}
-								onfocus={() => actions.hover?.(lang)}
-							>
-								<span class="badge" aria-hidden="true">{lang.badge}</span>
-								{lang.name}
-							</button>
+					{menu.label}
+					<ActionIcon kind="fold" />
+				</button>
+				{#if openId === menu.id}
+					<!-- Keep the list outside the thread's scroll clip. -->
+					<div
+						class="lang-list"
+						class:lang-list-fixed={anchor !== null}
+						class:lang-list-drop={anchor !== null}
+						role="menu"
+						style={anchor
+							? `--menu-left: ${anchor.left}px; max-height: ${anchor.maxH}px; top: ${anchor.top}px;`
+							: undefined}
+					>
+						<!-- Repeat a number key to clear a keyed language. -->
+						{#each [sections.top, sections.rest] as group, g (g)}
+							{#if g === 1 && sections.top.length > 0 && group.length > 0}
+								<span class="lang-sep" role="separator"></span>
+							{/if}
+							{#each group as lang (lang.code)}
+								{@const quickKey = quickKeyFor(
+									lang.code,
+									currentPlatform().isMac
+								)}
+								<button
+									type="button"
+									role="menuitem"
+									class:selected={activeCode === lang.code}
+									class:typed={highlightCode === lang.code}
+									data-lang={lang.code}
+									title={quickKey && tauriBackendAvailable()
+										? `${lang.name} (${quickKey})`
+										: lang.name}
+									onclick={() => actions.pick(lang)}
+									onpointerenter={() => actions.hover?.(lang)}
+									onfocus={() => actions.hover?.(lang)}
+								>
+									<span class="badge" aria-hidden="true">{lang.badge}</span>
+									{lang.name}
+								</button>
+							{/each}
 						{/each}
-					{/each}
-				</div>
-			{/if}
-		</div>
-	{/each}
+					</div>
+				{/if}
+			</div>
+		{/each}
+	</div>
 	{#if trailing}
-		<span class="row-rule" aria-hidden="true"></span>
-		<!-- A phone puts these on their own line under the pills; an open
-		language sheet drops over them. Elsewhere the wrapper is invisible
-		to layout and they end the row. -->
-		<div class="row-end">{@render trailing()}</div>
+		{@render trailing()}
 	{/if}
 </div>
 
 <style>
-	/* Four region menus share one row on a phone, tighter chrome;
-	the ways in (News, Listen, Music) wrap onto a line of their own
-	under them, centred (owner, 2026-11-19: on one row the last two
-	didn't fit). An open sheet drops over that line (z-index 60). */
-	:global(.app[data-android]) .lang-menus {
+	.lang-menus,
+	.regions,
+	.lang-menus :global(.study-modes) {
+		display: flex;
 		flex-wrap: wrap;
 		justify-content: center;
-		gap: 0.4rem;
+		gap: 0.45rem;
 	}
-	:global(.app[data-android]) .row-rule {
-		display: none;
+	.lang-menus {
+		/* The row keeps the same scale as the other study controls. */
+		container: languages / inline-size;
+		font-size: calc(0.92rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
+		width: 100%;
+		gap: 0.65rem 1rem;
 	}
-	.row-end {
-		display: contents;
-	}
-	:global(.app[data-android]) .row-end {
-		display: flex;
-		flex-basis: 100%;
+	.lang-menu > button,
+	.lang-menus :global(.study-modes button) {
+		display: inline-flex;
+		align-items: center;
 		justify-content: center;
+		gap: 0.35em;
+		min-height: 2.5rem;
+		padding: 0.5em min(0.62em, 1rem);
+		border: 1px solid transparent;
+		border-radius: 0.8rem;
+		background: var(--bg-wash);
+		color: var(--ink);
+		font: inherit;
+		/* Keep the longest label inside even a single-column layout. */
+		font-size: min(1em, 14cqi);
+		font-weight: 500;
+		line-height: 1.25;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background-color 150ms ease,
+			border-color 150ms ease;
 	}
-	/* Their own line has no pill beside them to stretch to: the pills'
-	height and padding, so both lines read as one set. */
-	:global(.app[data-android]) .row-end :global(.study-modes button) {
-		height: auto;
-		/* A grid button gets no text line: the pills' line height stands in. */
-		min-height: calc(0.75rem * 1.2 + 0.6rem + 2px);
-		font-size: 0.75rem;
-		line-height: normal;
-		padding: 0.3rem 0.7rem;
+	.lang-menu > button :global(.action-glyph) {
+		height: 0.85em;
+		color: var(--dim);
+		transition: transform 150ms ease;
 	}
-	/* The emoji's own line box mustn't size the button (as the pills'). */
-	:global(.app[data-android]) .row-end :global(.study-modes button span) {
-		display: inline-block;
-		line-height: 1;
+	.lang-menu > button[aria-expanded="true"] :global(.action-glyph) {
+		transform: rotate(180deg);
 	}
-	/* The hero row on a phone takes the screen's width (a hair of
-	margin), or the pills clip off both edges at 360px. */
-	:global(.app[data-android] .empty-state) .lang-menus {
-		width: calc(100% - 1rem);
+	.lang-menus :global(.study-modes button) {
+		background: transparent;
+		border-color: var(--line);
 	}
-	/* The row slots under the hero on every platform (no dock
-	anymore): kill the empty-screen auto margin and its padding —
-	the empty-state gap owns the rhythm now. */
-	:global(.empty-state) .lang-menus {
-		margin-top: 0.25rem;
-		padding: 0;
+	.lang-menus :global(.study-modes .action-glyph) {
+		height: 1.05em;
 	}
-	/* Under-hero pills open downward. Fixed sheets (below) are
-	exempt: their top rides inline or centers. */
-	:global(.empty-state) .lang-menu .lang-list:not(.lang-list-fixed) {
-		top: calc(100% + 0.35rem);
-		bottom: auto;
+	.lang-menu > button.current,
+	.lang-menus :global(.study-modes button[aria-selected="true"]) {
+		background: var(--hl);
+		border-color: var(--accent);
 	}
-	/* The open sheet escapes the thread scroller as a fitted fixed
-	panel (left/top/max-height ride inline from the pill rect):
-	the scroller clips anything past its box, which read as five
-	languages cut by a rectangle. Every list drops under its pill
-	(.lang-list-drop); long ones cap at max-height and scroll. The
-	list never sets a top/bottom pair (an over-constrained fixed
-	box stretches full-band and reads as a massive empty panel). */
-	.lang-menu .lang-list-fixed {
-		position: fixed;
-		top: auto;
-		bottom: auto;
-		left: auto;
-		right: auto;
-		z-index: 60;
-		overflow-y: auto;
+	.lang-menu > button:hover,
+	.lang-menu > button[aria-expanded="true"],
+	.lang-menus :global(.study-modes button:hover) {
+		border-color: var(--line-hover);
 	}
-	.lang-menu .lang-list-fixed.lang-list-drop {
-		transform: none;
+	.lang-menu > button:focus-visible,
+	.lang-menus :global(.study-modes button:focus-visible) {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.lang-menu > button,
+		.lang-menu > button :global(.action-glyph),
+		.lang-menus :global(.study-modes button) {
+			transition: none;
+		}
+	}
+	/* Wrap into pairs at large text sizes instead of orphaning Classics. */
+	@container languages (width < 25em) {
+		:global(.app:not([data-android])) .regions {
+			display: grid;
+			grid-template-columns: repeat(2, 1fr);
+		}
+		:global(.app:not([data-android])) .lang-menu > button {
+			width: 100%;
+		}
+	}
+	@container languages (width < 13.5em) {
+		:global(.app:not([data-android])) .regions {
+			grid-template-columns: 1fr;
+		}
+	}
+	/* On phones the four menus share the first line, activities the
+	second. Keep the touch height even on the narrowest screens. */
+	:global(.app[data-android]) .lang-menus {
+		font-size: clamp(0.84rem, 3.8vw, 1rem);
+	}
+	:global(.app[data-android]) .regions {
+		flex-basis: 100%;
+		gap: 0.3rem;
+	}
+	:global(.app[data-android]) .lang-menu > button,
+	:global(.app[data-android]) .lang-menus :global(.study-modes button) {
+		min-height: 2.75rem;
 	}
 	:global(.app[data-android]) .lang-menu > button {
-		font-size: 0.75rem;
-		padding: 0.3rem 0.55rem;
-		white-space: nowrap;
+		gap: 0.2em;
+		padding-inline: clamp(0.26em, 4vw - 0.5rem, 0.6em);
 	}
-	/* Narrow phones (S24 is 360 CSS px): four pills plus gaps overrun
-	by ~16px, clipping Classics half off-screen — and a clipped pill
-	anchors its sheet from a rect the user can't see. Tighten gaps
-	and padding instead of scrolling or renaming; wider phones keep
-	the roomier row above. */
-	@media (max-width: 380px) {
-		:global(.app[data-android]) .lang-menus {
-			gap: 0.2rem;
-		}
-		:global(.app[data-android]) .lang-menu > button {
-			padding: 0.3rem 0.35rem;
-		}
-	}
-	.lang-menus {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		flex-wrap: wrap;
-	}
-	.lang-menus {
-		width: calc(100% - 2.4rem);
-		/* Pills grow with the text (half its rate): the row widens with them. */
-		max-width: calc(
-			var(--chat-width, 36) * 1rem * max(1, 0.5 + 0.5 * var(--font-scale, 1))
-		);
-		margin-left: auto;
-		margin-right: auto;
-		box-sizing: border-box;
-	}
-	:global(main.empty) .lang-menus {
-		justify-content: center;
-	}
-	.row-rule {
-		flex-shrink: 0;
-		width: 1px;
-		height: 1.3rem;
-		background: #c7c7cc;
-		background: var(--line);
-	}
-	/* No row-level fade here: hovering open space inside the row lit
-	every button at once and the opacity shimmer read as movement.
-	Each pill answers only for itself (border-color on
-	.lang-menu > button:hover below); the row stays put on all
-	platforms. Touch layouts untouched. */
+
+	/* A sheet escapes the scrolling thread. The page fits its left
+	edge and caps its height to the available space under the menu. */
 	.lang-menu {
 		position: relative;
 	}
-	.lang-menu > button {
-		font-size: calc(0.82rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
-		border: 1px solid #c7c7cc;
-		border-color: var(--line);
-		border-radius: 10px;
-		background: none;
-		cursor: pointer;
-		padding: 0.4rem 0.8rem;
-		color: #1c1c1e;
-		color: var(--ink);
-		transition: border-color 0.15s ease;
-	}
-	/* The marker's emoji font must not size the pill: WebKit gives an
-	emoji-presentation sequence (🏛️) a taller line box than plain
-	emoji, which lifted Classics off the row. */
-	.lang-menu > button > span {
-		display: inline-block;
-		line-height: 1;
-	}
-	.lang-menu > button:hover {
-		border-color: #1c1c1e;
-		border-color: var(--strong);
-	}
 	.lang-list {
 		position: absolute;
-		z-index: 40;
-		/* Desktop opens upward over the composer, never down past it
-		(phones override below: their pills hang under the hero). */
-		bottom: calc(100% + 0.35rem);
+		top: calc(100% + 0.35rem);
 		left: 0;
-		/* Shrink-wrap the longest name: a fixed min-width leaves dead
-		space right of every short option and pushes right-edge menus
-		(like African) off-screen. */
-		min-width: 0;
-		width: max-content;
-		max-width: calc(100vw - 1rem);
-		/* Full extent, never a scrollbar: the longest menu is 21 items
-		and the list opens upward over the messages. */
+		z-index: 60;
 		display: flex;
 		flex-direction: column;
+		width: max-content;
+		max-width: calc(100vw - 1rem);
 		padding: 0.3rem;
-		border: 1px solid #c7c7cc;
-		border-color: var(--line);
-		border-radius: 10px;
-		background: #fff;
+		border: 1px solid var(--line);
+		border-radius: 0.85rem;
 		background: var(--bg-raised);
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+		box-shadow: var(--shadow-overlay);
 	}
-	@media (hover: none) {
-		/* A phone can't fit the 21-item list above the pills, so it
-		gets a capped sheet with its own scroll instead of flying off
-		the top of the screen. Desktop keeps full extent, no scrollbar. */
-		.lang-list {
-			max-height: 52vh;
-			overflow-y: auto;
-		}
-		/* Phone menus must not trail off-screen: middle menus center
-		under their button, while the edge menus hug their own edge
-		(Europe's list spilled left, Classics' right). The capped
-		max-width still bounds every list to the viewport. Fitted
-		sheets carry their own geometry, so these in-flow rules
-		exempt them. */
-		.lang-menu .lang-list:not(.lang-list-fixed) {
-			left: 50%;
-			right: auto;
-			transform: translateX(-50%);
-		}
-		.lang-menu:first-child .lang-list:not(.lang-list-fixed) {
-			left: 0;
-			transform: none;
-		}
-		.lang-menu:last-child .lang-list:not(.lang-list-fixed) {
-			left: auto;
-			right: 0;
-			transform: none;
-		}
-	}
-	/* The last menu (Classics) hugs the right edge: a left-anchored
-	list of long nowrap names trails off the page there. Right-anchor
-	it instead (all viewports — narrow desktop windows clip it too).
-	Fitted sheets carry their own geometry, so they stay exempt. */
-	.lang-menu:last-child .lang-list:not(.lang-list-fixed) {
-		left: auto;
-		right: 0;
+	.lang-list-fixed {
+		position: fixed;
+		left: var(--menu-left);
+		box-sizing: border-box;
+		max-width: calc(100vw - var(--menu-left) - 0.5rem);
+		overflow-y: auto;
 	}
 	.lang-list button {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		font-size: 0.82rem;
+		font-size: 0.95rem;
 		border: 0;
 		border-radius: 7px;
 		background: none;
 		cursor: pointer;
-		padding: 0.35rem 0.45rem;
+		padding: 0.5rem;
 		text-align: left;
 		color: #1c1c1e;
 		color: var(--ink);
-		white-space: nowrap;
 		transition: background-color 0.15s ease;
 	}
 	.lang-list button:hover,
@@ -393,20 +316,9 @@ owns the row markup and its surfaces. -->
 		background: var(--bg-wash);
 	}
 	.badge {
-		display: inline-block;
-		min-width: 2rem;
+		flex: none;
+		width: 1.4rem;
 		text-align: center;
-		font-size: 0.7rem;
 		line-height: 1;
-		overflow: hidden;
-		vertical-align: middle;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		color: #3a3a3c;
-		color: var(--focus);
-		border: 1px solid #c7c7cc;
-		border-color: var(--line);
-		border-radius: 6px;
-		padding: 0.1rem 0.3rem;
 	}
 </style>

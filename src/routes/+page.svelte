@@ -2589,11 +2589,7 @@
 		}
 		return false;
 	}
-	/* Sheet anchor: the open list escapes the thread scroller
-	(fixed, centered on the screen) because inside .messages
-	anything past its box clips — Europe's 20-item list read as
-	five languages cut by a rectangle. Short lists drop under
-	their pill, long ones center (see .lang-list-fixed). */
+	// The language list is fixed below its button, outside the thread clip.
 	let langMenuAnchor: LangMenuAnchor | null = $state(null);
 	/** Learner news mode (empty chats only): picking a language
 	opens its story cards under the pill rail; launching a session
@@ -2881,8 +2877,11 @@
 		dismissToast();
 		openLangMenu = id;
 		const r = btn.getBoundingClientRect();
-		const composerTop =
-			promptEl?.getBoundingClientRect().top ?? window.innerHeight;
+		// The desktop welcome field sits just below the menus. Let its
+		// lists overlay the field like the other menus in the app.
+		const composerTop = desktopWelcome
+			? window.innerHeight
+			: (promptEl?.getBoundingClientRect().top ?? window.innerHeight);
 		// Smart anchor geometry lives in languages (pure, tested);
 		// only the DOM reads stay here.
 		langMenuAnchor = langMenuAnchorFor({
@@ -4169,12 +4168,11 @@
 			// The error stays in main flow after the scroller:
 			// main-level padding lifts it above the card while
 			// rendered.
-			// Binary, so park/summon (transform-only, layout kept)
-			// never move anything. Empty chats keep today's floor.
+			// The desktop welcome field is in flow and reserves its own height.
 			const chromeOpen =
 				mainEl.querySelector(":scope > .attach-error") !== null;
 			const mainPad =
-				emptyChat || chromeOpen
+				!desktopWelcome && (emptyChat || chromeOpen)
 					? `calc(${clearPx}px + env(safe-area-inset-bottom, 0px))`
 					: `env(safe-area-inset-bottom, 0px)`;
 			if (mainPad !== lastMainPad) {
@@ -5144,6 +5142,13 @@
 			: null
 	);
 	const viewChat = $derived(previewChat ?? chat);
+	const desktopWelcome = $derived(
+		!androidUI &&
+			viewChat.messages.length === 0 &&
+			!viewChat.music &&
+			!newsMode.news &&
+			!listenMode.open
+	);
 	const previewing = $derived(previewChat !== null);
 	const points = $derived(waypoints(chatState));
 	const sourcesWanted = $derived(
@@ -10594,9 +10599,8 @@
 	 * the nearby sidebar: left gutter the chat list, right gutter
 	 * settings. Clicks on messages and controls keep their own
 	 * actions (double-click still selects words); clicks inside the
-	 * column but between messages do nothing. Lives on <main> (not
-	 * .messages): on empty chats the messages pane caps at 60% height
-	 * and the lower zone would otherwise be dead.
+	 * column but between messages do nothing. Lives on <main> so
+	 * the gutters work outside the short welcome pane too.
 	 */
 	function gutterDoubleClick(event: MouseEvent): void {
 		const target = event.target;
@@ -16058,6 +16062,7 @@
 	<main
 		class:empty={viewChat.messages.length === 0 && !viewChat.music}
 		class:news={newsMode.news !== null || listenMode.open}
+		class:welcome={desktopWelcome}
 		class:hide-messages={settings.hideMessages}
 		class:hide-buttons={settings.hideButtons}
 		class:plain-user={!settings.ownBubble}

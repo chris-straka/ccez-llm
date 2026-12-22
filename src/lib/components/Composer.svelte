@@ -771,6 +771,18 @@ stop, so both rules below stay suppressed. -->
 			opacity 0.25s ease,
 			visibility 0s linear 0.25s;
 	}
+	/* Keep the same mounted editor when the first message sends.
+	Only a fresh desktop chat lays it out beneath the greeting. */
+	:global(main.welcome) .prompt {
+		position: relative;
+		inset: auto;
+		flex: none;
+		margin-bottom: auto;
+		border-radius: 1.15rem;
+	}
+	:global(main.welcome) .prompt-tools :global(.action-glyph) {
+		height: clamp(1.05rem, 0.9rem + 0.15rem * var(--prompt-font, 1), 1.25rem);
+	}
 	/* Restoring from idle drops the class on the input event itself:
 	visibility must flip at once (no delay), while the slide and
 	fade still ramp back in. */

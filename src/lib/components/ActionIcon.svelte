@@ -25,7 +25,10 @@
 		| "check"
 		| "capture"
 		| "converse"
-		| "search";
+		| "search"
+		| "news"
+		| "listen"
+		| "music";
 
 	interface Props {
 		kind: ActionKind;
@@ -46,6 +49,19 @@
 >
 	{#if kind === "fold"}
 		<path d="M4 6l4 4 4-4" />
+	{:else if kind === "news"}
+		<path
+			d="M11.5 5h3v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V2h10v10a2 2 0 0 0 1 2"
+		/>
+		<path d="M4.5 5H8.5M4.5 8H8.5M4.5 11H7" />
+	{:else if kind === "listen"}
+		<path d="M1.5 7v2M4.75 4v8M8 1.5v13M11.25 5v6M14.5 6.5v3" />
+	{:else if kind === "music"}
+		<path d="M6 11.5V4l7.5-2v7.5" />
+		<g fill="currentColor" stroke="none">
+			<ellipse cx="4.25" cy="12" rx="2.55" ry="2.1" />
+			<ellipse cx="11.75" cy="10" rx="2.55" ry="2.1" />
+		</g>
 	{:else if kind === "copy"}
 		<rect x="6" y="6" width="7" height="7" rx="1.5" />
 		<path

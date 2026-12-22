@@ -40,6 +40,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 	import type { Song, SongSource } from "$lib/songs";
 	import type { DrillSummary, ListenChannel, ListenSession } from "$lib/listen";
 	import type { ListenMode } from "$lib/listen-mode.svelte";
+	import ActionIcon from "./ActionIcon.svelte";
 	import EmptyHero from "./EmptyHero.svelte";
 	import LangMenus from "./LangMenus.svelte";
 	import NewsPanel from "./NewsPanel.svelte";
@@ -302,41 +303,39 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 			actions={{ pick: music.pick, leave: music.leave }}
 		/>
 	{:else if messages.length === 0}
-		<!-- Empty hero through `EmptyHero.svelte` (the pills slot under
-		the welcome text on every platform); the page keeps emptiness
-		and the pill state. In news mode the welcome text goes away
-		and the pills rail the story cards below them. -->
 		{#snippet ways()}
-			<!-- Ways in, as emoji, at the chips' row end: the language's news,
-			listening to videos in it (both need a language), and music (any
-			video, played as a song; the app only). -->
+			<!-- News and Listen need a language. Music opens a player on its own. -->
 			<div class="study-modes" role="tablist" aria-label="Study with">
 				{#if listen.modes}
 					<button
 						type="button"
 						role="tab"
 						aria-label="News"
-						title="News"
 						aria-selected={newsPanel !== null && !listen.mode.open}
 						onclick={(e) => {
 							// Focus never parks on the switch: bare keys
 							// (i summons the prompt) keep working.
 							e.currentTarget.blur();
 							listen.showNews();
-						}}><span aria-hidden="true">📰</span></button
+						}}
 					>
+						<ActionIcon kind="news" />
+						News
+					</button>
 					{#if listen.available}
 						<button
 							type="button"
 							role="tab"
 							aria-label="Listen"
-							title="Listen"
 							aria-selected={listen.mode.open}
 							onclick={(e) => {
 								e.currentTarget.blur();
 								listen.showListen();
-							}}><span aria-hidden="true">🎬</span></button
+							}}
 						>
+							<ActionIcon kind="listen" />
+							Listen
+						</button>
 					{/if}
 				{/if}
 				{#if music.source}
@@ -344,13 +343,15 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 						type="button"
 						role="tab"
 						aria-label="Music"
-						title="Music"
 						aria-selected={false}
 						onclick={(e) => {
 							e.currentTarget.blur();
 							music.start();
-						}}><span aria-hidden="true">🎧</span></button
+						}}
 					>
+						<ActionIcon kind="music" />
+						Music
+					</button>
 				{/if}
 			</div>
 		{/snippet}
@@ -801,20 +802,19 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		transition: background-color 0.12s ease;
 	}
 
-	:global(main.empty) .messages {
+	:global(main.empty:not(.news)) .messages {
 		justify-content: center;
-		/* Roomy hero zone: on the empty screen the prompt and pills sit
-		below the fold of the hero, neither middle nor bottom. */
-		max-height: 60%;
+		max-height: 100%;
 	}
-	/* News mode is a scrolling list, not a centered hero: top-align
-	and uncap the pane, or the tall panel centers with its head
-	above the reachable scroll origin and a void below. Same
-	specificity as the empty rule, later wins (news implies empty:
-	every send, switch, and new chat clears the panel). */
+	/* On desktop the greeting and the first prompt share the available
+	space. An oversized greeting scrolls above the editor. */
+	:global(main.welcome) .messages {
+		flex: 0 1 auto;
+		margin-top: auto;
+		scrollbar-gutter: auto;
+	}
 	:global(main.news) .messages {
 		justify-content: flex-start;
-		max-height: none;
 	}
 
 	/* Message text never spills sideways off a phone: inner scrollers
@@ -839,66 +839,5 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		line-break: strict;
 		word-break: normal;
 		overflow-wrap: break-word;
-	}
-
-	/* Chat switching snaps instantly on every platform: no slide,
-	no fade — the next chat replaces the current one in place. */
-	/* The row's height, the chips': an emoji's line box is taller than text's. */
-	.study-modes {
-		display: flex;
-		gap: 0.6rem;
-		align-self: stretch;
-	}
-	/* Shaped like the language chips beside them (owner, 2026-11-05: the
-	circles, then a lone square under the row, looked off): the same
-	rounded square, padding and type size, so the row reads as one; the
-	picked one filled softly rather than ringed. */
-	.study-modes button {
-		display: grid;
-		place-items: center;
-		height: 100%;
-		padding: 0 0.6rem;
-		line-height: 1;
-		border: 1px solid #c7c7cc;
-		border-color: var(--line);
-		border-radius: 10px;
-		background: transparent;
-		font: inherit;
-		font-size: calc(0.82rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
-		cursor: pointer;
-		transition:
-			border-color 0.15s ease,
-			background-color 0.15s ease;
-	}
-	.study-modes button span {
-		/* Emoji sit a hair low in most fonts. */
-		translate: 0 -0.04em;
-	}
-	.study-modes button[aria-selected="true"] {
-		background: var(--hover-wash);
-		border-color: transparent;
-	}
-	/* Phones: the pills' tighter chrome, and the picked one keeps its
-	rim, so the row reads as one set of buttons. */
-	:global(.app[data-android]) .study-modes {
-		gap: 0.4rem;
-	}
-	:global(.app[data-android]) .study-modes button {
-		padding: 0 0.45rem;
-	}
-	:global(.app[data-android]) .study-modes button[aria-selected="true"] {
-		border-color: var(--line);
-	}
-	@media (max-width: 380px) {
-		:global(.app[data-android]) .study-modes {
-			gap: 0.2rem;
-		}
-		:global(.app[data-android]) .study-modes button {
-			padding: 0 0.4rem;
-		}
-	}
-	.study-modes button:hover {
-		border-color: #1c1c1e;
-		border-color: var(--strong);
 	}
 </style>
