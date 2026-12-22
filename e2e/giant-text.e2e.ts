@@ -53,6 +53,33 @@ async function overflowReport(page: Page): Promise<string[]> {
 	});
 }
 
+test("reply tables use the surrounding text size and scroll locally when wide", async ({
+	page
+}) => {
+	await seedChat(page, THREAD, null, { fontScale: 2.5 });
+	await page.goto("/");
+	const reply = page.locator("article.assistant .rendered");
+	const table = reply.locator("table");
+	await expect(table).toBeVisible();
+	const size = await reply
+		.locator("p")
+		.first()
+		.evaluate((p) => getComputedStyle(p).fontSize);
+	await expect(table.locator("th").first()).toHaveCSS("font-size", size);
+	await expect(table.locator("td").first()).toHaveCSS("font-size", size);
+
+	await page.setViewportSize({ width: 360, height: 800 });
+	await expect
+		.poll(() =>
+			table.evaluate((el) => {
+				el.scrollLeft = 50;
+				return el.scrollLeft;
+			})
+		)
+		.toBeGreaterThan(0);
+	expect(await overflowReport(page)).toEqual([]);
+});
+
 for (const scale of [20]) {
 	test(`desktop thread fits at ${scale * 100}% text`, async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 800 });

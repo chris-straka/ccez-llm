@@ -10,6 +10,20 @@ import {
 import { asProviderId } from "./providers/registry";
 
 describe("replySystemPrompt", () => {
+	it("reserves tables for explicit requests across chat providers", () => {
+		const settings = defaultSettings();
+		settings.systemPrompt = "Give one example.";
+		for (const id of ["deepseek-mac", "opencode-zen", ONDEVICE_PROVIDER_ID]) {
+			settings.activeProviderId = asProviderId(id);
+			const prompt = replySystemPrompt(settings, null, undefined);
+			expect(prompt, id).toContain(settings.systemPrompt);
+			expect(prompt, id).toContain("Prefer paragraphs or bullet points.");
+			expect(prompt, id).toContain(
+				"Use a table only when the user explicitly asks for one."
+			);
+		}
+	});
+
 	it("tells cloud replies they can look things up", () => {
 		const settings = defaultSettings();
 		settings.activeProviderId = asProviderId("opencode-zen");

@@ -1065,8 +1065,13 @@
 		font-size: 0.85em;
 	}
 	.rendered :global(table) {
+		/* Keep the selected text size. Wrap at word boundaries and let
+		wide tables scroll without widening the whole conversation. */
+		display: block;
+		overflow-x: auto;
+		word-break: normal;
 		border-collapse: collapse;
-		font-size: 0.85rem;
+		font-size: inherit;
 	}
 	.rendered :global(th),
 	.rendered :global(td) {
