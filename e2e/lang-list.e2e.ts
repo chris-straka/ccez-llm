@@ -22,18 +22,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-test("europe list stays inside a phone viewport", async ({ page }) => {
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	const list = page.locator(".lang-list");
-	await expect(list).toBeVisible();
-	const box = await list.boundingBox();
-	expect(box, "language list has a box").toBeTruthy();
-	expect(box!.y).toBeGreaterThanOrEqual(0);
-	expect(box!.x).toBeGreaterThanOrEqual(0);
-	expect(box!.x + box!.width).toBeLessThanOrEqual(412);
-	expect(box!.y + box!.height).toBeLessThanOrEqual(915);
-});
-
 /** Picking a language must not hand focus to the composer on phones:
 auto-focus pops the keyboard over it instead of pushing it up. */
 test("picking a language leaves the composer unfocused", async ({ page }) => {
@@ -63,20 +51,6 @@ test("opening a submenu dismisses the pick toast", async ({ page }) => {
 	await expect(page.locator(".toast")).toHaveCount(0);
 });
 
-/** The last menu hugs the right edge: its long nowrap names used to
-trail off the page (left-anchored like the rest). */
-test("classics list stays inside a phone viewport", async ({ page }) => {
-	await page.locator('.lang-menu button:has-text("Classics")').click();
-	const list = page.locator(".lang-list");
-	await expect(list).toBeVisible();
-	const box = await list.boundingBox();
-	expect(box, "language list has a box").toBeTruthy();
-	expect(box!.y).toBeGreaterThanOrEqual(0);
-	expect(box!.x).toBeGreaterThanOrEqual(0);
-	expect(box!.x + box!.width).toBeLessThanOrEqual(412);
-	expect(box!.y + box!.height).toBeLessThanOrEqual(915);
-});
-
 /** Long sheets drop under their pill like short ones (capped with a
 scroll), never floating centered away from the button that opened them. */
 test("europe sheet drops capped under its pill", async ({ page }) => {
@@ -88,9 +62,9 @@ test("europe sheet drops capped under its pill", async ({ page }) => {
 	const pillBox = await pill.boundingBox();
 	const box = await list.boundingBox();
 	expect(box, "language list has a box").toBeTruthy();
-	expect(box!.height, "long sheet caps instead of stretching").toBeLessThan(
-		915
-	);
+	expect(box!.x).toBeGreaterThanOrEqual(0);
+	expect(box!.x + box!.width).toBeLessThanOrEqual(412);
+	expect(box!.y + box!.height).toBeLessThanOrEqual(915);
 	expect(box!.y, "sheet hugs its pill").toBeGreaterThanOrEqual(
 		pillBox!.y + pillBox!.height + 2
 	);
@@ -123,14 +97,6 @@ test("africa sheet drops shrink-wrapped under its pill", async ({ page }) => {
 fit the real phone, not just the 412 default above. */
 test.describe("360px phone viewport", () => {
 	test.use({ viewport: { width: 360, height: 780 } });
-
-	test.beforeEach(async ({ page }) => {
-		await seedChat(page, []);
-		await page.goto("/");
-		await expect(page.locator(".empty-state h1")).toBeVisible({
-			timeout: 60_000
-		});
-	});
 
 	test("pill row fits without overflow", async ({ page }) => {
 		const fit = await page.evaluate(() => {

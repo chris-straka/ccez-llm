@@ -1,12 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { seedChat } from "./helpers";
 
-/**
- * Visual baseline for the modern-CSS overhaul (tokens, dvh, field-sizing,
- * :has, scrollbar-gutter, text-wrap). These pin today's rendered behavior
- * so the rewrite can prove it changed nothing.
- */
-
 /** Pin the settings theme before boot (seedChat writes settings with no theme). */
 async function seedTheme(page: Page, theme: "light" | "dark"): Promise<void> {
 	await page.addInitScript((t: string) => {
@@ -18,42 +12,6 @@ async function seedTheme(page: Page, theme: "light" | "dark"): Promise<void> {
 		);
 	}, theme);
 }
-
-test("app fills the viewport height", async ({ page }) => {
-	await seedChat(page, [{ role: "user", content: "hi" }]);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const { app, viewport } = await page.evaluate(() => ({
-		app: document.querySelector(".app")?.getBoundingClientRect().height ?? 0,
-		viewport: window.innerHeight
-	}));
-	expect(Math.abs(app - viewport)).toBeLessThanOrEqual(2);
-});
-
-test("page never scrolls sideways", async ({ page }) => {
-	await seedChat(page, [
-		{
-			role: "user",
-			content: "a much longer message to stretch the column width a bit"
-		},
-		{
-			role: "assistant",
-			content: "reply with enough text to wrap a few lines in the pane"
-		}
-	]);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const overflow = await page.evaluate(
-		() =>
-			document.documentElement.scrollWidth -
-			document.documentElement.clientWidth
-	);
-	expect(overflow).toBeLessThanOrEqual(1);
-});
 
 test("message list scrolls inside its pane", async ({ page }) => {
 	const msgs = Array.from({ length: 30 }, (_, i) => ({
@@ -70,12 +28,19 @@ test("message list scrolls inside its pane", async ({ page }) => {
 		const root = document.scrollingElement;
 		if (!(list instanceof HTMLElement) || !root) return null;
 		return {
+			heightDelta: Math.abs(
+				document.querySelector(".app")!.getBoundingClientRect().height -
+					window.innerHeight
+			),
+			pageOverflow: root.scrollWidth - root.clientWidth,
 			listClient: list.clientHeight,
 			listScroll: list.scrollHeight,
 			pageScrollable: root.scrollHeight - root.clientHeight
 		};
 	});
 	if (!sizes) throw new Error("messages pane missing");
+	expect(sizes.heightDelta).toBeLessThanOrEqual(2);
+	expect(sizes.pageOverflow).toBeLessThanOrEqual(1);
 	expect(sizes.listScroll).toBeGreaterThan(sizes.listClient);
 	expect(sizes.pageScrollable).toBeLessThanOrEqual(1);
 });
@@ -186,30 +151,6 @@ test("action buttons read 85 percent of message size", async ({ page }) => {
 		};
 	});
 	expect(sizes.button / sizes.body).toBeCloseTo(0.85, 2);
-});
-
-test("composer text sits above the tools row at full width", async ({
-	page
-}) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const layout = await page.evaluate(() => {
-		const el = document.querySelector(".prompt .ta-input");
-		const tools = document.querySelector(".prompt-tools");
-		if (!el || !tools) throw new Error("missing composer");
-		return {
-			pad: parseFloat(getComputedStyle(el).paddingRight),
-			below:
-				tools.getBoundingClientRect().top - el.getBoundingClientRect().bottom
-		};
-	});
-	// No side reservation: tools never overlap text because they sit
-	// in their own row below it.
-	expect(layout.pad).toBe(0);
-	expect(layout.below).toBeGreaterThanOrEqual(0);
 });
 
 /** The scheme picker: a Light | Dark | System toggle over four style

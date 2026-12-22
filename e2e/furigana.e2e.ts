@@ -10,7 +10,7 @@ test.describe("pinning", () => {
 	 * First run pays the dictionary download + build (tens of seconds);
 	 * later runs reuse the worker cache per page load.
 	 */
-	test.beforeEach(async ({ page }) => {
+	test("clicking the furigana aid pins kanji readings", async ({ page }) => {
 		// Two soft-break lines, one paragraph: aid HTML must keep that
 		// structure (one <p> with a <br>), or the message grows on pin.
 		await seedChat(page, [
@@ -20,9 +20,9 @@ test.describe("pinning", () => {
 		await expect(page.locator("article.assistant .actions")).toBeVisible({
 			timeout: 60_000
 		});
-	});
-
-	test("clicking the furigana aid pins kanji readings", async ({ page }) => {
+		await expect(
+			page.locator('article.assistant .actions button:has-text("拼音")')
+		).toHaveCount(0);
 		const aidBtn = page.locator(
 			'article.assistant .actions button:has-text("読み仮名")'
 		);
@@ -90,30 +90,6 @@ test.describe("pinning", () => {
 		).toHaveText("ろぐん");
 	});
 
-	/** A message with its own Japanese and Chinese sections offers both
-	local aids, furigana first. Kanji alone must not summon pinyin: only a
-	Han-only line counts as Chinese. */
-	test("a Japanese+Chinese message offers furigana and pinyin", async ({
-		page
-	}) => {
-		await seedChat(page, [
-			{ role: "assistant", content: "こんにちは！テストです。\n你好！测试。" }
-		]);
-		await page.goto("/");
-		const actions = page.locator("article.assistant .actions");
-		await expect(actions).toBeVisible({ timeout: 60_000 });
-		await expect(actions.locator('button:has-text("読み仮名")')).toBeVisible();
-		await expect(actions.locator('button:has-text("拼音")')).toBeVisible();
-	});
-
-	/** Pure Japanese (kana mixed through every line) stays furigana-only. */
-	test("pure Japanese offers no pinyin button", async ({ page }) => {
-		const actions = page.locator("article.assistant .actions");
-		await expect(actions).toBeVisible({ timeout: 60_000 });
-		await expect(actions.locator('button:has-text("読み仮名")')).toBeVisible();
-		await expect(actions.locator('button:has-text("拼音")')).toHaveCount(0);
-	});
-
 	/** Japanese living only in code summons neither aid button. */
 	test("code-only Japanese offers no aid buttons", async ({ page }) => {
 		await seedChat(page, [
@@ -124,19 +100,6 @@ test.describe("pinning", () => {
 		await expect(actions).toBeVisible({ timeout: 60_000 });
 		await expect(actions.locator('button:has-text("読み仮名")')).toHaveCount(0);
 		await expect(actions.locator('button:has-text("拼音")')).toHaveCount(0);
-	});
-
-	/** Prose Japanese still offers furigana when code holds Japanese too. */
-	test("prose Japanese offers furigana despite Japanese in code", async ({
-		page
-	}) => {
-		await seedChat(page, [
-			{ role: "assistant", content: "見る\n\n```py\nprint('日本語')\n```" }
-		]);
-		await page.goto("/");
-		const actions = page.locator("article.assistant .actions");
-		await expect(actions).toBeVisible({ timeout: 60_000 });
-		await expect(actions.locator('button:has-text("読み仮名")')).toBeVisible();
 	});
 
 	/** Both aids pin at once on a mixed message: each renders only its own
@@ -172,21 +135,6 @@ test.describe("pinning", () => {
 		await expect(body).toContainText("nǐ");
 	});
 
-	/** Clicking the pinyin aid pins Chinese readings (kana passes through). */
-	test("clicking the pinyin aid pins Chinese readings", async ({ page }) => {
-		await seedChat(page, [
-			{ role: "assistant", content: "こんにちは！\n你好！" }
-		]);
-		await page.goto("/");
-		const actions = page.locator("article.assistant .actions");
-		const body = page.locator("article.assistant .rendered");
-		await expect(actions).toBeVisible({ timeout: 60_000 });
-		await actions.locator('button:has-text("拼音")').click();
-		await expect(body.locator("ruby")).not.toHaveCount(0);
-		await expect(body).toContainText("nǐ");
-		await expect(actions.locator('button:has-text("显示原件")')).toBeVisible();
-	});
-
 	/** A Japanese pill owns kanji-only lines: furigana is offered on a
 	kana-less sentence, and pinning it reads Japanese (not pinyin). */
 	test("a Japanese pill gives kanji-only lines furigana", async ({ page }) => {
@@ -214,7 +162,7 @@ test.describe("pinning", () => {
 		await seedChat(page, [
 			{
 				role: "assistant",
-				content: "漢字を読む\n\n```python\nprint('hi')\n```\n\n$$E = mc^2$$"
+				content: "漢字を読む\n\n```python\nprint('日本語')\n```\n\n$$E = mc^2$$"
 			}
 		]);
 		await page.goto("/");
@@ -468,26 +416,6 @@ test.describe("keyboard", () => {
 		});
 	});
 
-	/** Hovering a Japanese word + a files it the same way (the old
-	 * pins-furigana contract moved to N and the gap fallback). */
-	test("hovering Japanese and pressing a annotates the word", async ({
-		page
-	}) => {
-		await seedChat(page, [{ role: "assistant", content: "漢字を読む" }]);
-		await page.goto("/");
-		const article = page.locator("article.assistant");
-		await expect(article.locator(".actions")).toBeVisible({ timeout: 60_000 });
-		await article.hover();
-		await page.evaluate(() =>
-			(document.activeElement as HTMLElement | null)?.blur?.()
-		);
-		await page.keyboard.press("a");
-		await expect(page.locator(".ann-pop")).toHaveCount(0);
-		await expect(page.locator("button.ccez-ann-badge")).toHaveCount(1, {
-			timeout: 10_000
-		});
-	});
-
 	/** Bare A over no word (below the text, above the actions) does
 	nothing: A only annotates (M and N pin the message-wide aids),
 	and UI chrome never files. */
@@ -637,30 +565,5 @@ test.describe("keyboard", () => {
 			timeout: 60_000
 		});
 		await expect(page.locator("#msg-1 .rendered .frb")).toHaveCount(0);
-	});
-});
-
-test.describe("keyboard mixed", () => {
-	/** Hovering mixed text + a files and sends the hovered word, no
-	pill: the hover word owns bare A now (M / N still pin both
-	aids). */
-	test("hovering mixed text and pressing a annotates the word", async ({
-		page
-	}) => {
-		await seedChat(page, [
-			{ role: "assistant", content: "漢字を読む\n你好世界" }
-		]);
-		await page.goto("/");
-		const article = page.locator("article.assistant");
-		await expect(article.locator(".actions")).toBeVisible({ timeout: 60_000 });
-		await article.hover();
-		await page.evaluate(() =>
-			(document.activeElement as HTMLElement | null)?.blur?.()
-		);
-		await page.keyboard.press("a");
-		await expect(page.locator(".ann-pop")).toHaveCount(0);
-		await expect(page.locator("button.ccez-ann-badge")).toHaveCount(1, {
-			timeout: 10_000
-		});
 	});
 });

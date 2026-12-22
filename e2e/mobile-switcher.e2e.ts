@@ -68,10 +68,12 @@ test("double-tap on dead space opens the switcher and it stays open", async ({
 	await seedTwo(page);
 	const at = await deadSpace(page);
 	await page.touchscreen.tap(at.x, at.y);
+	await expect(page.locator(".chat-switcher")).toHaveCount(0);
 	await page.waitForTimeout(120);
 	await page.touchscreen.tap(at.x, at.y);
 	const veil = page.locator(".modal-veil.chat-switcher");
 	await expect(veil).toBeVisible({ timeout: 5_000 });
+	await expect(page.locator("aside").first()).toHaveClass(/collapsed/);
 	// Past the opening tap's own compat click: still open.
 	await page.waitForTimeout(900);
 	await expect(veil).toBeVisible();

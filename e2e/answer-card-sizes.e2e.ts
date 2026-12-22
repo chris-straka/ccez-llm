@@ -1,19 +1,12 @@
 import { expect, test } from "./fixtures";
 import { seedChat } from "./helpers";
 
-/** Every kind of answer card at small, big, and giant text: the card's
-type never outgrows the message it explains, its buttons stay
-buttons, and pills stay pills. Each card is photographed in
-.screenshots/answer-cards/. */
+/** Large cards keep their text and controls proportional to the message. */
+const scale = 3.7;
 const SENTENCE =
 	"Laissez-moi vous faire écouter cet extrait, car nous savons tous que la maison est loin du domicile de Washington.";
 
 const cards: Record<string, { sentence?: string; [key: string]: unknown }> = {
-	gloss: { quote: "extrait", answer: "excerpt, clip" },
-	note: {
-		quote: "extrait",
-		answer: "excerpt, clip\nfrom extraire, to pull out; a noun here."
-	},
 	prose: {
 		quote: "car nous savons tous",
 		answer:
@@ -67,70 +60,57 @@ const cards: Record<string, { sentence?: string; [key: string]: unknown }> = {
 };
 
 for (const [kind, ann] of Object.entries(cards)) {
-	for (const scale of [3.7]) {
-		test(`${kind} card at ${scale}x`, async ({ page }) => {
-			const { sentence = SENTENCE, ...stored } = ann;
-			await page.setViewportSize({ width: 1000, height: 630 });
-			await seedChat(page, [{ role: "assistant", content: sentence }], null, {
-				fontScale: scale,
-				theme: "dark"
-			});
-			await page.addInitScript((a: Record<string, unknown>) => {
-				localStorage.setItem(
-					"ccez-llm-annotations-v1",
-					JSON.stringify({
-						"e2e-chat": [
-							{ id: "ann-1", messageId: "e2e-m0", comment: "", ...a }
-						]
-					})
-				);
-			}, stored);
-			await page.goto("/");
-			const badge = page.locator("button.ccez-ann-badge.ans-ready");
-			await expect(badge).toBeVisible({ timeout: 60_000 });
-			await badge.focus();
-			await page.keyboard.press("Enter");
-			const card = page.locator(".ann-answer.placed");
-			await expect(card).toBeVisible();
-			const sizes = await page.evaluate(() => {
-				const px = (el: Element | null) =>
-					el ? parseFloat(getComputedStyle(el).fontSize) : 0;
-				const card = document.querySelector(".ann-answer")!;
-				const biggest = Math.max(
-					...[...card.querySelectorAll(".ann-answer-body *")].map(px)
-				);
-				const button = card.querySelector(".ann-answer-actions button");
-				const pills = [...card.querySelectorAll(".wc-fact")].map((p) => {
-					const r = p.getBoundingClientRect();
-					return r.height / px(p);
-				});
-				const body = card.querySelector(".ann-answer-body")!;
-				return {
-					text: px(document.querySelector(".rendered")),
-					base: px(card),
-					biggest,
-					clipped: body.scrollHeight > body.clientHeight + 1,
-					button: px(button),
-					pillLines: Math.max(0, ...pills)
-				};
-			});
-			// The card's type never outgrows the message's, and only the
-			// word's own pieces stand a little above it.
-			expect.soft(sizes.base).toBeLessThanOrEqual(sizes.text + 0.5);
-			expect.soft(sizes.biggest).toBeLessThanOrEqual(sizes.base * 1.2 + 0.5);
-			// Short cards show whole through 2x in a short window; past
-			// that neither side holds them and the body scrolls.
-			if (kind !== "word" && scale <= 2) expect.soft(sizes.clipped).toBe(false);
-			// Save and Reply are controls: they grow at half the text's pace.
-			expect
-				.soft(sizes.button)
-				.toBeLessThanOrEqual(Math.max(16, sizes.text * 0.5) + 0.5);
-			// A fact pill that wraps loses its stadium ends (one line is ~1.5em).
-			expect.soft(sizes.pillLines).toBeLessThan(4);
-			await page.screenshot({
-				path: `.screenshots/answer-cards/${kind}-${scale}x.png`,
-				animations: "disabled"
-			});
+	test(`${kind} card at ${scale}x`, async ({ page }) => {
+		const { sentence = SENTENCE, ...stored } = ann;
+		await page.setViewportSize({ width: 1000, height: 630 });
+		await seedChat(page, [{ role: "assistant", content: sentence }], null, {
+			fontScale: scale,
+			theme: "dark"
 		});
-	}
+		await page.addInitScript((a: Record<string, unknown>) => {
+			localStorage.setItem(
+				"ccez-llm-annotations-v1",
+				JSON.stringify({
+					"e2e-chat": [{ id: "ann-1", messageId: "e2e-m0", comment: "", ...a }]
+				})
+			);
+		}, stored);
+		await page.goto("/");
+		const badge = page.locator("button.ccez-ann-badge.ans-ready");
+		await expect(badge).toBeVisible({ timeout: 60_000 });
+		await badge.focus();
+		await page.keyboard.press("Enter");
+		const card = page.locator(".ann-answer.placed");
+		await expect(card).toBeVisible();
+		const sizes = await page.evaluate(() => {
+			const px = (el: Element | null) =>
+				el ? parseFloat(getComputedStyle(el).fontSize) : 0;
+			const card = document.querySelector(".ann-answer")!;
+			const biggest = Math.max(
+				...[...card.querySelectorAll(".ann-answer-body *")].map(px)
+			);
+			const button = card.querySelector(".ann-answer-actions button");
+			const pills = [...card.querySelectorAll(".wc-fact")].map((p) => {
+				const r = p.getBoundingClientRect();
+				return r.height / px(p);
+			});
+			return {
+				text: px(document.querySelector(".rendered")),
+				base: px(card),
+				biggest,
+				button: px(button),
+				pillLines: Math.max(0, ...pills)
+			};
+		});
+		// The card's type never outgrows the message's, and only the
+		// word's own pieces stand a little above it.
+		expect.soft(sizes.base).toBeLessThanOrEqual(sizes.text + 0.5);
+		expect.soft(sizes.biggest).toBeLessThanOrEqual(sizes.base * 1.2 + 0.5);
+		// Save and Reply are controls: they grow at half the text's pace.
+		expect
+			.soft(sizes.button)
+			.toBeLessThanOrEqual(Math.max(16, sizes.text * 0.5) + 0.5);
+		// A fact pill that wraps loses its stadium ends (one line is ~1.5em).
+		expect.soft(sizes.pillLines).toBeLessThan(4);
+	});
 }

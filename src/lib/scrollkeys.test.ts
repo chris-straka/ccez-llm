@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-	ESCAPE_HOLD_MS,
 	GG_WINDOW_MS,
 	HOVER_EDGE_MARGIN_PX,
 	SCROLLKEY_DU_VELOCITY_PX_S,
@@ -218,14 +217,10 @@ describe("keyFocusesEmptyPrompt", () => {
 });
 
 describe("isEscapeHold", () => {
-	it("pins the two-second Chrome-parity threshold", () => {
-		expect(ESCAPE_HOLD_MS).toBe(2000);
-	});
-
-	it("holds past the timer threshold, taps below it", () => {
-		expect(isEscapeHold(1000, 1000 + ESCAPE_HOLD_MS)).toBe(true);
-		expect(isEscapeHold(1000, 1000 + ESCAPE_HOLD_MS + 2000)).toBe(true);
-		expect(isEscapeHold(1000, 1000 + ESCAPE_HOLD_MS - 1)).toBe(false);
+	it("counts a two-second press as a hold and shorter presses as taps", () => {
+		expect(isEscapeHold(1000, 3000)).toBe(true);
+		expect(isEscapeHold(1000, 5000)).toBe(true);
+		expect(isEscapeHold(1000, 2999)).toBe(false);
 		expect(isEscapeHold(1000, 1000)).toBe(false);
 	});
 

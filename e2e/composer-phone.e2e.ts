@@ -14,70 +14,36 @@ test.use({
 	viewport: { width: 412, height: 915 }
 });
 
-test("emptied composer matches its fresh height", async ({ page }) => {
+test("composer keeps its height through focus, typing and send", async ({
+	page
+}) => {
 	await seedChat(page, []);
 	await page.goto("/");
 	await expect(page.locator(".hero")).toBeVisible({ timeout: 60_000 });
 	const prompt = page.locator(".prompt");
-	const fresh = (await prompt.boundingBox())?.height ?? -1;
-	expect(fresh).toBeGreaterThan(0);
-	await page.screenshot({ path: ".screenshots/phone-start.png" });
+	const height = () =>
+		prompt.evaluate((el) => el.getBoundingClientRect().height);
+	const fresh = await height();
 	const box = page.locator(".prompt .ta-input");
 	await box.click();
-	await page.keyboard.type("hello android");
+	await expect(box).toBeFocused();
+	const focused = await height();
+	expect(Math.abs(focused - fresh)).toBeLessThanOrEqual(2);
+	await page.keyboard.type("h");
+	await expect(box).toHaveValue("h");
+	expect(Math.abs((await height()) - focused)).toBeLessThanOrEqual(2);
+	await page.keyboard.type("ello android");
 	// Phones never send from the keyboard: the send button submits.
 	await page.locator(".send-btn").click();
 	await expect(page.locator("article.assistant .rendered").first()).toBeVisible(
 		{ timeout: 30_000 }
 	);
 	await expect(page.locator(".sending")).toHaveCount(0, { timeout: 30_000 });
-	const after = await page.evaluate(() => {
-		const el = document.querySelector(".prompt");
-		return el ? el.getBoundingClientRect().height : -1;
-	});
-	expect(Math.abs(after - fresh)).toBeLessThanOrEqual(4);
+	expect(Math.abs((await height()) - fresh)).toBeLessThanOrEqual(4);
 	const activeGap = await prompt.evaluate(
 		(el) => innerHeight - el.getBoundingClientRect().bottom
 	);
 	expect(activeGap).toBeLessThan(30);
-});
-
-test("tapping the empty composer never grows it", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await expect(page.locator(".hero")).toBeVisible({ timeout: 60_000 });
-	const prompt = page.locator(".prompt");
-	const fresh = (await prompt.boundingBox())?.height ?? -1;
-	expect(fresh).toBeGreaterThan(0);
-	await page.locator(".prompt .ta-input").click();
-	await expect(page.locator(".prompt .ta-input")).toBeFocused();
-	const focused = await page.evaluate(() => {
-		const el = document.querySelector(".prompt");
-		return el ? el.getBoundingClientRect().height : -1;
-	});
-	// No gap ramp, no base min-height floor on focus: an empty box
-	// holds its fresh-chat size until text grows it.
-	expect(Math.abs(focused - fresh)).toBeLessThanOrEqual(2);
-});
-
-test("typing the first character never grows the card", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await expect(page.locator(".hero")).toBeVisible({ timeout: 60_000 });
-	const prompt = page.locator(".prompt");
-	await page.locator(".prompt .ta-input").click();
-	await expect(page.locator(".prompt .ta-input")).toBeFocused();
-	const focused = (await prompt.boundingBox())?.height ?? -1;
-	expect(focused).toBeGreaterThan(0);
-	await page.keyboard.type("x");
-	await expect(page.locator(".prompt .ta-input")).toHaveValue("x");
-	const typed = await page.evaluate(() => {
-		const el = document.querySelector(".prompt");
-		return el ? el.getBoundingClientRect().height : -1;
-	});
-	// No gap ramp, no min-height floor when data-empty flips: one
-	// character holds the fresh-chat size; only text lines grow it.
-	expect(Math.abs(typed - focused)).toBeLessThanOrEqual(2);
 });
 
 test("phone Enter inserts a newline instead of sending", async ({ page }) => {

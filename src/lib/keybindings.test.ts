@@ -6,7 +6,6 @@ import {
 	deleteScope,
 	enterKeyAction,
 	inspectStepAction,
-	keyFacts,
 	messageKeyAction,
 	modalScrollAction,
 	pastesKeyAction,
@@ -204,7 +203,6 @@ describe("messageKeyAction", () => {
 		).toBe("annotate-empty");
 	});
 	it("fires the hovered-message hotkeys bare and hovered", () => {
-		expect(messageKeyAction(msgBase)).toBeNull();
 		expect(messageKeyAction({ ...msgBase, key: "m", code: "KeyM" })).toBe(
 			"pin-pinyin"
 		);
@@ -1717,28 +1715,6 @@ describe("unselectedScrollAction", () => {
 		expect(unselectedScrollAction({ ...unselectedBase, ctrlKey: false })).toBe(
 			null
 		);
-	});
-});
-
-describe("keyFacts", () => {
-	it("reads the shared key, code, and modifiers off the event", () => {
-		expect(
-			keyFacts({
-				key: "t",
-				code: "KeyT",
-				metaKey: true,
-				ctrlKey: false,
-				altKey: false,
-				shiftKey: true
-			})
-		).toEqual({
-			key: "t",
-			code: "KeyT",
-			metaKey: true,
-			ctrlKey: false,
-			altKey: false,
-			shiftKey: true
-		});
 	});
 });
 

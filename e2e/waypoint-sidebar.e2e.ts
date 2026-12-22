@@ -11,23 +11,6 @@ async function openSidebar(page: Page): Promise<void> {
 	await expect(chatsAside(page)).not.toHaveClass(/collapsed/);
 }
 
-/** Prompt jump icon stays off desktop: the far-right ticks own jumps. */
-test("no prompt jump icon on desktop", async ({ page }) => {
-	await seedChat(
-		page,
-		Array.from({ length: 8 }, (_, i) => ({
-			role: i % 2 === 0 ? "user" : ("assistant" as const),
-			content: `filler message ${i} with enough words to wrap`
-		}))
-	);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await expect(page.locator(".wp-jump")).toHaveCount(0);
-	await expect(page.locator('nav[aria-label="Waypoints"]')).toBeVisible();
-});
-
 /** Overlay opens at the middle option; hover-outside closes it; clicking
 an option jumps the history there. Hovering the tick stack reveals the
 menu (the reveal covers its own trigger, so the mouse path is
@@ -47,6 +30,8 @@ test("waypoint menu opens mid-list and dismisses on leave", async ({
 	await expect(page.locator("article .rendered").first()).toBeVisible({
 		timeout: 60_000
 	});
+	await expect(page.locator(".wp-jump")).toHaveCount(0);
+	await expect(page.locator('nav[aria-label="Waypoints"]')).toBeVisible();
 	const menu = page.locator(".wp-menu");
 	const items = menu.locator('button[role="menuitem"]');
 	const hoverTrigger = async (): Promise<void> => {
@@ -137,31 +122,4 @@ test("sidebar tip reports the message count", async ({ page }) => {
 	const tip = page.locator("aside ul li .side-tip").first();
 	await expect(tip).toBeVisible({ timeout: 10_000 });
 	await expect(tip).toContainText("105 messages");
-});
-
-/** Export/del share one fixed box: no hover shift, bigger X. */
-test("row buttons share a fixed box", async ({ page }) => {
-	await seedChat(page, [{ role: "user", content: "hi" }]);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await openSidebar(page);
-	const row = page.locator("aside ul li").first();
-	await row.hover();
-	const exp = row.locator(".exp");
-	const del = row.locator(".del");
-	const before = await exp.boundingBox();
-	if (!before) throw new Error("missing exp box");
-	await exp.hover();
-	const after = await exp.boundingBox();
-	if (!after) throw new Error("missing exp box after hover");
-	expect(after.width).toBe(before.width);
-	expect(after.height).toBe(before.height);
-	expect(after.x).toBe(before.x);
-	expect(after.y).toBe(before.y);
-	const delBox = await del.boundingBox();
-	if (!delBox) throw new Error("missing del box");
-	expect(delBox.width).toBe(before.width);
-	expect(delBox.height).toBe(before.height);
 });

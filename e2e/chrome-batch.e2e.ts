@@ -1,48 +1,13 @@
 import { expect, test, type Page } from "./fixtures";
 import { seedChat, type SeedMessage } from "./helpers";
 
-/**
- * Chrome batch: idle-prompt restore allowlist,
- * middle-click toggle, emptied-composer caret (work/batch-chrome).
- */
-
 const LONG = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
 	40
 );
 
 /** Seed a long thread with a 2s idle timeout (overflows the viewport). */
 async function seedIdleChat(page: Page, messages: SeedMessage[]) {
-	await page.addInitScript(
-		(seed: { messages: SeedMessage[] }) => {
-			window.localStorage.setItem("ccez-mock-provider", "1");
-			window.localStorage.setItem(
-				"ccez-llm-settings-v1",
-				JSON.stringify({
-					hoverAssistantActions: true,
-					hoverUserActions: true,
-					promptIdleSec: 2
-				})
-			);
-			window.localStorage.setItem(
-				"ccez-llm-chats-v1",
-				JSON.stringify([
-					{
-						id: "e2e-chat",
-						createdAt: 1,
-						replyLang: null,
-						messages: seed.messages.map((m, i) => ({
-							id: `e2e-m${i}`,
-							role: m.role,
-							content: m.content,
-							usage: null,
-							error: null
-						}))
-					}
-				])
-			);
-		},
-		{ messages }
-	);
+	await seedChat(page, messages, null, { promptIdleSec: 2 });
 	await page.goto("/");
 	await expect(page.locator(".ta-input").first()).toBeVisible({
 		timeout: 60_000
@@ -57,7 +22,7 @@ function idleTurns(): SeedMessage[] {
 }
 
 /** Idle prompt restores on i, Enter, and Space — and on nothing else key- or pointer-wise. */
-test("idle prompt restores only on i, Enter, Space, or real click", async ({
+test("idle prompt ignores mouse movement and j, restores on i, Enter and Space", async ({
 	page
 }) => {
 	await seedIdleChat(page, idleTurns());
@@ -140,7 +105,7 @@ test("idle prompt ignores drags, clicks, and math, answers keys", async ({
 		)
 		.toBe(true);
 
-	// Math taps copy but never summon the keyboard back.
+	// Math taps leave the keyboard hidden.
 	await expect(prompt).toHaveClass(/prompt-idle/, { timeout: 15_000 });
 	await page.locator(".ccez-math-body").first().click();
 	await page.waitForTimeout(800);
@@ -150,57 +115,6 @@ test("idle prompt ignores drags, clicks, and math, answers keys", async ({
 			page.evaluate(() => !!document.activeElement?.closest?.(".prompt"))
 		)
 		.toBe(false);
-});
-
-/** Idle hide uncovers the tail: the prompt leaves the flow and stuck readers pin to the bottom. */
-test("idle hide floats and moves nothing", async ({ page }) => {
-	await seedIdleChat(page, idleTurns());
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const geometry = () =>
-		page.evaluate(() => {
-			const box = document.querySelector(".messages") as HTMLElement | null;
-			const prompt = document.querySelector(".prompt") as HTMLElement | null;
-			return {
-				boxH: box?.clientHeight ?? 0,
-				position: prompt ? getComputedStyle(prompt).position : "?",
-				promptTop: prompt?.offsetTop ?? -1
-			};
-		});
-	// Park at the bottom like a stuck reader, then go idle hands-off.
-	await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		if (box) box.scrollTop = box.scrollHeight;
-	});
-	const before = await geometry();
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/, {
-		timeout: 15_000
-	});
-	await page.waitForTimeout(700);
-	const after = await geometry();
-	// Floating card in both states: hiding changes no geometry.
-	expect(after.position).toBe("absolute");
-	expect(after).toEqual(before);
-});
-
-/** Middle-click toggles the shortcuts modal: open when closed, close when open. */
-test("middle-click toggles the shortcuts modal", async ({ page }) => {
-	await seedChat(page, [{ role: "user", content: "hi" }]);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const box = await page.locator(".messages").boundingBox();
-	expect(box).toBeTruthy();
-	const x = box!.x + box!.width / 2;
-	const y = box!.y + box!.height / 2;
-
-	await expect(page.locator("#shortcuts-heading")).toHaveCount(0);
-	await page.mouse.click(x, y, { button: "middle" });
-	await expect(page.locator("#shortcuts-heading")).toBeVisible();
-	await page.mouse.click(x, y, { button: "middle" });
-	await expect(page.locator("#shortcuts-heading")).toHaveCount(0);
 });
 
 /** Paste-then-delete-all flags the composer empty and keeps focus

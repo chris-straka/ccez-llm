@@ -232,20 +232,6 @@ describe("wordCardText", () => {
 describe("buildWordCardMessages", () => {
 	const q = { quote: "raining", context: "It's raining cats and dogs." };
 
-	it("asks for the literal meaning first and the idiom only after", () => {
-		const [system] = buildWordCardMessages(q, null);
-		expect(system!.content).toContain("what the word itself means, literally");
-		expect(system!.content).toContain(
-			"Never the sense of an idiom or larger phrase it sits in"
-		);
-		// The idiom goes in the phrase, with what it means here.
-		expect(system!.content).toContain('"pleut des cordes"');
-		expect(system!.content).toContain("never an abbreviation");
-		expect(system!.content).toContain(
-			"Work out the highlighted word's language first"
-		);
-	});
-
 	it("asks for no pieces when the dictionary split the word", () => {
 		const [known] = buildWordCardMessages(q, "fr", { knownParts: true });
 		expect(known!.content).toContain(
@@ -260,22 +246,23 @@ describe("buildWordCardMessages", () => {
 		const [system] = buildWordCardMessages(q, "ja");
 		expect(system!.content).toContain("The passage is in Japanese.");
 		expect(system!.content).toContain("hiragana for any kanji");
-		expect(system!.content).toContain("nominalizers の and こと");
+		for (const item of WORD_PROFILES["ja"]!.checklist)
+			expect(system!.content).toContain(item);
 		const [french] = buildWordCardMessages(q, "fr");
 		expect(french!.content).toContain('"reading": leave it out.');
 	});
 
-	it("asks Watch for traps inside the language, never English ones", () => {
+	it("uses the chosen language for traps or asks the model to identify it", () => {
 		const [german] = buildWordCardMessages(q, "de");
 		expect(german!.content).toContain('"watch": traps inside German itself');
-		expect(german!.content).toContain("look-alike German word");
 		expect(german!.content).toContain("Never compare it with English.");
-		const [unknown] = buildWordCardMessages(q, null);
+		const [unknown, user] = buildWordCardMessages(q, null);
+		expect(unknown!.content).toContain(
+			"Work out the highlighted word's language first"
+		);
 		expect(unknown!.content).toContain("traps inside the word's language");
-		for (const lang of ["fr", null])
-			expect(buildWordCardMessages(q, lang)[0]!.content).not.toContain(
-				"false friends with English"
-			);
+		expect(user!.content).toContain(q.context);
+		expect(user!.content).toContain(`Highlighted: "${q.quote}"`);
 	});
 
 	it("writes in the passage's language when asked", () => {

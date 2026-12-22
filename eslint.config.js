@@ -70,7 +70,6 @@ export default [
 						"svelte.config.js",
 						"eslint.config.js",
 						"playwright.config.ts",
-						"package-overrides.test.ts",
 						"vite-config.test.ts",
 						"e2e/*.ts",
 						"vendor/*.ts",

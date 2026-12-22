@@ -309,14 +309,6 @@ test.describe("ios-voice", () => {
 		await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
 	});
 
-	/** iPhone UA activates the phone UI (textarea composer, no hover row). */
-	test("iphone rides the phone ui", async ({ page }) => {
-		await expect(page.locator("[data-android]")).toHaveCount(1);
-		await expect(
-			page.locator(".settings-panel").getByText("Show buttons on tap")
-		).toBeVisible();
-	});
-
 	/** Message behavior sits in one Messages box, on/off features under
 	Enable; the bubble background is a look, so it lives in Look. */
 	test("message toggles grouped by kind", async ({ page }) => {

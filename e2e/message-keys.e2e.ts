@@ -168,38 +168,11 @@ test("gap size rides the row gap; pair separation stays a hair above", async ({
 	await page.keyboard.press("Meta+,");
 	const panel = page.locator(".settings-panel");
 	await expect(panel).not.toHaveClass(/closed/, { timeout: 10_000 });
+	await expect(
+		panel.getByRole("checkbox", { name: "Message buttons", exact: true })
+	).toBeChecked();
 	await setSettingValue(page, "Gap size in rem", 1);
 	const wide = await threadGaps(page);
 	expect(wide.gap).toBeCloseTo(wide.root * 1, 1);
 	expect(wide.pair).toBeCloseTo(wide.root * 1.1, 1);
-});
-
-test("settings offers the buttons checkbox and the gap stepper", async ({
-	page
-}) => {
-	await openThread(page);
-	await page.keyboard.press("Meta+,");
-	const panel = page.locator(".settings-panel");
-	await expect(panel).not.toHaveClass(/closed/, { timeout: 10_000 });
-	await expect(
-		panel.getByRole("checkbox", { name: "Message buttons", exact: true })
-	).toBeChecked();
-	const gap = panel.getByRole("spinbutton", { name: "Gap size in rem" });
-	await expect(gap).toBeVisible();
-	await expect(gap).toHaveAttribute("aria-valuenow", "0.35");
-});
-
-test("shortcuts modal lists the message keys", async ({ page }) => {
-	await openThread(page);
-	await page.keyboard.press("Control+Shift+Slash");
-	await expect(
-		page.locator(".modal", { hasText: "Keyboard shortcuts" })
-	).toBeVisible({
-		timeout: 10_000
-	});
-	for (const name of ["Copy", "Branch from here", "Read aloud"]) {
-		await expect(
-			page.locator(`.modal .keys dt:text-is("${name}")`)
-		).toBeVisible();
-	}
 });

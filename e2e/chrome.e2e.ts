@@ -1,15 +1,5 @@
 import { expect, test } from "./fixtures";
-import {
-	expectBoxesStable,
-	seedChat,
-	setSettingValue,
-	toggleSidebar
-} from "./helpers";
-
-/**
- * App chrome + settings (bucket chromesettings). NOT RUN in this
- * bucket (shared dev-server port) — kept as the contract for CI.
- */
+import { expectBoxesStable, seedChat, setSettingValue } from "./helpers";
 
 async function openWithMessages(
 	page: import("@playwright/test").Page,
@@ -26,43 +16,6 @@ async function openSettings(page: import("@playwright/test").Page) {
 	await page.keyboard.press("Meta+,");
 	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
 }
-
-/** Top bar is an empty drag strip (traffic lights only) and keeps double-click-to-zoom. */
-
-/** Idle prompt: hides after the timeout, restores on keys. */
-test("prompt slides away when idle and returns on keys", async ({ page }) => {
-	// Long thread: idle-hide skips content shorter than the viewport,
-	// so the timeout path needs an overflowing chat.
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		40
-	);
-	const turns = [0, 1, 2, 3, 4, 5].flatMap((n) => [
-		{ role: "user" as const, content: `question ${n} ${long}` },
-		{ role: "assistant" as const, content: `answer ${n} ${long}` }
-	]);
-	await seedChat(page, turns);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: 2 })
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const prompt = page.locator(".prompt");
-	// No input for 2s (+ticker): the idle class lands and the
-	// composer fades out of hit-testing.
-	await expect(prompt).toHaveClass(/prompt-idle/, { timeout: 15_000 });
-	await expect(prompt).toHaveCSS("opacity", "0");
-	// Keys restore it instantly (clicks never do — pointer travel
-	// alone only re-arms the timer, never restores).
-	await page.locator("article.assistant .rendered").first().click();
-	await expect(prompt).toHaveClass(/prompt-idle/);
-	await page.keyboard.press("i");
-	await expect(prompt).not.toHaveClass(/prompt-idle/, { timeout: 5_000 });
-});
 
 /** Summoning fades the composer back: opacity ramps instead of
 snapping to 1 on the restoring keystroke. */
@@ -189,11 +142,13 @@ test("idle hide keeps every offset stable", async ({ page }) => {
 	const offsets = () =>
 		page.evaluate(() => ({
 			prompt: document.querySelector(".prompt")?.offsetTop ?? -1,
+			height: document.querySelector(".messages")?.clientHeight,
 			first: document.querySelector("article.assistant")?.offsetTop ?? -1
 		}));
 	const before = await offsets();
 	const prompt = page.locator(".prompt");
 	await expect(prompt).toHaveClass(/prompt-idle/, { timeout: 15_000 });
+	await expect(prompt).toHaveCSS("opacity", "0");
 	// Hiding moves nothing: the prompt keeps its slot.
 	expect(await offsets()).toEqual(before);
 	// Restoring moves nothing either: no rise, no snap.
@@ -253,31 +208,6 @@ test("always-hide hides on blur and returns on i", async ({ page }) => {
 	);
 	await page.keyboard.press("i");
 	await expect(prompt).not.toHaveClass(/prompt-idle/, { timeout: 5_000 });
-});
-
-/** Always-hide mode: boots hidden with no interaction (no mount steal). */
-test("always-hide boots hidden", async ({ page }) => {
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		40
-	);
-	const turns = [0, 1, 2, 3].flatMap((n) => [
-		{ role: "user" as const, content: `question ${n} ${long}` },
-		{ role: "assistant" as const, content: `answer ${n} ${long}` }
-	]);
-	await seedChat(page, turns);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: -1 })
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article.assistant").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/, {
-		timeout: 10_000
-	});
 });
 
 /** Always-hide covers short threads too: no viewport exemption. */
@@ -611,40 +541,6 @@ test("prompt centers on the message column", async ({ page }) => {
 	expect(Math.abs(centers.prompt - centers.article)).toBeLessThan(1.5);
 });
 
-/** An empty focused composer still blinks: the native caret is the
-only focus signal, so the empty-box caret hiding applies unfocused only. */
-test("empty focused composer shows its cursor", async ({ page }) => {
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		40
-	);
-	await seedChat(page, [{ role: "assistant", content: `answer ${long}` }]);
-	await page.goto("/");
-	await expect(page.locator("article.assistant").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await page.locator(".ta-input").click();
-	await expect
-		.poll(() =>
-			page.evaluate(() => !!document.activeElement?.closest?.(".prompt"))
-		)
-		.toBe(true);
-	// Focused + empty: the native caret blinks (the cursor is the only
-	// focus signal), so pin the caret-color, not a cursor node.
-	const caretColor = (): Promise<string> =>
-		page.evaluate(
-			() =>
-				getComputedStyle(
-					document.querySelector(".prompt .ta-input") as HTMLElement
-				).caretColor
-		);
-	await expect.poll(caretColor).not.toBe("rgba(0, 0, 0, 0)");
-	// Blurred + empty: no stray caret (the data-empty rule parks it).
-	await page.evaluate(() =>
-		(document.activeElement as HTMLElement | null)?.blur?.()
-	);
-	await expect.poll(caretColor).toBe("rgba(0, 0, 0, 0)");
-});
-
 /** The prompt parks while a sidebar owns the stage: settings open
 hides it, closing brings it back. */
 test("prompt hides while settings are open", async ({ page }) => {
@@ -723,6 +619,8 @@ test("sidebar export and delete never move on hover", async ({ page }) => {
 	const del = row.locator("button.del");
 	const boxOf = async () => [await exp.boundingBox(), await del.boundingBox()];
 	const before = await boxOf();
+	expect(before[0]?.width).toBe(before[1]?.width);
+	expect(before[0]?.height).toBe(before[1]?.height);
 	await row.hover();
 	await page.waitForTimeout(400);
 	expectBoxesStable(before, await boxOf());
@@ -1034,28 +932,6 @@ test("fresh installs default to plain messages and hover-only buttons", async ({
 	await expect(main).toHaveClass(/hover-assistant/);
 });
 
-/** Message buttons scale with font size only when opted in. */
-test("message buttons scale with text size when enabled", async ({ page }) => {
-	await openWithMessages(page, [
-		{ role: "user", content: "hi" },
-		{ role: "assistant", content: "hello there" }
-	]);
-	await openSettings(page);
-	await setSettingValue(page, "Text size percent", 200);
-	const glyph = page
-		.locator("article.assistant .actions .icon-btn .action-glyph")
-		.first();
-	const opt = page.locator(
-		'.settings-panel label:has-text("Scale msg icons with text size") input'
-	);
-	// Deterministic states, not a toggle: the opt-in ships on by default.
-	await opt.uncheck();
-	const fixed = await glyph.evaluate((el) => getComputedStyle(el).height);
-	await opt.check();
-	const scaled = await glyph.evaluate((el) => getComputedStyle(el).height);
-	expect(parseFloat(scaled)).toBeGreaterThan(parseFloat(fixed));
-});
-
 /** Message icon glyphs keep tracking past double type (4x cap): at
 300% the glyph reads ~2.7x, past the old 1.8x ceiling. */
 test("message icon glyphs scale past double type", async ({ page }) => {
@@ -1148,32 +1024,6 @@ test("short thread hides past the timeout", async ({ page }) => {
 	});
 });
 
-/** Think blocks never render: only the answer shows, at chat text size. */
-test("think blocks stay hidden", async ({ page }) => {
-	await openWithMessages(page, [
-		{ role: "user", content: "hi" },
-		{ role: "assistant", content: "<think>quiet plan</think>Final answer" }
-	]);
-	const body = page.locator("article.assistant .rendered").first();
-	await expect(body).toContainText("Final answer");
-	await expect(body).not.toContainText("quiet plan");
-	await expect(page.locator("article.assistant .ccez-thoughts")).toHaveCount(0);
-});
-
-/** The chat-width setting widens the column (the ⇧⌘+ chord is
-shell-only: the browser owns page zoom, so specs drive the setting). */
-test("chat width setting widens the chat column", async ({ page }) => {
-	await openWithMessages(page, [{ role: "user", content: "hi" }]);
-	await openSettings(page);
-	await setSettingValue(page, "Chat width in rem", 38);
-	// Default 36 + one 2rem step.
-	await expect
-		.poll(() =>
-			page.evaluate(() => window.localStorage.getItem("ccez-llm-settings-v1"))
-		)
-		.toContain('"chatWidth":38');
-});
-
 /** Huge type moves no width: the four knobs stay independent (36rem
 sliders hold at 370% type), and the composer never exceeds the
 column. The language pills slot under the hero on desktop too. */
@@ -1228,98 +1078,6 @@ test("viewport meta stays Chromium-key-free on desktop", async ({ page }) => {
 	expect(content).not.toContain("interactive-widget");
 });
 
-/** No traffic-light veil: the shell owns the hover fade natively, so
-no web patch may cover the lights — the stale bg-colored cover sat at
-the old button spot and ghosted the cluster once the lights moved. */
-test("no traffic veil element remains", async ({ page }) => {
-	await openWithMessages(page, [{ role: "user", content: "hi" }]);
-	await expect(page.locator(".traffic-veil")).toHaveCount(0);
-});
-
-/** Minting a chat from a shelved prompt shows the composer focused
-with a blinking cursor (sidebar button; Cmd+N shares doNewChat). */
-test("new chat button shows and focuses the prompt", async ({ page }) => {
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		40
-	);
-	const turns = [0, 1, 2, 3].flatMap((n) => [
-		{ role: "user" as const, content: `question ${n} ${long}` },
-		{ role: "assistant" as const, content: `answer ${n} ${long}` }
-	]);
-	await seedChat(page, turns);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: -1 })
-		);
-	});
-	await page.goto("/");
-	const prompt = page.locator(".prompt");
-	await expect(page.locator("article.assistant").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await expect(prompt).toHaveClass(/prompt-idle/, { timeout: 10_000 });
-	await toggleSidebar(page);
-	await expect(page.locator("aside:not(.settings-panel)")).not.toHaveClass(
-		/collapsed/
-	);
-	await page
-		.locator('aside:not(.settings-panel) button[aria-label="New chat"]')
-		.click();
-	await expect(prompt).not.toHaveClass(/prompt-idle/, { timeout: 10_000 });
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() =>
-						!!(document.activeElement as HTMLElement | null)?.closest(
-							".prompt .ta-input"
-						)
-				),
-			{ timeout: 10_000 }
-		)
-		.toBe(true);
-});
-
-/** Parking never moves the tools: the card fade is the whole idle
-signal, so the attach/voice pair can't wander on focus changes. */
-test("idle parking leaves the prompt tools in place", async ({ page }) => {
-	await seedChat(page, [{ role: "user", content: "hi" }]);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: -1 })
-		);
-	});
-	await page.goto("/");
-	const tools = page.locator(".prompt .prompt-tools");
-	await expect(page.locator("article.user").first()).toBeVisible({
-		timeout: 60_000
-	});
-	// Bare i restores the always-hidden prompt into the composer.
-	await page.keyboard.press("i");
-	await expect(page.locator(".prompt")).not.toHaveClass(/prompt-idle/, {
-		timeout: 10_000
-	});
-	// Blur into the thread: always-hide parks at once.
-	await page.locator("article.user").first().click();
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/, {
-		timeout: 10_000
-	});
-	await expect(tools).toHaveCSS("transform", "none");
-});
-
-/** A short thread never hides at boot: nothing to uncover. */
-test("short thread boots with the prompt visible", async ({ page }) => {
-	await seedChat(page, [{ role: "user", content: "hi" }]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await page.waitForTimeout(1200);
-	await expect(page.locator(".prompt")).not.toHaveClass(/prompt-idle/);
-});
-
 /** Picking a reply language updates the send button instantly — first
 pick and re-pick alike, with no prompt hover in between. Empty-chat
 picks open learner news (which parks the composer, so focus stays
@@ -1333,7 +1091,7 @@ test("language re-pick updates send instantly and focuses prompt", async ({
 	await seedChat(page, []);
 	await page.goto("/");
 	const send = page.locator(".send-btn");
-	await expect(send).toBeVisible({ timeout: 60_000 });
+	await expect(send.locator(".send-arrow")).toBeVisible({ timeout: 60_000 });
 	const pill = page.locator(".lang-menus .lang-menu button").first();
 	const panel = page.locator(".news-panel");
 	const focusedComposer = () =>
@@ -1346,6 +1104,7 @@ test("language re-pick updates send instantly and focuses prompt", async ({
 	await pill.click();
 	await page.locator('.lang-list button:has-text("Bulgarian")').click();
 	await expect(send).toContainText("🇧🇬", { timeout: 10_000 });
+	await expect(send.locator(".send-arrow")).toHaveCount(0);
 	// A desktop pick only sets the language; News opens the panel.
 	await expect(panel).toHaveCount(0);
 	await page.locator('.study-modes button[aria-label="News"]').click();

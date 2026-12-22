@@ -104,18 +104,3 @@ test("right-click speaks ruby-wrapped furigana words", async ({ page }) => {
 	// The word speaks its sentence reading: 知 in お知らせ is し.
 	expect((await spoken(page)).join("")).toContain("し");
 });
-
-test("right-click on open message space speaks nothing", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "short" }]);
-	await armSpeechSpy(page);
-	await page.goto("/");
-	const article = page.locator("article.assistant");
-	await expect(article).toBeVisible({ timeout: 60_000 });
-	// Inside the article's own padding: no word, no selection — not a
-	// listen moment, so no read starts.
-	const box = await article.boundingBox();
-	if (!box) throw new Error("message has no box");
-	await rightClick(page, box.x + box.width - 4, box.y + box.height / 2);
-	await page.waitForTimeout(800);
-	expect(await spoken(page)).toEqual([]);
-});

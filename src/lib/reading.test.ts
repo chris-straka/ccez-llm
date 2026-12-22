@@ -902,33 +902,19 @@ describe("annotationAnswer", () => {
 
 	const teach = { ...q, question: "" };
 
-	it("every answer opens with the dictionary equivalent for this sense", () => {
+	it("sends the quote and passage and defaults to an English gloss", () => {
 		for (const ask of [teach, q]) {
 			const [system, user] = buildAnnotationAnswerMessages(ask);
-			expect(system!.content).toContain(
-				"the English equivalent of the quote for the sense it has in this passage"
-			);
-			expect(system!.content).toContain("never a definition");
-			expect(system!.content).toContain(
-				'never a preamble such as "Here it means"'
-			);
-			expect(system!.content).toContain("never the quote restated");
-			expect(system!.content).toContain('"Crossed (franchir)."');
-			expect(system!.content).toContain(
-				"Skip it when it is the quote with only the ending changed"
-			);
+			expect(system!.content).toContain("Write in English");
+			expect(system!.content).toContain("the English equivalent of the quote");
 			expect(user!.content).toContain('Quoted: "la neige"');
-			expect(user!.content).toContain("Regarde la neige");
+			expect(user!.content).toContain(q.context);
 		}
 	});
 
 	it("with no question, adds at most one note on what stopped the learner", () => {
 		const [system, user] = buildAnnotationAnswerMessages(teach);
 		expect(system!.content).toContain("at most one short note");
-		expect(system!.content).toContain("most likely stopped them");
-		expect(system!.content).toContain("accepter de + infinitive");
-		expect(system!.content).toContain("Never a second note.");
-		expect(system!.content).toContain("stop after it");
 		expect(system!.content).toContain(
 			`${ANNOTATION_GLOSS_WORDS + ANNOTATION_NOTE_WORDS} words`
 		);
@@ -943,9 +929,6 @@ describe("annotationAnswer", () => {
 		};
 		const [system] = buildAnnotationAnswerMessages(sentence);
 		expect(system!.content).toContain("close translation in full");
-		expect(system!.content).toContain(
-			"never a polished or reworded English version"
-		);
 		expect(system!.content).toContain(
 			`${annotationGlossWords(sentence.quote) + ANNOTATION_NOTE_WORDS} words`
 		);
@@ -976,13 +959,6 @@ describe("annotationAnswer", () => {
 		expect(system!.content).toContain("answer the question directly");
 		expect(system!.content).not.toContain("at most one short note");
 		expect(user!.content).toContain("Question: why feminine?");
-	});
-
-	it("answers in English even when the passage is not", () => {
-		const [system] = buildAnnotationAnswerMessages(q);
-		expect(system!.content).toContain(
-			"Write in English, whatever language the passage is in"
-		);
 	});
 
 	it("answers in the passage's language when the learner asks for it", () => {

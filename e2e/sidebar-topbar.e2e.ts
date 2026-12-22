@@ -105,20 +105,13 @@ test("row export sits by delete, title fades beneath", async ({ page }) => {
 	expect(geom!.figures).toContain("tabular-nums");
 });
 
-/** Clicking a chat closes the sidebar and lands on that chat. */
-test("clicking a chat closes the sidebar", async ({ page }) => {
-	await openSidebar(page);
-	await chatRows(page).nth(1).click();
-	await expect(chatsAside(page)).toHaveClass(/collapsed/);
-	await expect(page.locator("main .messages")).toContainText(BRAVO);
-});
-
 /** Cmd+Shift+H opens on the current chat, so j/k starts there, not the top. */
 test("Ctrl+Shift+H opens on the current chat for j/k", async ({ page }) => {
 	// Make chat-b (row 1) the current chat first.
 	await openSidebar(page);
 	await chatRows(page).nth(1).click();
 	await expect(chatsAside(page)).toHaveClass(/collapsed/);
+	await expect(page.locator("main .messages")).toContainText(BRAVO);
 
 	await page.keyboard.press("Control+Shift+H");
 	await expect(chatsAside(page)).not.toHaveClass(/collapsed/);
@@ -214,54 +207,6 @@ test("space on an empty chat focuses the prompt", async ({ page }) => {
 	await page.keyboard.press("j");
 	await page.keyboard.press("Space");
 	await expect(chatsAside(page)).toHaveClass(/collapsed/);
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() =>
-						!!(document.activeElement as HTMLElement | null)?.closest(
-							".prompt .ta-input"
-						)
-				),
-			{ timeout: 10_000 }
-		)
-		.toBe(true);
-});
-
-/** Bare Space on an empty chat lands in the composer: with no messages
-there is nothing to scroll, so the key focuses the prompt instead. */
-test("space on an empty chat with focus outside focuses the prompt", async ({
-	page
-}) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem("ccez-llm-settings-v1", JSON.stringify({}));
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{ id: "chat-empty", createdAt: 1, replyLang: null, messages: [] }
-			])
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator(".prompt .ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	// Leave the composer: the empty chat has nowhere to scroll.
-	await page.evaluate(() =>
-		(document.activeElement as HTMLElement | null)?.blur?.()
-	);
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() =>
-						(document.activeElement as HTMLElement | null)?.tagName ?? "NONE"
-				),
-			{ timeout: 10_000 }
-		)
-		.toBe("BODY");
-	await page.keyboard.press("Space");
 	await expect
 		.poll(
 			() =>

@@ -39,23 +39,17 @@ test("only runnable blocks have a Run button", async ({ page }) => {
 	await expect(blocks.nth(1).locator("button.ccez-code-copy")).toHaveCount(1);
 });
 
-/** Browser preview has no shell: Run stamps the disabled reason, never a throw. */
-test("Run without a backend shows the disabled note", async ({ page }) => {
-	const block = page.locator(".ccez-code").first();
-	await block.locator("button.ccez-code-run").click();
-	const output = block.locator(".ccez-code-output");
-	await expect(output).toBeVisible({ timeout: 10_000 });
-	await expect(output).toContainText("desktop app");
-});
-
 /** Run never folds the block, never copies, and stays silent. */
-test("Run leaves fold, clipboard, and toasts alone", async ({ page }) => {
+test("Run in a browser explains the missing backend without folding or copying", async ({
+	page
+}) => {
 	await page.evaluate(() => navigator.clipboard.writeText("SENTINEL"));
 	const block = page.locator(".ccez-code").first();
 	await block.locator("button.ccez-code-run").click();
 	await expect(block.locator(".ccez-code-output")).toBeVisible({
 		timeout: 10_000
 	});
+	await expect(block.locator(".ccez-code-output")).toContainText("desktop app");
 	await expect(block).not.toHaveAttribute("data-folded", "1");
 	await expect(block.locator("pre")).toBeVisible();
 	await expect(page.locator(".toast", { hasText: "Copied" })).toHaveCount(0);

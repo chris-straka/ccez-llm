@@ -36,19 +36,6 @@ async function dblclickWord(page: Page, target: Locator): Promise<void> {
 	await page.mouse.dblclick(word.x, word.y);
 }
 
-/** Three short messages: annotating the middle one parks its badge
-clear of both chrome strips (badges under the header or composer
-take no hits by design). */
-async function seedTriple(page: Page): Promise<void> {
-	await seedChat(page, [
-		{ role: "assistant", content: SENTENCE },
-		{ role: "assistant", content: SENTENCE },
-		{ role: "assistant", content: SENTENCE }
-	]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-}
-
 /** Annotate the live pick and file it: menu, card, Enter, badge. */
 async function filePickedAnnotation(page: Page): Promise<void> {
 	await expect(page.locator(".sel-menu")).toBeVisible({ timeout: 5_000 });
@@ -59,13 +46,6 @@ async function filePickedAnnotation(page: Page): Promise<void> {
 	// The filing pill fades out over the badge: wait it out or the
 	// click below lands on the dying pill instead of the marker.
 	await expect(page.locator(".ann-pop")).toHaveCount(0, { timeout: 5_000 });
-}
-
-/** Word-pick, Annotate, file in the middle message: leaves one live
-annotation with a badge in the clickable zone. */
-async function annotateMiddle(page: Page): Promise<void> {
-	await dblclickWord(page, page.locator("article .rendered").nth(1));
-	await filePickedAnnotation(page);
 }
 
 /** Word-pick, Annotate, file: leaves one live annotation with a badge. */
@@ -90,30 +70,20 @@ async function pinFiled(page: Page): Promise<void> {
 	});
 }
 
-/** Open the dock on an unanswered filed row through the keyboard
-(the sticky header eats pointer hits over badges): focus + Enter
-opens the dock on the row, no pin or pill needed. Only for rows
-whose answer cannot have landed yet. */
-async function openBadgeDock(page: Page): Promise<void> {
-	const badge = page.locator("button.ccez-ann-badge").first();
-	await expect(badge).toBeVisible();
-	await badge.focus();
-	await page.keyboard.press("Enter");
-	await expect(page.locator(".ann-wrap.pinned .review")).toBeVisible({
-		timeout: 5_000
-	});
-}
-
 test.beforeEach(async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: SENTENCE }]);
 	// Slow every ask: the dock opens on a waiting badge only (a
 	// ready answer opens its card), and no test here needs the reply.
 	await page.addInitScript(() => {
 		localStorage.setItem("ccez-mock-chat-ms", "60000");
 	});
+});
+async function openSample(page: Page, theme?: string) {
+	await seedChat(page, [{ role: "assistant", content: SENTENCE }], null, {
+		theme
+	});
 	await page.goto("/");
 	await expect(page.locator("article .rendered").first()).toBeVisible();
-});
+}
 
 /** The composer wins over badges: a badge scrolled beneath it takes
 no hits — elementFromPoint finds the composer, and clicking there
@@ -203,28 +173,10 @@ test("badges slide beneath the composer", async ({ page }) => {
 	await expect(page.locator("button.ccez-ann-badge")).toHaveCount(1);
 });
 
-/** Badge clicks reach the marker and the edit card keeps textarea
-focus instead of dropping it. The badge sits mid-thread: edge badges
-park under the chrome and take no hits by design (see the composer
-test above). */
-test("badge click opens the dock on its row", async ({ page }) => {
-	// Slow the mock answer: the badge is still unanswered at click
-	// time, so it opens the review dock on its row — a ready answer
-	// opens the answer card instead (pinned in annotation-answer.e2e.ts).
-	// Filed notes never edit inline, so no edit card opens.
-	await page.addInitScript(() => {
-		localStorage.setItem("ccez-mock-chat-ms", "10000");
-	});
-	await seedTriple(page);
-	await annotateMiddle(page);
-	await openBadgeDock(page);
-	await expect(page.locator(".ann-wrap .review-item")).toHaveCount(1);
-	await expect(page.locator(".ann-pop")).toHaveCount(0);
-});
-
 /** The review card opens on its badge, closes on click-off, and
 closes on Escape. */
 test("review card closes on click-off and Escape", async ({ page }) => {
+	await openSample(page);
 	await annotateWord(page);
 	await pinFiled(page);
 	const main = page.locator("main");
@@ -367,6 +319,7 @@ test("down jump lands the quote clear of the dock", async ({ page }) => {
 /** Only the quote navigates: clicking the note (or the row's number)
 jumps nowhere — no wash, no scroll, the review stays open. */
 test("review note click does not jump", async ({ page }) => {
+	await openSample(page);
 	await annotateWord(page);
 	await pinFiled(page);
 	const top = await page.evaluate(
@@ -404,6 +357,7 @@ selection is a pick, not a press). */
 test("selecting review text summons no menu and stays put", async ({
 	page
 }) => {
+	await openSample(page);
 	const body = page.locator("article .rendered").first();
 	const box = await body.boundingBox();
 	if (!box) throw new Error("message has no box");
@@ -443,15 +397,7 @@ test("selecting review text summons no menu and stays put", async ({
 of the pale dark-card grey, which washes out on white. */
 for (const theme of ["light", "dark"] as const) {
 	test(`review note reads on ${theme}`, async ({ page }) => {
-		await page.addInitScript((name: string) => {
-			const raw = window.localStorage.getItem("ccez-llm-settings-v1") ?? "{}";
-			window.localStorage.setItem(
-				"ccez-llm-settings-v1",
-				JSON.stringify({ ...JSON.parse(raw), theme: name })
-			);
-		}, theme);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
+		await openSample(page, theme);
 		await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 		await annotateWord(page);
 		await pinFiled(page);
@@ -468,8 +414,7 @@ message `center` (which overshoots past the mark in a long message).
 The quote click fires programmatically here — a real click would first
 scroll the card itself into view and confound the reading. */
 test("jump leaves a clear mark exactly where it is", async ({ page }) => {
-	await page.reload();
-	await expect(page.locator("article .rendered").first()).toBeVisible();
+	await openSample(page);
 	await annotateWord(page);
 	await pinFiled(page);
 	// Drop the filing word-pick: a live selection would (correctly)

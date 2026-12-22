@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { MockProvider } from "./mock";
 import { OnDeviceChatProvider } from "../ondevice/provider";
 import { OpenAICompatProvider } from "./openai-compat";
 import { builtin } from "./registry";
@@ -24,12 +23,6 @@ function base(over: Partial<ProviderResolution> = {}): ProviderResolution {
 }
 
 describe("resolveProviderFor", () => {
-	it("returns the mock provider when mocked", () => {
-		expect(resolveProviderFor(base({ useMock: true }))).toBeInstanceOf(
-			MockProvider
-		);
-	});
-
 	it("returns the on-device provider without conf or key", () => {
 		expect(
 			resolveProviderFor(

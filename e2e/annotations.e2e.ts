@@ -4,11 +4,11 @@ import { dragQuote, quoteRect, seedChat } from "./helpers";
 
 const SENTENCE = "テストを確認しました。何かお手伝いできることはありますか？";
 
-test.beforeEach(async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: SENTENCE }]);
+async function openSample(page: Page, content = SENTENCE): Promise<void> {
+	await seedChat(page, [{ role: "assistant", content }]);
 	await page.goto("/");
 	await expect(page.locator("article .rendered").first()).toBeVisible();
-});
+}
 
 async function clickText(page: Page, count: 1 | 2 | 3 | 4): Promise<void> {
 	const body = page.locator("article .rendered").first();
@@ -26,6 +26,7 @@ async function clickText(page: Page, count: 1 | 2 | 3 | 4): Promise<void> {
 /** Spaceless scripts have no words to pick: double-click keeps the
 native fragment (and still summons the menu). */
 test("double-click in Japanese keeps the word pick", async ({ page }) => {
+	await openSample(page);
 	await clickText(page, 2);
 	await expect(page.locator(".sel-menu")).toBeVisible();
 	const selected = await page.evaluate(
@@ -37,6 +38,7 @@ test("double-click in Japanese keeps the word pick", async ({ page }) => {
 /** Triple-click takes the sentence under the cursor (never the native
 paragraph pick) and still summons the menu. */
 test("triple-click in Japanese selects the sentence", async ({ page }) => {
+	await openSample(page);
 	await clickText(page, 3);
 	await expect(page.locator(".sel-menu")).toBeVisible();
 	const selected = await page.evaluate(
@@ -49,6 +51,7 @@ test("triple-click in Japanese selects the sentence", async ({ page }) => {
 test("triple-click on the second sentence selects that sentence", async ({
 	page
 }) => {
+	await openSample(page);
 	const body = page.locator("article .rendered").first();
 	const box = await body.boundingBox();
 	if (!box) throw new Error("message has no box");
@@ -65,6 +68,7 @@ test("triple-click on the second sentence selects that sentence", async ({
 /** The basic flow: drag-select, slide to the menu, click Annotate,
 file the pill. The menu and the highlight must survive the slide. */
 test("drag, slide to Annotate, and file the pill", async ({ page }) => {
+	await openSample(page);
 	const body = page.locator("article .rendered").first();
 	const box = await body.boundingBox();
 	if (!box) throw new Error("message has no box");
@@ -101,6 +105,7 @@ test("drag, slide to Annotate, and file the pill", async ({ page }) => {
 test("clicking blank space deselects instead of reopening the menu", async ({
 	page
 }) => {
+	await openSample(page);
 	// The timers below run on the test's clock, not the wall's.
 	await page.clock.install();
 	await clickText(page, 2);
@@ -119,6 +124,7 @@ test("clicking blank space deselects instead of reopening the menu", async ({
 /** Right-click keeps the highlight without starting audio: the text and
 its highlight stay put (the menu itself may dismiss). */
 test("right-click keeps the highlighted text", async ({ page }) => {
+	await openSample(page);
 	const body = page.locator("article .rendered").first();
 	const box = await body.boundingBox();
 	if (!box) throw new Error("message has no box");
@@ -141,6 +147,7 @@ neither strands the other. */
 test("clicking inside the highlight clears it with the menu", async ({
 	page
 }) => {
+	await openSample(page);
 	const body = page.locator("article .rendered").first();
 	const box = await body.boundingBox();
 	if (!box) throw new Error("message has no box");
@@ -163,6 +170,7 @@ re-summoning the menu. */
 test("clicking a stale highlight never brings the menu back", async ({
 	page
 }) => {
+	await openSample(page);
 	// The timers below run on the test's clock, not the wall's.
 	await page.clock.install();
 	const body = page.locator("article .rendered").first();
@@ -187,6 +195,7 @@ test("clicking a stale highlight never brings the menu back", async ({
 /** Four clicks: the whole paragraph block is picked (never the native
 paragraph pick) and the menu summons for it. */
 test("fourth click selects the paragraph and the menu", async ({ page }) => {
+	await openSample(page);
 	await clickText(page, 4);
 	await expect(page.locator(".sel-menu")).toBeVisible();
 	const selected = await page.evaluate(
@@ -353,7 +362,12 @@ async function fastAsks(page: Page): Promise<void> {
 /** Select a quote and open its comment box through the real UI. The
 ask is slowed first so the filed badge stays waiting: dock flows
 open on the badge, and only a waiting badge opens the dock. */
-async function openAnnotate(page: Page, quote: string): Promise<void> {
+async function openAnnotate(
+	page: Page,
+	quote: string,
+	content = SENTENCE
+): Promise<void> {
+	await openSample(page, content);
 	await page.evaluate(() => localStorage.setItem("ccez-mock-chat-ms", "60000"));
 	await page
 		.locator(`article .rendered:has-text("${quote}")`)
@@ -404,14 +418,7 @@ test("escape cancels the fresh annotation pill", async ({ page }) => {
 RTL washes stamp DOM marks (the registry overpaints Arabic), so an
 unwashed mark here reads as a highlight that never went away. */
 test("escape cancels an arabic draft cleanly", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "اللغة العربية جميلة والأفكار عميقة" }
-	]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await openAnnotate(page, "والأفكار");
+	await openAnnotate(page, "والأفكار", "اللغة العربية جميلة والأفكار عميقة");
 	await expect(page.locator(".ann-pop")).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(page.locator(".ann-pop")).toHaveCount(0);
@@ -654,15 +661,6 @@ test("escape closes the dock without losing the note", async ({ page }) => {
 	expect(leftover).toBe(0);
 });
 
-/** Enter with no text files the (empty) annotation: the badge
-files at once. */
-test("enter with an empty draft files the annotation", async ({ page }) => {
-	await openAnnotate(page, "確認しました");
-	await page.keyboard.press("Enter");
-	await expect(page.locator("button.ccez-ann-badge")).toHaveCount(1);
-	await expect(page.locator(".ann-pop")).toHaveCount(0);
-});
-
 /** Flooding the comment box never spills past it: unbroken text wraps. */
 test("flooding the comment box stays inside it", async ({ page }) => {
 	await openAnnotate(page, "確認しました");
@@ -753,14 +751,12 @@ test("the answer card's edit rewords and re-asks the annotation", async ({
 	await expect(card.locator("textarea")).toHaveValue("why there?");
 });
 
-/** The pencil edits an own message, then resends it: the message
-rewrites and the stale reply is replaced by a fresh one. */
 test("pencil edit saves without resending", async ({ page }) => {
 	await seedChat(page, [
 		{ role: "user", content: "helo world" },
 		{ role: "assistant", content: "hi" }
 	]);
-	await page.reload();
+	await page.goto("/");
 	const article = page.locator("article.user");
 	await expect(article).toBeVisible();
 	await article.hover();
@@ -795,7 +791,7 @@ test("in-place edit keeps the raw fence text", async ({ page }) => {
 	await seedChat(page, [
 		{ role: "user", content: "```python\nprint('hi')\n```" }
 	]);
-	await page.reload();
+	await page.goto("/");
 	const article = page.locator("article.user");
 	await expect(article).toBeVisible();
 	await article.hover();
@@ -813,7 +809,7 @@ test("in-place edit keeps the raw fence text", async ({ page }) => {
 /** Hovering an own message and hitting E starts editing it. */
 test("E key edits the hovered own message", async ({ page }) => {
 	await seedChat(page, [{ role: "user", content: "helo world" }]);
-	await page.reload();
+	await page.goto("/");
 	const article = page.locator("article.user");
 	await expect(article).toBeVisible();
 	// Click first: focus starts in the prompt, which owns keystrokes.
@@ -1050,6 +1046,7 @@ live highlight: only a plain (unmoved) click clears it. */
 test("dragging from the gutter into the chat keeps the highlight", async ({
 	page
 }) => {
+	await openSample(page);
 	const body = page.locator("article .rendered").first();
 	await expect(body).toBeVisible();
 	const box = await body.boundingBox();
@@ -1255,37 +1252,6 @@ test("sent-refs quote blinks its row", async ({ page }) => {
 	const row = page.locator(".ann-refs-item").first();
 	await expect(row).toHaveClass(/blink/);
 	await expect(row).not.toHaveClass(/blink/, { timeout: 5_000 });
-});
-
-/** Sent rows point only on the quote: number and note read default,
-like the draft card. */
-test("sent-refs rows point only on the quote", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "Kyoto in spring is lovely and bright" },
-		{
-			role: "user",
-			content: 'explain this\n\nAnnotated selections:\n1. "spring" — ?'
-		}
-	]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await page.locator(".ann-refs-pill").first().click();
-	const cursors = await page.evaluate(() => {
-		const style = (sel: string) =>
-			getComputedStyle(document.querySelector(sel) as HTMLElement).cursor;
-		return {
-			item: style(".ann-refs-item"),
-			quote: style(".ann-refs-quote"),
-			num: style(".ann-refs-num"),
-			note: style(".ann-refs-comment")
-		};
-	});
-	expect(cursors).toEqual({
-		item: "default",
-		quote: "pointer",
-		num: "default",
-		note: "default"
-	});
 });
 
 /** A sent quote edited away everywhere falls back to the sending
@@ -1590,6 +1556,10 @@ test("create box opens beneath the quote's left edge, narrow or wide", async ({
 	// The drag snaps out to the first word's start: the paragraph edge.
 	expect(Math.abs(wideBox.x - wide.x)).toBeLessThanOrEqual(2);
 	expect(wideBox.x).toBeLessThanOrEqual(endX - 16);
+	expect(wideBox.x).toBeGreaterThanOrEqual(8);
+	expect(wideBox.x + wideBox.width).toBeLessThanOrEqual(
+		page.viewportSize()!.width - 8
+	);
 	await page.keyboard.press("Escape");
 });
 

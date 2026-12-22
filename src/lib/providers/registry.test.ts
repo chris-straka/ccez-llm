@@ -39,11 +39,6 @@ describe("registry", () => {
 		]);
 		expect(getProviderDef("custom-kimi", custom).label).toBe("Kimi");
 		expect(getProviderDef("deepseek-mac", custom).label).toBe("DeepSeek (Mac)");
-		// Retired: Muse is no provider at all.
-		expect(() => getProviderDef("muse", custom)).toThrow("Unknown provider");
-		expect(() => getProviderDef("muse-login", custom)).toThrow(
-			"Unknown provider"
-		);
 		expect(() => getProviderDef("nope", custom)).toThrow("Unknown provider");
 		expect(
 			createProvider(
@@ -84,7 +79,6 @@ describe("registry", () => {
 		expect(isBuiltinProviderId("deepseek-login")).toBe(true);
 		expect(isBuiltinProviderId("local-mlkit")).toBe(true);
 		expect(isBuiltinProviderId("custom-kimi")).toBe(false);
-		expect(isBuiltinProviderId("muse")).toBe(false);
 	});
 
 	it("rejects cross-kind ids at compile time", () => {

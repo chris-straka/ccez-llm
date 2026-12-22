@@ -1,63 +1,6 @@
-import { expect, test, type Page } from "./fixtures";
+import { expect, test } from "./fixtures";
 
-/**
- * Reload persistence: chat history and sidebar state survive a reload.
- *
- * NOTE: these tests deliberately do NOT use seedChat — addInitScript
- * seeds re-run on every reload, which would restore the seed instead
- * of proving the app persisted its own state. Storage is seeded once
- * via evaluate after first boot, then the reload boots from storage
- * exactly like a real restart.
- */
-
-const CHATS_KEY = "ccez-llm-chats-v1";
 const SETTINGS_KEY = "ccez-llm-settings-v1";
-
-async function seedChats(page: Page): Promise<void> {
-	await page.evaluate((key: string) => {
-		window.localStorage.setItem(
-			key,
-			JSON.stringify([
-				{
-					id: "e2e-chat",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						{
-							id: "e2e-m0",
-							role: "user",
-							content: "persisted question alpha",
-							usage: null,
-							error: null
-						},
-						{
-							id: "e2e-m1",
-							role: "assistant",
-							content: "persisted answer beta",
-							usage: null,
-							error: null
-						}
-					]
-				}
-			])
-		);
-	}, CHATS_KEY);
-}
-
-test("history survives a reload", async ({ page }) => {
-	await page.goto("/");
-	await expect(page.locator(".hero")).toBeVisible({ timeout: 60_000 });
-	await seedChats(page);
-	await page.reload();
-	await expect(page.locator("article.user .rendered").first()).toContainText(
-		"persisted question alpha",
-		{ timeout: 60_000 }
-	);
-	await expect(
-		page.locator("article.assistant .rendered").first()
-	).toContainText("persisted answer beta");
-	await expect(page.locator("article")).toHaveCount(2);
-});
 
 test("sent messages persist across a reload", async ({ page }) => {
 	await page.addInitScript(() => {

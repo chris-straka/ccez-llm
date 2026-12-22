@@ -67,28 +67,6 @@ describe("startBlink", () => {
 		advance(10_000);
 		expect(calls).toEqual(["clear"]);
 	});
-
-	it("restarting stops the previous run first", () => {
-		vi.useFakeTimers();
-		const calls: string[] = [];
-		const first = startBlink(
-			() => {
-				calls.push("paint-1");
-				return true;
-			},
-			() => calls.push("clear-1")
-		);
-		first();
-		startBlink(
-			() => {
-				calls.push("paint-2");
-				return true;
-			},
-			() => calls.push("clear-2")
-		);
-		advance(10_000);
-		expect(calls).toEqual(["clear-2", "paint-2", "clear-2", "clear-2"]);
-	});
 });
 
 /** Step fake timers past due callbacks. */

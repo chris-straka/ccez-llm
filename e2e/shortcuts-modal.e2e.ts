@@ -50,6 +50,9 @@ test("list runs in sections, hovered-message keys first", async ({ page }) => {
 	});
 	await expect(toggle).toContainText("middle-click");
 	for (const name of [
+		"Copy",
+		"Branch from here",
+		"Read aloud",
 		"Scroll",
 		"Edit your message",
 		"Rerun / regenerate",
@@ -87,7 +90,7 @@ test("list runs in sections, hovered-message keys first", async ({ page }) => {
 	await page.screenshot({ path: ".screenshots/shortcuts-desktop.png" });
 });
 
-test("middle-click opens the shortcuts modal", async ({ page }) => {
+test("middle-click toggles the shortcuts modal", async ({ page }) => {
 	await openShortcuts(page);
 	await page.keyboard.press("Escape");
 	await expect(
@@ -101,6 +104,8 @@ test("middle-click opens the shortcuts modal", async ({ page }) => {
 	).toBeVisible({
 		timeout: 10_000
 	});
+	await page.mouse.click(640, 300, { button: "middle" });
+	await expect(page.locator("#shortcuts-heading")).toHaveCount(0);
 });
 
 test("filter narrows the list and reports no matches", async ({ page }) => {

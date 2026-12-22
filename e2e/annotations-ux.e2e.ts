@@ -1,22 +1,6 @@
 import { expect, test } from "./fixtures";
 import { seedChat } from "./helpers";
 
-/**
- * Annotation UX bucket (e2e; NOT run in the agent loop — the shared
- * dev-server port belongs to the human's session).
- *
- * Covers, with real layout:
- * 1. a mid-word drag keeps its highlight but files whole words;
- * 2. create textbox anchors below highlights and grows with the note;
- *    the Annotate button never moves;
- * 3. numbered badges scale with the message font size;
- * 4. empty annotations bake a "?" so the model sees the confusion;
- * 5. annotations-only messages render as an em-dash with the count UI above;
- * 6. filed notes never edit in an overlay (the dock row reads and
- *    deletes; the edit card rewords);
- * 7. off-chat drags never highlight above the cursor's current line.
- */
-
 test("review dock respects its width cap at 200% type", async ({ page }) => {
 	const sentence =
 		"Kyoto is an old capital with many temples near the riverbank.";
@@ -107,7 +91,7 @@ test("desktop right-click never opens the native menu", async ({ page }) => {
 	expect(kept).toBe(false);
 });
 
-test("create box anchors beneath highlights and clamps to the viewport", async ({
+test("a wide selection keeps the creation pill on screen below the text", async ({
 	page
 }) => {
 	await seedChat(page, [
@@ -120,45 +104,7 @@ test("create box anchors beneath highlights and clamps to the viewport", async (
 	const para = page.locator("article.assistant .rendered p").first();
 	await expect(para).toBeVisible({ timeout: 60_000 });
 
-	// Narrow: double-click picks one word; the box starts beneath it
-	// while the Annotate button stays at the cursor end.
-	const paraBox = await para.boundingBox();
-	if (!paraBox) throw new Error("paragraph has no box");
-	await para.dblclick({ position: { x: 10, y: 10 } });
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const menuBox = await page.locator(".sel-menu").boundingBox();
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
 	const pop = page.locator(".ann-pop");
-	await expect(pop).toBeVisible();
-	const popBox = await pop.boundingBox();
-	const highlight = await page.evaluate(() => {
-		// Annotate consumed the live highlight, so read the pending
-		// wash range it painted instead (Highlight API: no DOM marks) —
-		// under any graded ramp name mid-fade, so union all three.
-		const reg = (
-			window as unknown as {
-				CSS?: { highlights?: { get(name: string): Set<Range> | undefined } };
-			}
-		).CSS?.highlights;
-		const names = ["ccez-ann", "ccez-ann-d1", "ccez-ann-d2", "ccez-ann-d3"];
-		const ranges = names.flatMap((n) => [...(reg?.get(n) ?? [])]);
-		const r = ranges[0]?.getBoundingClientRect();
-		if (!r) return null;
-		return { left: r.left, width: r.width };
-	});
-	if (!popBox) throw new Error("missing pop box");
-	if (highlight && highlight.width < 300) {
-		expect(Math.abs(popBox.x - highlight.left)).toBeLessThanOrEqual(8);
-	}
-	// The menu itself sits at the cursor end, not centered.
-	if (!menuBox) throw new Error("missing menu box");
-	expect(Math.abs(menuBox.x - (paraBox.x + 10 - 16))).toBeLessThanOrEqual(8);
-	await page.keyboard.press("Escape");
-	// Settle first: the pill fades out on a timer that unwraps its
-	// wash mark, and closing returns focus to the composer (which
-	// scrolls the list) — measuring or dragging mid-fade races both.
-	await expect(page.locator(".ann-pop")).toHaveCount(0);
-
 	// Wide: dragging the whole paragraph opens the compact
 	// pill below the highlight, clamped inside the viewport —
 	// never hugging the selection end, never covering the word.

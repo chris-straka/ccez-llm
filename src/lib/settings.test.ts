@@ -4,6 +4,7 @@ import {
 	defaultSettings,
 	envProviderDefaults,
 	loadSettings,
+	parseSettings,
 	saveSettings,
 	createSettingsSaver,
 	memoryStore,
@@ -15,7 +16,6 @@ import {
 	MESSAGE_GAP_MAX,
 	MESSAGE_GAP_MIN,
 	effectiveChatWidth,
-	LINE_HEIGHT_DEFAULT,
 	LINE_HEIGHT_MAX,
 	LINE_HEIGHT_MIN,
 	effectivePromptWidth,
@@ -39,8 +39,7 @@ import {
 	DARK_STYLES,
 	OWN_INK_CHOICES,
 	validCaptureArea,
-	activeThinkingId,
-	type AppSettings
+	activeThinkingId
 } from "./settings";
 
 /** Blank slate: tests must never see the developer's real `.env`. */
@@ -82,20 +81,32 @@ describe("settings", () => {
 		expect(writes).toEqual(["first", "second"]);
 	});
 
-	it("defaults text size to 1 and backfills/clamps old saves", () => {
-		expect(defaultSettings().fontScale).toBe(1);
-		const s = blankSettings();
-		delete (s as unknown as Record<string, unknown>).fontScale;
-		saveSettings(s, memoryStore);
-		expect(loadSettings(memoryStore).fontScale).toBe(1);
-		const bad = blankSettings();
-		(bad as unknown as Record<string, unknown>).fontScale = "huge";
-		saveSettings(bad, memoryStore);
-		expect(loadSettings(memoryStore).fontScale).toBe(1);
-		const kept = blankSettings();
-		kept.fontScale = 1.2;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).fontScale).toBe(1.2);
+	it("backfills missing settings on older saves", () => {
+		expect(parseSettings("{}")).toMatchObject({
+			fontScale: 1,
+			chatWidth: 36,
+			lineHeight: 1.5,
+			messageGap: 0.35,
+			promptIdleSec: PROMPT_IDLE_DEFAULT,
+			customProviders: [],
+			nativeVoiceId: null
+		});
+	});
+
+	it("drops retired settings on load", () => {
+		const retired = {
+			bgOpacity: 0.5,
+			composerOpacity: 0.5,
+			readingAids: true,
+			overlayActions: true,
+			iosNativeCallout: true
+		};
+		const loaded = parseSettings(
+			JSON.stringify({ ...retired, fontScale: 1.2 })
+		);
+		expect(loaded.fontScale).toBe(1.2);
+		for (const key of Object.keys(retired))
+			expect(loaded).not.toHaveProperty(key);
 	});
 
 	it("reads the pre-rename settings key", () => {
@@ -142,123 +153,102 @@ describe("settings", () => {
 		expect(loaded.thinking["local-gemma"]).toBeUndefined();
 	});
 
-	it("persists text size up to 2000% and resets strays", () => {
-		const max = blankSettings();
-		max.fontScale = 20;
-		saveSettings(max, memoryStore);
-		expect(loadSettings(memoryStore).fontScale).toBe(20);
-		const over = blankSettings();
-		over.fontScale = 20.5;
-		saveSettings(over, memoryStore);
-		expect(loadSettings(memoryStore).fontScale).toBe(1);
+	it("preserves text, popup and interface scales up to their limits", () => {
+		const scales = { fontScale: 20, annPopScale: 0.5, uiScale: 2.5 };
+		saveSettings({ ...blankSettings(), ...scales }, memoryStore);
+		expect(loadSettings(memoryStore)).toMatchObject(scales);
+	});
+	it("resets invalid scales to 100%", () => {
+		for (const invalid of [
+			{ fontScale: "huge", annPopScale: "big", uiScale: "250%" },
+			{ fontScale: 20.5, annPopScale: 5, uiScale: 5 }
+		]) {
+			expect(parseSettings(JSON.stringify(invalid))).toMatchObject({
+				fontScale: 1,
+				annPopScale: 1,
+				uiScale: 1
+			});
+		}
+		expect(parseSettings('{"uiScale":0.5}').uiScale).toBe(1);
 	});
 
-	it("drops legacy transparency keys from older saves", () => {
-		// The opacity sliders are gone (surfaces are solid now): stored
-		// values purge on load like other retired keys.
-		const s = blankSettings() as unknown as Record<string, unknown>;
-		s.bgOpacity = 0.5;
-		s.composerOpacity = 0.5;
-		saveSettings(s as never, memoryStore);
-		const loaded = loadSettings(memoryStore) as unknown as Record<
-			string,
-			unknown
-		>;
-		expect("bgOpacity" in loaded).toBe(false);
-		expect("composerOpacity" in loaded).toBe(false);
-		expect("bgOpacity" in defaultSettings()).toBe(false);
-		expect("composerOpacity" in defaultSettings()).toBe(false);
+	it("clamps column width, line spacing and message gap to the supported range", () => {
+		const layout = { chatWidth: 100, lineHeight: 1.2, messageGap: 0.8 };
+		saveSettings({ ...blankSettings(), ...layout }, memoryStore);
+		expect(loadSettings(memoryStore)).toMatchObject(layout);
+		expect(
+			parseSettings('{"chatWidth":0,"lineHeight":0.2,"messageGap":-1}')
+		).toMatchObject({
+			chatWidth: CHAT_WIDTH_MIN,
+			lineHeight: LINE_HEIGHT_MIN,
+			messageGap: MESSAGE_GAP_MIN
+		});
+		expect(
+			parseSettings('{"chatWidth":999,"lineHeight":9,"messageGap":999}')
+		).toMatchObject({
+			chatWidth: CHAT_WIDTH_MAX,
+			lineHeight: LINE_HEIGHT_MAX,
+			messageGap: MESSAGE_GAP_MAX
+		});
+		expect(
+			parseSettings('{"chatWidth":"wide","messageGap":"roomy"}')
+		).toMatchObject({
+			chatWidth: CHAT_WIDTH_DEFAULT,
+			messageGap: MESSAGE_GAP_DEFAULT
+		});
 	});
 
-	it("defaults chat width to the legacy column and clamps strays", () => {
-		expect(defaultSettings().chatWidth).toBe(36);
-		expect(CHAT_WIDTH_DEFAULT).toBe(36);
-		const s = blankSettings();
-		delete (s as unknown as Record<string, unknown>).chatWidth;
-		saveSettings(s, memoryStore);
-		expect(loadSettings(memoryStore).chatWidth).toBe(CHAT_WIDTH_DEFAULT);
-		const kept = blankSettings();
-		kept.chatWidth = 32;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).chatWidth).toBe(32);
-		const low = blankSettings();
-		low.chatWidth = CHAT_WIDTH_MIN - 10;
-		saveSettings(low, memoryStore);
-		expect(loadSettings(memoryStore).chatWidth).toBe(CHAT_WIDTH_MIN);
-		const high = blankSettings();
-		high.chatWidth = CHAT_WIDTH_MAX + 10;
-		saveSettings(high, memoryStore);
-		expect(loadSettings(memoryStore).chatWidth).toBe(CHAT_WIDTH_MAX);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).chatWidth = "wide";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).chatWidth).toBe(CHAT_WIDTH_DEFAULT);
+	it("keeps a valid prompt idle timeout and resets out-of-range values", () => {
+		expect(parseSettings('{"promptIdleSec":10}').promptIdleSec).toBe(10);
+		for (const promptIdleSec of [PROMPT_IDLE_MIN - 1, PROMPT_IDLE_MAX + 1])
+			expect(
+				parseSettings(JSON.stringify({ promptIdleSec })).promptIdleSec
+			).toBe(PROMPT_IDLE_DEFAULT);
 	});
 
-	it("backfills and clamps the prompt idle timeout on old saves", () => {
-		expect(defaultSettings().promptIdleSec).toBe(PROMPT_IDLE_DEFAULT);
-		const s = blankSettings();
-		delete (s as unknown as Record<string, unknown>).promptIdleSec;
-		saveSettings(s, memoryStore);
-		expect(loadSettings(memoryStore).promptIdleSec).toBe(PROMPT_IDLE_DEFAULT);
-		const kept = blankSettings();
-		kept.promptIdleSec = 10;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).promptIdleSec).toBe(10);
-		const low = blankSettings();
-		low.promptIdleSec = PROMPT_IDLE_MIN - 1;
-		saveSettings(low, memoryStore);
-		expect(loadSettings(memoryStore).promptIdleSec).toBe(PROMPT_IDLE_DEFAULT);
-		const high = blankSettings();
-		high.promptIdleSec = PROMPT_IDLE_MAX + 1;
-		saveSettings(high, memoryStore);
-		expect(loadSettings(memoryStore).promptIdleSec).toBe(PROMPT_IDLE_DEFAULT);
+	it("starts with plain messages and keeps separate action preferences on reload", () => {
+		expect(blankSettings()).toMatchObject({
+			ownBubble: false,
+			hoverUserActions: true,
+			hoverAssistantActions: true
+		});
+		const choices = {
+			ownBubble: true,
+			hoverUserActions: false,
+			hoverAssistantActions: true,
+			scaleActionsWithFont: true
+		};
+		saveSettings({ ...blankSettings(), ...choices }, memoryStore);
+		expect(loadSettings(memoryStore)).toMatchObject(choices);
 	});
 
-	it("keeps saved message chrome while fresh installs start plain and hover-only", () => {
-		const kept = blankSettings();
-		kept.ownBubble = true;
-		kept.hoverUserActions = false;
-		kept.hoverAssistantActions = false;
-		kept.scaleActionsWithFont = true;
-		saveSettings(kept, memoryStore);
-		const reloaded = loadSettings(memoryStore);
-		expect(reloaded.ownBubble).toBe(true);
-		expect(reloaded.hoverUserActions).toBe(false);
-		expect(reloaded.hoverAssistantActions).toBe(false);
-		expect(reloaded.scaleActionsWithFont).toBe(true);
-	});
-
-	it("allows chat widths past 80rem", () => {
-		expect(CHAT_WIDTH_MAX).toBeGreaterThan(80);
-		const kept = blankSettings();
-		kept.chatWidth = 100;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).chatWidth).toBe(100);
-	});
-
-	it("leaves fold on swipe off out of the box and keeps an explicit on", () => {
-		expect(defaultSettings().foldOnSwipe).toBe(false);
-		const on = blankSettings();
-		on.foldOnSwipe = true;
-		saveSettings(on, memoryStore);
-		expect(loadSettings(memoryStore).foldOnSwipe).toBe(true);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).foldOnSwipe = "no";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).foldOnSwipe).toBe(false);
-	});
-
-	it("shows message buttons out of the box and keeps an explicit off", () => {
-		expect(defaultSettings().showMessageButtons).toBe(true);
-		const off = blankSettings();
-		off.showMessageButtons = false;
-		saveSettings(off, memoryStore);
-		expect(loadSettings(memoryStore).showMessageButtons).toBe(false);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).showMessageButtons = "no";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).showMessageButtons).toBe(true);
+	it("preserves explicit toggle choices and resets malformed values", () => {
+		const choices = {
+			foldOnSwipe: true,
+			showMessageButtons: false,
+			replyNotifications: false,
+			micEnabled: false,
+			captureEnabled: false,
+			gameLine: true
+		};
+		saveSettings({ ...blankSettings(), ...choices }, memoryStore);
+		expect(loadSettings(memoryStore)).toMatchObject(choices);
+		const bad = {
+			foldOnSwipe: "no",
+			showMessageButtons: "no",
+			replyNotifications: "yes",
+			micEnabled: "yes",
+			captureEnabled: "yes",
+			gameLine: "yes"
+		};
+		expect(parseSettings(JSON.stringify(bad))).toMatchObject({
+			foldOnSwipe: false,
+			showMessageButtons: true,
+			replyNotifications: true,
+			micEnabled: true,
+			captureEnabled: true,
+			gameLine: false
+		});
 	});
 
 	it("defaults both volumes to 100% and clamps strays (video up to 200%)", () => {
@@ -302,63 +292,6 @@ describe("settings", () => {
 		expect(loadSettings(memoryStore).voiceSpeed).toBe(1);
 	});
 
-	it("defaults line spacing to 1.5, keeps picks, clamps strays", () => {
-		expect(defaultSettings().lineHeight).toBe(LINE_HEIGHT_DEFAULT);
-		const missing = blankSettings();
-		delete (missing as unknown as Record<string, unknown>).lineHeight;
-		saveSettings(missing, memoryStore);
-		expect(loadSettings(memoryStore).lineHeight).toBe(1.5);
-		const kept = blankSettings();
-		kept.lineHeight = 1.2;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).lineHeight).toBe(1.2);
-		const high = blankSettings();
-		high.lineHeight = 9;
-		saveSettings(high, memoryStore);
-		expect(loadSettings(memoryStore).lineHeight).toBe(LINE_HEIGHT_MAX);
-		const low = blankSettings();
-		low.lineHeight = 0.2;
-		saveSettings(low, memoryStore);
-		expect(loadSettings(memoryStore).lineHeight).toBe(LINE_HEIGHT_MIN);
-	});
-
-	it("defaults the message gap tight and clamps strays", () => {
-		expect(MESSAGE_GAP_DEFAULT).toBe(0.35);
-		expect(defaultSettings().messageGap).toBe(MESSAGE_GAP_DEFAULT);
-		const missing = blankSettings();
-		delete (missing as unknown as Record<string, unknown>).messageGap;
-		saveSettings(missing, memoryStore);
-		expect(loadSettings(memoryStore).messageGap).toBe(MESSAGE_GAP_DEFAULT);
-		const kept = blankSettings();
-		kept.messageGap = 0.8;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).messageGap).toBe(0.8);
-		const low = blankSettings();
-		low.messageGap = MESSAGE_GAP_MIN - 0.1;
-		saveSettings(low, memoryStore);
-		expect(loadSettings(memoryStore).messageGap).toBe(MESSAGE_GAP_MIN);
-		const high = blankSettings();
-		high.messageGap = MESSAGE_GAP_MAX + 1;
-		saveSettings(high, memoryStore);
-		expect(loadSettings(memoryStore).messageGap).toBe(MESSAGE_GAP_MAX);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).messageGap = "roomy";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).messageGap).toBe(MESSAGE_GAP_DEFAULT);
-	});
-
-	it("defaults background reply pings on and clamps old saves", () => {
-		expect(defaultSettings().replyNotifications).toBe(true);
-		const kept = blankSettings();
-		kept.replyNotifications = false;
-		saveSettings(kept, memoryStore);
-		expect(loadSettings(memoryStore).replyNotifications).toBe(false);
-		const old = blankSettings();
-		(old as unknown as Record<string, unknown>).replyNotifications = "yes";
-		saveSettings(old, memoryStore);
-		expect(loadSettings(memoryStore).replyNotifications).toBe(true);
-	});
-
 	it("sizes the chat column off the slider alone, full-bleed on huge phone type", () => {
 		// Desktop: scaling the type never widens the column — the
 		// slider owns the width at every size, even grandma's 2000%
@@ -399,78 +332,6 @@ describe("settings", () => {
 		// Type scales on either side move neither width.
 		expect(effectivePromptWidth(false, 1, 80, 36)).toBe(36);
 		expect(effectivePromptWidth(false, 14, 60, 36)).toBe(36);
-	});
-
-	it("defaults mic dictation on and keeps an explicit off", () => {
-		expect(defaultSettings().micEnabled).toBe(true);
-		const off = blankSettings();
-		off.micEnabled = false;
-		saveSettings(off, memoryStore);
-		expect(loadSettings(memoryStore).micEnabled).toBe(false);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).micEnabled = "yes";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).micEnabled).toBe(true);
-	});
-
-	it("defaults capture OCR on and keeps an explicit off", () => {
-		expect(defaultSettings().captureEnabled).toBe(true);
-		const off = blankSettings();
-		off.captureEnabled = false;
-		saveSettings(off, memoryStore);
-		expect(loadSettings(memoryStore).captureEnabled).toBe(false);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).captureEnabled = "yes";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).captureEnabled).toBe(true);
-	});
-
-	it("defaults the game line off and heals strays", () => {
-		expect(defaultSettings().gameLine).toBe(false);
-		const on = blankSettings();
-		on.gameLine = true;
-		saveSettings(on, memoryStore);
-		expect(loadSettings(memoryStore).gameLine).toBe(true);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).gameLine = "yes";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).gameLine).toBe(false);
-	});
-
-	it("defaults annotation popups to message size and heals strays", () => {
-		expect(defaultSettings().annPopScale).toBe(1);
-		const half = blankSettings();
-		half.annPopScale = 0.5;
-		saveSettings(half, memoryStore);
-		expect(loadSettings(memoryStore).annPopScale).toBe(0.5);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).annPopScale = "big";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).annPopScale).toBe(1);
-		const wild = blankSettings();
-		wild.annPopScale = 5;
-		saveSettings(wild, memoryStore);
-		expect(loadSettings(memoryStore).annPopScale).toBe(1);
-	});
-
-	it("defaults interface chrome to 100% and heals strays", () => {
-		expect(defaultSettings().uiScale).toBe(1);
-		const big = blankSettings();
-		big.uiScale = 2.5;
-		saveSettings(big, memoryStore);
-		expect(loadSettings(memoryStore).uiScale).toBe(2.5);
-		const junk = blankSettings();
-		(junk as unknown as Record<string, unknown>).uiScale = "250%";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).uiScale).toBe(1);
-		const wild = blankSettings();
-		wild.uiScale = 0.5;
-		saveSettings(wild, memoryStore);
-		expect(loadSettings(memoryStore).uiScale).toBe(1);
-		const over = blankSettings();
-		over.uiScale = 5;
-		saveSettings(over, memoryStore);
-		expect(loadSettings(memoryStore).uiScale).toBe(1);
 	});
 
 	it("defaults the capture source to frontmost windowed", () => {
@@ -677,30 +538,13 @@ describe("settings", () => {
 		);
 	});
 
-	it("drops the retired global reading-aids key", () => {
-		const s = blankSettings();
-		(s as unknown as Record<string, unknown>)["readingAids"] = true;
-		saveSettings(s, memoryStore);
-		expect("readingAids" in loadSettings(memoryStore)).toBe(false);
-	});
-
 	it("splits the legacy hover-actions toggle across both sides", () => {
-		const s = blankSettings();
-		(s as unknown as Record<string, unknown>).hoverActions = true;
-		delete (s as unknown as Record<string, unknown>).hoverUserActions;
-		delete (s as unknown as Record<string, unknown>).hoverAssistantActions;
-		saveSettings(s, memoryStore);
-		const loaded = loadSettings(memoryStore);
-		expect(loaded.hoverUserActions).toBe(true);
-		expect(loaded.hoverAssistantActions).toBe(true);
-		expect("hoverActions" in loaded).toBe(false);
-		const kept = blankSettings();
-		kept.hoverUserActions = true;
-		kept.hoverAssistantActions = false;
-		saveSettings(kept, memoryStore);
-		const reloaded = loadSettings(memoryStore);
-		expect(reloaded.hoverUserActions).toBe(true);
-		expect(reloaded.hoverAssistantActions).toBe(false);
+		for (const hoverActions of [true, false]) {
+			const loaded = parseSettings(JSON.stringify({ hoverActions }));
+			expect(loaded.hoverUserActions).toBe(hoverActions);
+			expect(loaded.hoverAssistantActions).toBe(hoverActions);
+			expect(loaded).not.toHaveProperty("hoverActions");
+		}
 	});
 
 	it("migrates the retired default prompt but keeps custom ones", () => {
@@ -812,20 +656,6 @@ describe("settings", () => {
 		expect(loadSettings(memoryStore).activeProviderId).toBe("deepseek-login");
 	});
 
-	it("backfills customProviders on older saves", () => {
-		const s = blankSettings();
-		delete (s as unknown as Record<string, unknown>).customProviders;
-		saveSettings(s, memoryStore);
-		expect(loadSettings(memoryStore).customProviders).toEqual([]);
-	});
-
-	it("backfills a null voice pick on older saves", () => {
-		const s = blankSettings();
-		delete (s as unknown as Record<string, unknown>).nativeVoiceId;
-		saveSettings(s, memoryStore);
-		expect(loadSettings(memoryStore).nativeVoiceId).toBeNull();
-	});
-
 	it("defaults voice locale from the system locale", () => {
 		// Node 21+ ships a getter-only global navigator: swap it by descriptor.
 		const desc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -898,72 +728,34 @@ describe("ownInk", () => {
 });
 
 describe("touch toggles", () => {
-	it("default to shown messages, hidden buttons, speaking selections", () => {
-		const s = blankSettings();
-		expect(s.hideMessages).toBe(false);
-		expect(s.hideButtons).toBe(true);
-		expect(s.autoSpeakSelection).toBe(true);
-		expect(s.hapticsEnabled).toBe(true);
-	});
-	it("migrates the legacy vibration toggle (explicit off stays off)", () => {
-		// Legacy saves predate hapticsEnabled: only an explicit
-		// vibration:false becomes disabled (blankSettings carries the
-		// new default, so strip it to simulate the old shape).
-		const legacy = (vibration: boolean): Record<string, unknown> => {
-			const rest: Record<string, unknown> = { ...blankSettings() };
-			delete rest.hapticsEnabled;
-			return { ...rest, vibration };
+	it("resets malformed touch options to their defaults", () => {
+		const defaults = {
+			hideMessages: false,
+			hideButtons: true,
+			autoSpeakSelection: true,
+			hapticsEnabled: true
 		};
-		const store = memoryStore;
-		saveSettings(legacy(false) as unknown as AppSettings, store);
-		const healed = loadSettings(store);
-		expect(healed.hapticsEnabled).toBe(false);
-		expect("vibration" in healed).toBe(false);
-		const store2 = memoryStore;
-		saveSettings(legacy(true) as unknown as AppSettings, store2);
-		expect(loadSettings(store2).hapticsEnabled).toBe(true);
-	});
-	it("renames hapticsDisabled to hapticsEnabled (explicit off stays off)", () => {
-		const stale = {
-			...blankSettings(),
-			hapticsDisabled: true
-		} as unknown as Record<string, unknown>;
-		delete stale.hapticsEnabled;
-		saveSettings(stale as unknown as AppSettings, memoryStore);
-		const healed = loadSettings(memoryStore);
-		expect(healed.hapticsEnabled).toBe(false);
-		expect("hapticsDisabled" in healed).toBe(false);
-	});
-	it("drops the retired overlay pill from older saves", () => {
-		const store = memoryStore;
-		const stale = {
-			...blankSettings(),
-			overlayActions: true
-		} as unknown as Record<string, unknown>;
-		saveSettings(stale as unknown as AppSettings, store);
-		const healed = loadSettings(store);
-		expect("overlayActions" in healed).toBe(false);
-	});
-	it("drops the retired iOS bubble toggle from older saves", () => {
-		const store = memoryStore;
-		const s = blankSettings();
-		const stale = {
-			...s,
+		expect(blankSettings()).toMatchObject(defaults);
+		const saved = {
 			hideMessages: "yes",
 			hideButtons: 0,
 			autoSpeakSelection: 0,
 			hapticsEnabled: "yes"
-		} as unknown as Record<string, unknown>;
-		stale.iosNativeCallout = true;
-		stale.overlayActions = 0;
-		saveSettings(stale as unknown as AppSettings, store);
-		const healed = loadSettings(store);
-		expect(healed.hideMessages).toBe(false);
-		expect(healed.hideButtons).toBe(true);
-		expect(healed.autoSpeakSelection).toBe(true);
-		expect(healed.hapticsEnabled).toBe(true);
-		expect("iosNativeCallout" in healed).toBe(false);
-		expect("overlayActions" in healed).toBe(false);
+		};
+		expect(parseSettings(JSON.stringify(saved))).toMatchObject(defaults);
+	});
+
+	it("migrates earlier vibration and haptics choices", () => {
+		for (const [old, enabled] of [
+			[{ vibration: false }, false],
+			[{ vibration: true }, true],
+			[{ hapticsDisabled: true }, false]
+		] as const) {
+			const loaded = parseSettings(JSON.stringify(old));
+			expect(loaded.hapticsEnabled).toBe(enabled);
+			expect(loaded).not.toHaveProperty("vibration");
+			expect(loaded).not.toHaveProperty("hapticsDisabled");
+		}
 	});
 });
 

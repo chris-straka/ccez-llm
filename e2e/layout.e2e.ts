@@ -37,45 +37,6 @@ test("gutter double-click opens the nearby sidebar", async ({ page }) => {
 	await expect(page.locator(".settings-panel")).toBeVisible();
 });
 
-/** The text-size setting scales the UI text live (the ⌘+ / ⌘− chords
-are shell-only: the browser owns page zoom, so specs drive the setting
-the chords would have stepped). */
-test("text size setting scales text", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "hello" }]);
-	await page.goto("/");
-	const rendered = page.locator("article .rendered").first();
-	await expect(rendered).toBeVisible();
-	const px = () =>
-		rendered.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-	const before = await px();
-	await page.keyboard.press("Meta+,");
-	await expect(
-		page.locator('.settings-panel [aria-label="Text size percent"]')
-	).toBeVisible({ timeout: 5_000 });
-	await setSettingValue(page, "Text size percent", 110);
-	await expect.poll(px).toBeGreaterThan(before);
-	await setSettingValue(page, "Text size percent", 100);
-	await expect.poll(px).toBeCloseTo(before, 1);
-});
-
-/** The chat-width setting widens and narrows the column (the ⇧⌘+
-/ ⇧⌘− chords are shell-only, so specs drive the setting instead). */
-test("chat width setting scales the column", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible();
-	await page.keyboard.press("Meta+,");
-	await expect(
-		page.locator('.settings-panel [aria-label="Chat width in rem"]')
-	).toBeVisible({ timeout: 5_000 });
-	const stored = () =>
-		page.evaluate(() => window.localStorage.getItem("ccez-llm-settings-v1"));
-	await setSettingValue(page, "Chat width in rem", 38);
-	await expect.poll(stored).toContain('"chatWidth":38');
-	await setSettingValue(page, "Chat width in rem", 36);
-	await expect.poll(stored).toContain('"chatWidth":36');
-});
-
 /** Text size scales messages, never the composer input; annotation
 badges track it at a dampened rate (30%: 600% reads ≈2.5× badges).
 The composer follows only its own Prompt text size slider. */

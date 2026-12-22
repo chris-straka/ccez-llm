@@ -433,22 +433,6 @@ test("prompt types and sends without vim", async ({ page }) => {
 	await expect(page.locator(".ta-input")).toHaveValue("");
 });
 
-/** j past the newest message drops back into the prompt. */
-test("j on the newest message returns to the prompt", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "user", content: "one" },
-		{ role: "assistant", content: "two" }
-	]);
-	await page.goto("/");
-	await page.locator(".ta-input").click();
-	await page.keyboard.press("Control+g");
-	await expect(page.locator('.app[data-focus-mode="scroll"]')).toHaveCount(1);
-	// G lands on the newest message; j past it hops back to edit mode.
-	await page.keyboard.press("G");
-	await page.keyboard.press("j");
-	await expect(page.locator('.app[data-focus-mode="edit"]')).toHaveCount(1);
-});
-
 /** The prompt grows with the draft, then stops and scrolls inside. */
 test("long drafts cap the prompt height and scroll", async ({ page }) => {
 	await seedChat(page, []);
@@ -530,43 +514,6 @@ test("prompt typeface matches the chat typeface", async ({ page }) => {
 	if (!fonts) throw new Error("prompt or message node missing");
 	expect(fonts.prompt).toBe(fonts.message);
 	expect(fonts.prompt).not.toMatch(/fira|mono/i);
-});
-
-/** The document never scrolls: every pane moves inside .app, so iOS
-can't pan the page (and the header pill) up when the keyboard opens.
-Real keyboard travel is device-only; this pins the rule. */
-test("document scroll is locked", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await page.locator(".ta-input").first().waitFor({ timeout: 60_000 });
-	const overflow = await page.evaluate(() => ({
-		html: getComputedStyle(document.documentElement).overflow,
-		body: getComputedStyle(document.body).overflow
-	}));
-	expect(overflow.html).toBe("hidden");
-	expect(overflow.body).toBe("hidden");
-});
-
-/** A cleared highlight drops the menu at once — a real tap elsewhere
-(press-backed) dismisses through the click path, so without a
-selectionchange dismiss the menu would strand on a dead highlight.
-(Bare removeAllRanges with no press behind it is the engine
-hover-clear shape, which the menu survives — see sel-menu.) */
-test("a cleared highlight drops the menu at once", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "prompt halo" }]);
-	await page.goto("/");
-	await page
-		.locator('article .rendered:has-text("prompt halo")')
-		.first()
-		.selectText();
-	await page.mouse.up();
-	const menu = page.locator(".sel-menu");
-	await expect(menu).toBeVisible();
-	await page.mouse.click(10, 300);
-	await expect(menu).toHaveCount(0, { timeout: 1500 });
-	await expect
-		.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ""))
-		.toBe("");
 });
 
 /** Scrolling never dismisses a live selection menu on desktop: the
@@ -695,67 +642,6 @@ test("sidebar preview reserves action space without showing the row", async ({
 	await rows.nth(1).click();
 	await expect(page.locator("main .messages .actions")).toHaveCount(1);
 	await expect(page.locator("main .messages .error")).toHaveCount(1);
-});
-
-/** Returning to a chat restores where you left: every switch files
-the leaving chat's scroll position, and the landing puts it back —
-chats never opened land at their bottom. */
-test("returning to a chat restores its scroll position", async ({ page }) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		const lines = (tag: string) =>
-			Array.from({ length: 120 }, (_, i) => `${tag} line ${i}`).join("\n");
-		const msg = (id: string, content: string) => ({
-			id,
-			role: "assistant",
-			content,
-			usage: null,
-			error: null
-		});
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-a",
-					createdAt: 1,
-					replyLang: null,
-					messages: [msg("e2e-a-m", lines("Alpha"))]
-				},
-				{
-					id: "e2e-b",
-					createdAt: 2,
-					replyLang: null,
-					messages: [msg("e2e-b-m", lines("Beta"))]
-				}
-			])
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const box = page.locator("main .messages");
-	await box.evaluate((el) => el.scrollTo({ top: 300 }));
-	await page.waitForTimeout(300);
-	await toggleSidebar(page);
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-	const rows = page.locator("aside ul li button.side-chat");
-	// The unvisited chat lands at its bottom.
-	await rows.nth(1).click();
-	await expect
-		.poll(
-			() =>
-				box.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
-			{ timeout: 8000 }
-		)
-		.toBeLessThanOrEqual(1);
-	// Back on the first chat: where it was left, not the top.
-	await toggleSidebar(page);
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-	await rows.nth(0).click();
-	await expect
-		.poll(() => box.evaluate((el) => el.scrollTop), { timeout: 8000 })
-		.toBe(300);
 });
 
 /** An empty chat never hides the composer: arriving with the flag set

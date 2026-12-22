@@ -26,20 +26,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-test("hovering pinyin before any click previews nothing", async ({ page }) => {
-	const body = page.locator(BODY);
-	const before = await body.innerHTML();
-	const pinyinBtn = page.locator(
-		`${ARTICLE} .actions button[data-tip="${PINYIN_TIP}"]`
-	);
-	await expect(pinyinBtn).toBeVisible();
-
-	await pinyinBtn.hover();
-	await page.waitForTimeout(400);
-	expect(await body.locator(".frb, .frt, ruby, rt").count()).toBe(0);
-	expect(await body.innerHTML()).toBe(before);
-});
-
 test("furigana hover never previews, even after its click", async ({
 	page
 }) => {
@@ -86,6 +72,9 @@ test("pinyin hover never previews, even after its click", async ({ page }) => {
 		`${ARTICLE} .actions button[data-tip="${FURIGANA_TIP}"]`
 	);
 
+	await pinyinBtn.hover();
+	await page.waitForTimeout(400);
+	expect(await body.innerHTML()).toBe(before);
 	// Click pinyin (pins, renders synchronously), then unpin so both
 	// buttons are back to hover-only.
 	await pinyinBtn.click();

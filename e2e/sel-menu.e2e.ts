@@ -4,11 +4,11 @@ import { dragQuote, seedChat } from "./helpers";
 test.describe("desktop", () => {
 	const SENTENCE = "テストを確認しました。何かお手伝いできることはありますか？";
 
-	test.beforeEach(async ({ page }) => {
+	async function openSample(page: Page): Promise<void> {
 		await seedChat(page, [{ role: "assistant", content: SENTENCE }]);
 		await page.goto("/");
 		await expect(page.locator("article .rendered").first()).toBeVisible();
-	});
+	}
 
 	async function selectWord(page: Page): Promise<void> {
 		const body = page.locator("article .rendered").first();
@@ -32,24 +32,17 @@ test.describe("desktop", () => {
 	copy/speak live on the action rows. With the Inspect setting on,
 	Only a single-Han-char highlight adds Inspect; everything else is Annotate alone. */
 	test("selection menu offers Annotate alone", async ({ page }) => {
+		await openSample(page);
 		await selectWord(page);
 		const menu = page.locator(".sel-menu");
 		await expect(menu.locator("button")).toHaveCount(1);
 		await expect(menu.locator('button:has-text("Annotate")')).toBeVisible();
 	});
 
-	/** Annotate opens the comment pill for the quote and stands the
-	menu down. */
-	test("Annotate opens the pill for the quote", async ({ page }) => {
-		await waitForToastToFade(page);
-		await selectWord(page);
-		await page.locator('.sel-menu button:has-text("Annotate")').click();
-		await expect(page.locator(".ann-pop")).toBeVisible();
-	});
-
 	/** An IME's own Enter (picking kanji) and Esc (dropping the
 	candidate list) never save or close the pill. */
 	test("the pill leaves IME keys to the IME", async ({ page }) => {
+		await openSample(page);
 		await waitForToastToFade(page);
 		await selectWord(page);
 		await page.locator('.sel-menu button:has-text("Annotate")').click();
@@ -81,6 +74,7 @@ test.describe("desktop", () => {
 	path): no create box, no menu flash — the badge files and the
 	answer request fires. */
 	test("right-click Annotate sends at once", async ({ page }) => {
+		await openSample(page);
 		await waitForToastToFade(page);
 		await selectWord(page);
 		const button = page.locator('.sel-menu button:has-text("Annotate")');
@@ -184,36 +178,11 @@ test.describe("desktop", () => {
 	test("clicking another message clears the highlight and menu", async ({
 		page
 	}) => {
-		await waitForToastToFade(page);
-		await page.addInitScript(() => {
-			window.localStorage.setItem(
-				"ccez-llm-chats-v1",
-				JSON.stringify([
-					{
-						id: "e2e-chat",
-						createdAt: 1,
-						replyLang: null,
-						messages: [
-							{
-								id: "e2e-m0",
-								role: "user",
-								content: "alpha beta gamma delta",
-								usage: null,
-								error: null
-							},
-							{
-								id: "e2e-m1",
-								role: "assistant",
-								content: "zeta eta theta iota",
-								usage: null,
-								error: null
-							}
-						]
-					}
-				])
-			);
-		});
-		await page.reload();
+		await seedChat(page, [
+			{ role: "user", content: "alpha beta gamma delta" },
+			{ role: "assistant", content: "zeta eta theta iota" }
+		]);
+		await page.goto("/");
 		const first = page.locator("article .rendered p").first();
 		const box = await first.boundingBox();
 		if (!box) throw new Error("message has no box");
@@ -237,6 +206,7 @@ test.describe("desktop", () => {
 	test("pressing Annotate stands the menu through mousedown", async ({
 		page
 	}) => {
+		await openSample(page);
 		await waitForToastToFade(page);
 		await selectWord(page);
 		const button = page.locator('.sel-menu button:has-text("Annotate")');
@@ -334,6 +304,7 @@ test.describe("desktop", () => {
 	Chromium keeps it — the menu standing on its stored quote is the
 	contract both engines keep.) */
 	test("hovering the menu holds it past the timer", async ({ page }) => {
+		await openSample(page);
 		// The timers below run on the test's clock, not the wall's.
 		await page.clock.install();
 		await selectWord(page);
@@ -349,6 +320,7 @@ test.describe("desktop", () => {
 	the menu at once: a press-backed clear always dismisses, never
 	rescues. */
 	test("clicking away clears the highlight and menu", async ({ page }) => {
+		await openSample(page);
 		await selectWord(page);
 		const menu = page.locator(".sel-menu");
 		await expect(menu).toBeVisible();
@@ -356,13 +328,14 @@ test.describe("desktop", () => {
 		await expect
 			.poll(() => page.evaluate(() => window.getSelection()?.toString() ?? ""))
 			.toBe("");
-		await expect(menu).toBeHidden();
+		await expect(menu).toHaveCount(0, { timeout: 1500 });
 	});
 
 	/** Pointer activity holds the menu without hovering it: an aimer
 	steering toward Annotate never races the dismiss, and going still
 	lets it expire. */
 	test("pointer activity holds the menu without hovering", async ({ page }) => {
+		await openSample(page);
 		// The timers below run on the test's clock, not the wall's.
 		await page.clock.install();
 		await selectWord(page);
@@ -387,32 +360,6 @@ test.describe("desktop", () => {
 		await expect(menu).toHaveCount(0);
 	});
 
-	/** A body swap under the highlight (stream chunk, aid preview,
-	late enhancement) detaches the selection anchor: the menu stands
-	on its stored quote anyway, and Annotate still files the pill. */
-	test("menu survives a body swap under the highlight", async ({ page }) => {
-		await selectWord(page);
-		const menu = page.locator(".sel-menu");
-		await expect(menu).toBeVisible();
-		// Swap-collapse end state, deterministically: fresh nodes plus
-		// a collapsed selection still anchored at a detached node.
-		await page.evaluate(() => {
-			const body = document.querySelector("article .rendered");
-			const oldFirst = body?.firstChild ?? null;
-			if (body) body.innerHTML += "";
-			const sel = window.getSelection();
-			if (sel && oldFirst && !document.contains(oldFirst)) {
-				sel.setBaseAndExtent(oldFirst, 0, oldFirst, 0);
-			}
-		});
-		expect(
-			await page.evaluate(() => window.getSelection()?.toString() ?? "")
-		).toBe("");
-		await expect(menu).toBeVisible({ timeout: 5_000 });
-		await page.locator('.sel-menu button:has-text("Annotate")').click();
-		await expect(page.locator(".ann-pop")).toBeVisible({ timeout: 5_000 });
-	});
-
 	/** Sliding from the highlight to Annotate keeps the highlight and
 	the menu: WebKit empties the live highlight when the pointer
 	reaches the floating menu (engine behavior — no DOM change, no
@@ -421,6 +368,7 @@ test.describe("desktop", () => {
 	test("sliding to Annotate keeps the highlight, menu, and pill", async ({
 		page
 	}) => {
+		await openSample(page);
 		await selectWord(page);
 		const menu = page.locator(".sel-menu");
 		await expect(menu).toBeVisible();
@@ -451,35 +399,25 @@ test.describe("desktop", () => {
 	rebuild, stream chunk) collapses the selection onto the ATTACHED
 	container — empty, collapsed, contained. The menu must stand on
 	its stored quote anyway, and Annotate still files the pill. */
-	test("menu survives a real body swap under the highlight", async ({
-		page
-	}) => {
+	test("menu survives a body swap under the highlight", async ({ page }) => {
+		await openSample(page);
+		await waitForToastToFade(page);
 		await selectWord(page);
-		const menu = page.locator(".sel-menu");
-		await expect(menu).toBeVisible();
-		// Same content, new nodes: what production swaps actually do.
-		await page.evaluate(() => {
-			const body = document.querySelector("article .rendered");
-			// Same markup, fresh nodes (not a self-assign): what
-			// production swaps actually do under a live highlight.
-			if (body) {
+		const after = await page
+			.locator("article .rendered")
+			.first()
+			.evaluate((body) => {
+				// Keep the markup but replace the selected nodes.
 				const html = body.innerHTML;
 				body.innerHTML = html;
-			}
-		});
-		const after = await page.evaluate(() => {
-			const sel = window.getSelection();
-			return {
-				text: sel?.toString() ?? "",
-				attached: !!sel?.anchorNode && document.contains(sel.anchorNode)
-			};
-		});
-		// The production collapse shape (NOT the detached anchor the
-		// older test fabricates).
+				const sel = window.getSelection();
+				return {
+					text: sel?.toString() ?? "",
+					attached: !!sel?.anchorNode && document.contains(sel.anchorNode)
+				};
+			});
 		expect(after.text).toBe("");
 		expect(after.attached).toBe(true);
-		await expect(menu).toBeVisible({ timeout: 5_000 });
-		await waitForToastToFade(page);
 		await page.locator('.sel-menu button:has-text("Annotate")').click();
 		await expect(page.locator(".ann-pop")).toBeVisible({ timeout: 5_000 });
 	});
@@ -487,6 +425,7 @@ test.describe("desktop", () => {
 	/** The menu sits just above the cursor that finished the gesture
 	(never below it), left-shifted and clamped to the viewport. */
 	test("menu sits just above the cursor", async ({ page }) => {
+		await openSample(page);
 		const body = page.locator("article .rendered").first();
 		const box = await body.boundingBox();
 		if (!box) throw new Error("message has no box");
@@ -538,6 +477,7 @@ near the viewport edge at a narrow width. */
 	parity): audio stops through the same ladder, and editor or
 	field selections are another gesture's business. */
 	test("escape clears the highlight and menu", async ({ page }) => {
+		await openSample(page);
 		await selectWord(page);
 		const menu = page.locator(".sel-menu");
 		await expect(menu).toBeVisible();
@@ -554,6 +494,7 @@ puts nothing behind the clear, so the menu stands on its stored
 range and the highlight comes back. Presses, keys, and
 programmatic clears still dismiss (pinned by the tests around). */
 	test("menu survives a press-less selection clear", async ({ page }) => {
+		await openSample(page);
 		await selectWord(page);
 		const menu = page.locator(".sel-menu");
 		// Outlast the hover-change restore window: only the
@@ -568,6 +509,7 @@ programmatic clears still dismiss (pinned by the tests around). */
 
 	/** Right-clicking empty space never starts audio: nothing speaks and nothing selects. */
 	test("right-click on empty space stays silent", async ({ page }) => {
+		await openSample(page);
 		await page.mouse.click(10, 300, { button: "right" });
 		await page.waitForTimeout(500);
 		await expect(

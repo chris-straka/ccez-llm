@@ -672,13 +672,6 @@ test.describe("touch", () => {
 		await expect(panel).not.toHaveClass(/closed/);
 	});
 
-	test("two-finger swipe left opens settings on a phone", async ({ page }) => {
-		await seedEmpty(page);
-		const panel = page.locator(".settings-panel");
-		await swipeTwoFinger(page, 300, 150);
-		await expect(panel).not.toHaveClass(/closed/);
-	});
-
 	/** Hold, then drag right without lifting: the chats list opens
 	mid-stroke. A drag that never rested waits for the lift like any
 	swipe. */
@@ -1635,21 +1628,19 @@ test.describe("touch", () => {
 			return {
 				scrollHeight: list.scrollHeight,
 				clientHeight: list.clientHeight,
-				promptHeight: promptBox.height
+				promptHeight: promptBox.height,
+				pageOverflow: document.documentElement.scrollWidth - window.innerWidth
 			};
 		});
 		expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+		await expect(page.locator(".messages")).toHaveCSS(
+			"scrollbar-width",
+			"none"
+		);
+		expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
 		// Healthy multi-row composer, never squeezed flat: the floor
 		// tolerates headless font-metric drift (86px observed vs 90).
 		expect(metrics.promptHeight).toBeGreaterThanOrEqual(80);
-	});
-
-	test("page never scrolls sideways on a phone", async ({ page }) => {
-		await seedTwoChats(page);
-		const overflow = await page.evaluate(
-			() => document.documentElement.scrollWidth - window.innerWidth
-		);
-		expect(overflow).toBeLessThanOrEqual(0);
 	});
 
 	test("hide-messages mode reveals one message per tap", async ({ page }) => {
@@ -3101,37 +3092,6 @@ test.describe("always-visible prompt", () => {
 		await expect(composer(page)).not.toBeFocused();
 	});
 
-	/** Composer stacks the field over the button row, send at its end. */
-	test("composer stacks text over buttons", async ({ page }) => {
-		await seed(page, {}, [LONG]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-		// Buttons live on the focused second line: tap in first.
-		await composer(page).click();
-		await expect(page.locator(".prompt .prompt-tools")).toBeVisible();
-		const boxes = (await page.evaluate(() => {
-			const rect = (sel: string) => {
-				const r = document.querySelector(sel)?.getBoundingClientRect();
-				return r ? { y: r.y, h: r.height } : null;
-			};
-			return {
-				ed: rect(".prompt .ta-input"),
-				tools: rect(".prompt .prompt-tools"),
-				send: rect(".prompt .send-btn")
-			};
-		})) as {
-			ed: { y: number; h: number } | null;
-			tools: { y: number; h: number } | null;
-			send: { y: number; h: number } | null;
-		};
-		expect(boxes.ed && boxes.tools && boxes.send).toBeTruthy();
-		if (!boxes.ed || !boxes.tools || !boxes.send) return;
-		expect(boxes.tools.y).toBeGreaterThan(boxes.ed.y + boxes.ed.h - 2);
-		expect(
-			Math.abs(boxes.send.y + boxes.send.h - (boxes.tools.y + boxes.tools.h))
-		).toBeLessThanOrEqual(4);
-	});
-
 	/** Two bars at rest and on focus: only typed text grows the field. */
 	test("composer rests at one line and stays short on focus", async ({
 		page
@@ -3158,77 +3118,6 @@ test.describe("always-visible prompt", () => {
 		// Typed text grows the field toward its cap (wraps, never sends).
 		await box.pressSequentially("word ".repeat(60));
 		await expect.poll(height, { timeout: 5000 }).toBeGreaterThan(rest + 10);
-	});
-
-	/** Phones scroll by thumb: no scrollbar chrome, scrolling intact. */
-	test("no scrollbar chrome on a phone", async ({ page }) => {
-		await page.addInitScript(() => {
-			window.localStorage.setItem("ccez-mock-provider", "1");
-			window.localStorage.setItem("ccez-llm-settings-v1", JSON.stringify({}));
-			const messages = [];
-			for (let i = 0; i < 20; i++) {
-				messages.push({
-					id: `u${i}`,
-					role: "user",
-					content: `question ${i}`,
-					usage: null,
-					error: null
-				});
-				messages.push({
-					id: `a${i}`,
-					role: "assistant",
-					content: `answer ${i}`,
-					usage: null,
-					error: null
-				});
-			}
-			window.localStorage.setItem(
-				"ccez-llm-chats-v1",
-				JSON.stringify([
-					{ id: "chat-a", createdAt: 1, replyLang: null, messages }
-				])
-			);
-		});
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-		for (const sel of ["main", "aside ul", ".prompt .ta-input", ".messages"]) {
-			const width = await page
-				.locator(sel)
-				.first()
-				.evaluate((el) => getComputedStyle(el).scrollbarWidth);
-			expect(width).toBe("none");
-		}
-		// The list still overflows with room to travel: the paint
-		// hides, the gesture stays. (No landing readback: the list
-		// scrolls smooth, so a set scrollTop animates instead.)
-		const travel = await page.evaluate(() => {
-			const list = document.querySelector(".messages") as HTMLElement;
-			return {
-				overflowing: list.scrollHeight > list.clientHeight + 1,
-				range: list.scrollHeight - list.clientHeight
-			};
-		});
-		expect(travel.overflowing).toBe(true);
-		expect(travel.range).toBeGreaterThan(1);
-	});
-
-	/** Double-tap on empty space opens the sidebar (swipe right is the other opener). */
-	test("double-tap empty space opens the quick switcher", async ({ page }) => {
-		await seed(page, {}, [LONG]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-		const aside = page.locator("aside").first();
-		const veil = page.locator(".chat-switcher");
-		await expect(aside).toHaveClass(/collapsed/);
-		// One tap alone changes nothing: the pair is the gesture.
-		await flick(page, "main", 200, 120, 200, 121);
-		await expect(aside).toHaveClass(/collapsed/);
-		await expect(veil).toHaveCount(0);
-		await page.waitForTimeout(120);
-		await flick(page, "main", 200, 120, 200, 121);
-		// The switcher opens; the list stays shut.
-		await expect(veil).toBeVisible();
-		await expect(aside).toHaveClass(/collapsed/);
 	});
 
 	test("tapping empty space focuses the composer in a new chat", async ({

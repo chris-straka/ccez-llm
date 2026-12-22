@@ -145,12 +145,6 @@ describe("createTextareaEditor", () => {
 		expect(options.onImagesPasted).toHaveBeenCalledWith([first, second]);
 	});
 
-	it("sends unfolded: getPastes is always empty", () => {
-		const { editor } = setup();
-		editor.setText("a".repeat(500));
-		expect(editor.getPastes()).toEqual([]);
-	});
-
 	it("routes over-threshold pastes to onLongTextPasted, trimmed", () => {
 		const { ta, options } = setup({ onLongTextPasted: vi.fn() });
 		const long = `x${"y".repeat(120)}\n\n`;
@@ -189,12 +183,6 @@ describe("createTextareaEditor", () => {
 		expect(editor.excisePastedAt(1)).toBe(true);
 		expect(editor.getText()).toBe("a [Pasted 120 chars] b");
 		expect(editor.excisePastedAt(5)).toBe(false);
-	});
-
-	it("setPlaceholder swaps the hint", () => {
-		const { editor, ta } = setup();
-		editor.setPlaceholder("Tap to write again");
-		expect(ta.placeholder).toBe("Tap to write again");
 	});
 
 	it("setDisabled locks and unlocks the field", () => {

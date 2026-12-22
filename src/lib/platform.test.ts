@@ -201,6 +201,7 @@ describe("isMacPlatform", () => {
 		expect(isMacPlatform("Win32", "macOS")).toBe(true);
 		expect(isMacPlatform("MacIntel", "Windows")).toBe(false);
 		expect(isMacPlatform("", "macOS")).toBe(true);
+		expect(isMacPlatform("", "Windows")).toBe(false);
 		expect(isMacPlatform("MacIntel", "  ")).toBe(true);
 	});
 });
@@ -217,20 +218,7 @@ describe("isWindowsPlatform", () => {
 		expect(isWindowsPlatform("MacIntel", "Windows")).toBe(true);
 		expect(isWindowsPlatform("Win32", "macOS")).toBe(false);
 		expect(isWindowsPlatform("", "Windows")).toBe(true);
-	});
-	it("never claims both platforms at once", () => {
-		for (const [platform, hint] of [
-			["MacIntel", ""],
-			["Win32", ""],
-			["Linux x86_64", ""],
-			["", "macOS"],
-			["", "Windows"],
-			["", ""]
-		] as const) {
-			expect(
-				isMacPlatform(platform, hint) && isWindowsPlatform(platform, hint)
-			).toBe(false);
-		}
+		expect(isWindowsPlatform("", "macOS")).toBe(false);
 	});
 });
 

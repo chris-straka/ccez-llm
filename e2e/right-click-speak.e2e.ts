@@ -176,7 +176,9 @@ const release = (page: Page) =>
 		(window as unknown as { __release: () => void }).__release()
 	);
 
-test("right-click on a word reads just that word", async ({ page }) => {
+test("right-click reads one word and restarts it during or after playback", async ({
+	page
+}) => {
 	await hold(page);
 	const para = page.locator("article.assistant .rendered p").first();
 	// Aim at the first word's own pixels ("alpha").
@@ -190,29 +192,21 @@ test("right-click on a word reads just that word", async ({ page }) => {
 		const rect = range.getBoundingClientRect();
 		return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
 	});
-	await page.mouse.click(point.x, point.y, { button: "right" });
-	await expect
-		.poll(() => spoken(page), { timeout: 10_000 })
-		.not.toHaveLength(0);
-	const texts = await spoken(page);
-	expect(texts.join(" ").replace(/\s+/g, " ").trim()).toBe("alpha");
-	// Word speech rides the per-quote path: the article marks
-	// speaking-sel, and a second right-click stops it silently.
-	await expect(page.locator("article.assistant.speaking-sel")).toBeVisible({
-		timeout: 10_000
-	});
-	const count = (await spoken(page)).length;
+	const speaking = page.locator("article.assistant.speaking-sel");
+	const read = async (count: number) => {
+		await page.mouse.click(point.x, point.y, { button: "right" });
+		await expect
+			.poll(() => spoken(page))
+			.toEqual(Array.from({ length: count }, () => "alpha"));
+		await expect(speaking).toBeVisible();
+	};
+	await read(1);
+	// The second click must start a new utterance while the first is still playing.
+	await read(2);
 	await release(page);
-	await expect(page.locator("article.assistant.speaking-sel")).toHaveCount(0);
+	await expect(speaking).toHaveCount(0);
 	await hold(page);
-	// Same word, still no selection: restarts instead of stopping.
-	await page.mouse.click(point.x, point.y, { button: "right" });
-	await expect
-		.poll(() => spoken(page), { timeout: 10_000 })
-		.toHaveLength(count + 1);
-	await expect(page.locator("article.assistant.speaking-sel")).toBeVisible({
-		timeout: 10_000
-	});
+	await read(3);
 });
 
 test("right-click on message open space does nothing", async ({ page }) => {
@@ -309,36 +303,6 @@ test("right-click an isolated CJK word reads just that word", async ({
 		.poll(() => spoken(page), { timeout: 10_000 })
 		.not.toHaveLength(0);
 	expect(await spoken(page)).toEqual(["没有"]);
-});
-
-test("right-click a playing word restarts it", async ({ page }) => {
-	const para = page.locator("article.assistant .rendered p").first();
-	// A word click starts the per-quote read (open message space
-	// reads nothing now).
-	const point = await para.evaluate((el) => {
-		const text = el.firstChild;
-		if (!text || text.nodeType !== Node.TEXT_NODE)
-			throw new Error("no text node");
-		const range = document.createRange();
-		range.setStart(text, 0);
-		range.setEnd(text, 5);
-		const rect = range.getBoundingClientRect();
-		return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-	});
-	await page.mouse.click(point.x, point.y, { button: "right" });
-	await expect(page.locator("article.assistant.speaking-sel")).toBeVisible({
-		timeout: 10_000
-	});
-	const count = (await spoken(page)).length;
-	// Same word, still no selection: a second right-click restarts
-	// the read instead of stopping it.
-	await page.mouse.click(point.x, point.y, { button: "right" });
-	await expect
-		.poll(() => spoken(page), { timeout: 10_000 })
-		.toHaveLength(count + 1);
-	await expect(page.locator("article.assistant.speaking-sel")).toBeVisible({
-		timeout: 10_000
-	});
 });
 
 test("right-click outside a live selection reads the word under the cursor", async ({

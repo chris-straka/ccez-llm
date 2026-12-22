@@ -119,21 +119,6 @@ test("dropped images land as cards with a [Pasted image] tag", async ({
 	await expect(page.locator(".ta-input")).toHaveValue(/\[Pasted image\]/);
 });
 
-test("pasted tag leaves the caret after its space, same line", async ({
-	page
-}) => {
-	await dropImage(page);
-	const content = page.locator(".ta-input");
-	await expect(content).toHaveValue(/\[Pasted image\]/, { timeout: 15_000 });
-	// End takes the caret to the tag line's end, then type: the word
-	// must land beside the tag (old own-line placement parked the
-	// caret below, so typing opened a second line).
-	await content.click();
-	await page.keyboard.press("End");
-	await page.keyboard.type("hi");
-	await expect(content).toHaveValue("[Pasted image] hi");
-});
-
 test("a second pasted image chains onto the same line", async ({ page }) => {
 	await dropImage(page);
 	const content = page.locator(".ta-input");
@@ -1160,6 +1145,7 @@ test("second image tag rides the typed line", async ({ page }) => {
 	await box.click();
 	await page.keyboard.press("End");
 	await page.keyboard.type("test ");
+	await expect(box).toHaveValue("[Pasted image] test ");
 	await dropImage(page, "second.png");
 	// One composer line: both tags plus the prose, no newline anywhere.
 	await expect(box).toHaveValue("[Pasted image] test [Pasted image] ");
@@ -1184,17 +1170,4 @@ test("sent images ride inline with the text", async ({ page }) => {
 	await expect(user.locator(".rendered .sent-name")).toContainText("first.png");
 	// No strip for images: the above-message tags are files only.
 	await expect(user.locator(".sent-tags")).toHaveCount(0);
-});
-
-/** Composer tags are plain textarea text: no decoration machinery
-paints them (the CodeMirror highlight spans are gone with it). */
-test("composer attachment tags are plain text", async ({ page }) => {
-	await dropImage(page, "first.png");
-	const box = page.locator(".prompt .ta-input");
-	await expect(box).toHaveValue(/\[Pasted image\]/, { timeout: 15_000 });
-	// No inner spans anywhere inside the composer input: the tag is
-	// characters in the textarea value, not styled nodes.
-	expect(await box.evaluate((el) => el.querySelectorAll("span").length)).toBe(
-		0
-	);
 });

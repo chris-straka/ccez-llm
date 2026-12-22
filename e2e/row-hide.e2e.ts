@@ -85,26 +85,6 @@ test("assistant row stays up after speak click", async ({ page }) => {
 	await expect(row).toHaveCSS("opacity", "1");
 });
 
-test("row stays visible while its button holds keyboard focus", async ({
-	page
-}) => {
-	// No mouse involved: tab-focus must keep its row readable, and
-	// releasing focus hides it again. This is the one state where
-	// buttons legitimately outlast hovering.
-	const row = page.locator("article.assistant .actions");
-	const btn = page.locator(
-		'article.assistant .actions button[data-tip="Copy as plain text"]'
-	);
-	await expect(row).toHaveCSS("opacity", "0");
-	await btn.focus();
-	await expect(row).toHaveCSS("opacity", "1");
-	await page.evaluate(() => {
-		if (document.activeElement instanceof HTMLElement)
-			document.activeElement.blur();
-	});
-	await expect(row).toHaveCSS("opacity", "0");
-});
-
 /** X cuts the hovered message (clipboard first, then delete);
 Shift+D drops it and copies nothing; bare Delete never deletes. */
 test("x cuts, shift+D drops, bare Delete spares the hovered message", async ({

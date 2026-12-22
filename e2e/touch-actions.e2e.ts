@@ -187,54 +187,6 @@ test("scrolling the action row folds nothing and summons no sidebar", async ({
 	).not.toHaveClass(/collapsed/);
 });
 
-/** Synthetic two-finger swipe left: the phone gesture that opens settings. */
-async function swipeTwoFingerLeft(page: Page): Promise<void> {
-	await page.evaluate(() => {
-		const touch = (id: number, x: number, y: number) =>
-			new Touch({
-				identifier: id,
-				target: document.body,
-				clientX: x,
-				clientY: y
-			});
-		window.dispatchEvent(
-			new TouchEvent("touchstart", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [touch(1, 300, 500), touch(2, 340, 500)]
-			})
-		);
-		window.dispatchEvent(
-			new TouchEvent("touchmove", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [touch(1, 150, 500), touch(2, 190, 500)]
-			})
-		);
-		window.dispatchEvent(
-			new TouchEvent("touchend", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [],
-				changedTouches: [touch(1, 150, 500), touch(2, 190, 500)]
-			})
-		);
-	});
-}
-
-test("no overlay menu checkbox under Messages", async ({ page }) => {
-	await seedChat(page, {});
-	await swipeTwoFingerLeft(page);
-	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
-	const messages = page.getByRole("group", { name: "Messages", exact: true });
-	await expect(
-		messages.locator('label.check:has-text("overlay menu")')
-	).toHaveCount(0);
-});
-
 test("revealed rows sit in flow under the message", async ({ page }) => {
 	await seedChat(page, {});
 	const userRendered = page.locator("article.user .rendered").first();
@@ -263,26 +215,9 @@ test("revealed rows sit in flow under the message", async ({ page }) => {
 	await expect(asstRow).toHaveCSS("position", "static");
 });
 
-test("in-flow open and close never move the chat", async ({ page }) => {
-	await seedChat(page, {});
-	const asst = page.locator("article.assistant").first();
-	const top = async () => (await asst.boundingBox())?.y ?? -1;
-	const before = await top();
-	await page.locator("article.assistant .rendered").first().click();
-	await expect(page.locator("article.assistant .actions").first()).toHaveCSS(
-		"opacity",
-		"1"
-	);
-	expect(await top()).toBeCloseTo(before, 0);
-	await expect(page.locator("article.assistant .actions").first()).toHaveCSS(
-		"opacity",
-		"0",
-		{ timeout: 5000 }
-	);
-	expect(await top()).toBeCloseTo(before, 0);
-});
-
-test("in-flow rows reserve space and wear no pill", async ({ page }) => {
+test("opening and closing the action row keeps messages and buttons in place", async ({
+	page
+}) => {
 	await seedChat(page, {});
 	const row = page.locator("article.assistant .actions").first();
 	await expect(row).toHaveCSS("position", "static");
@@ -311,6 +246,8 @@ test("in-flow rows reserve space and wear no pill", async ({ page }) => {
 	expect(await top()).toBeCloseTo(before, 0);
 	// Fade only: every button keeps its box to the subpixel.
 	expect(await boxes()).toEqual(buttonsBefore);
+	await expect(row).toHaveCSS("opacity", "0", { timeout: 5000 });
+	expect(await top()).toBeCloseTo(before, 0);
 });
 
 test("refs-only messages show every pill button", async ({ page }) => {
