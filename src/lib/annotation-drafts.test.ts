@@ -679,6 +679,8 @@ describe("word cards", () => {
 });
 
 describe("follow-up thread", () => {
+	const answeredAt: unknown = expect.any(Number);
+
 	it("a reply answered after a chat switch is kept with its chat", async () => {
 		let finish: (a: string) => void = () => undefined;
 		const { drafts, setActive, calls } = harness({
@@ -700,7 +702,7 @@ describe("follow-up thread", () => {
 		expect(await sent).toBe(true);
 		expect(loadDraftAnnotations("c1")[0]?.thread).toEqual([
 			{ q: "earlier", a: "yes" },
-			{ q: "and then?", a: "this" }
+			{ q: "and then?", a: "this", answeredAt }
 		]);
 		expect(drafts.list).toEqual([]);
 	});
@@ -712,7 +714,9 @@ describe("follow-up thread", () => {
 		const sent = drafts.askFollowUp(q.id, "  not quite?  ");
 		expect(drafts.list[0]?.thread).toEqual([{ q: "not quite?" }]);
 		expect(await sent).toBe(true);
-		expect(drafts.list[0]?.thread).toEqual([{ q: "not quite?", a: "suite" }]);
+		expect(drafts.list[0]?.thread).toEqual([
+			{ q: "not quite?", a: "suite", answeredAt }
+		]);
 		expect(calls.followUps[0]).toEqual({
 			answer: "first",
 			thread: [],
@@ -754,7 +758,9 @@ describe("follow-up thread", () => {
 		drafts.resume();
 		expect(await sent).toBe(true);
 		expect(tries).toBe(2);
-		expect(drafts.list[0]?.thread).toEqual([{ q: "and?", a: "back" }]);
+		expect(drafts.list[0]?.thread).toEqual([
+			{ q: "and?", a: "back", answeredAt }
+		]);
 		expect(calls.errors).toEqual([]);
 	});
 
