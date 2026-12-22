@@ -7,7 +7,7 @@ it. Session start buttons are emoji-only by the owner's call;
 everything else is theme tokens, never raw hex. -->
 <script lang="ts">
 	import { fly, fade } from "svelte/transition";
-	import { tick } from "svelte";
+	import { on } from "svelte/events";
 	import type { AnnotationId, AnnotationMark } from "$lib/annotations";
 	import { applyMarks } from "$lib/annotations-stamp";
 	import { badgeHover } from "$lib/hoverWash";
@@ -64,30 +64,40 @@ everything else is theme tokens, never raw hex. -->
 		onBadgeHover,
 		actions
 	}: Props = $props();
-	// Marks stamp after Svelte flushes the cards (see applyMarks):
-	// one root per headline, same call as message bodies.
-	let panelEl: HTMLElement | undefined = $state();
-	$effect(() => {
-		const byLink = marks;
-		const wash = washId;
-		void panel.stories;
-		void panel.status;
-		void tick().then(() => {
-			if (!panelEl) return;
-			for (const card of panelEl.querySelectorAll(".news-open")) {
-				const link = (card as HTMLElement).dataset.storyLink;
-				const title = card.querySelector(".news-card-title");
-				if (!link || !(title instanceof HTMLElement)) continue;
-				applyMarks(title, byLink[link] ?? [], false, wash);
-			}
-		});
-	});
 	/** Badge owning an event target, or null. Badge presses open
 	 * their answer card, never the story. */
 	function badgeOf(target: EventTarget | null): HTMLElement | null {
 		const badge =
 			target instanceof Element ? target.closest("[data-ann-badge]") : null;
 		return badge instanceof HTMLElement ? badge : null;
+	}
+
+	// A story gets a new title node when it moves between the grid and
+	// the session. Stamp its notes on mount as well as on answer changes.
+	function headline(story: NewsStory) {
+		return (title: HTMLElement) => {
+			applyMarks(title, marks[story.link] ?? [], false, washId);
+			return on(title, "click", (event) => {
+				const hit = badgeOf(event.target);
+				if (hit) {
+					const rect = hit.getBoundingClientRect();
+					onBadge?.(
+						hit.dataset.annBadge as AnnotationId,
+						rect.left + rect.width / 2,
+						rect.bottom
+					);
+					return;
+				}
+				const card = title.closest<HTMLElement>(".news-card");
+				if (!card || window.getSelection()?.isCollapsed === false) return;
+				// A second press selects a word. Give it time to cancel
+				// the first click, without delaying taps or the thumbnail.
+				if (event.detail && matchMedia("(hover: hover)").matches) {
+					if (event.detail === 1)
+						titleClick = setTimeout(() => openStory(card, story), 300);
+				} else openStory(card, story);
+			});
+		};
 	}
 
 	const lang = $derived(replyLanguageFor(panel.code));
@@ -153,21 +163,11 @@ everything else is theme tokens, never raw hex. -->
 	no layout animation). */
 	let leaving = $state<string | null>(null);
 	let flipFrom: DOMRect | null = null;
-	function pickCard(event: MouseEvent, story: NewsStory): void {
-		const hit = badgeOf(event.target);
-		if (hit) {
-			const rect = hit.getBoundingClientRect();
-			// Stamped from AnnotationMark ids (applyMarks); dataset
-			// erases the brand, so cast it back at this boundary.
-			onBadge?.(
-				(hit.dataset.annBadge ?? "") as AnnotationId,
-				rect.left + rect.width / 2,
-				rect.bottom
-			);
+	let titleClick: ReturnType<typeof setTimeout> | undefined;
+	function openStory(card: HTMLElement | null, story: NewsStory): void {
+		if (!card?.isConnected || panel.status !== "ready" || leaving || busy)
 			return;
-		}
-		if (panel.status !== "ready" || leaving || busy) return;
-		flipFrom = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		flipFrom = card.getBoundingClientRect();
 		leaving = story.link;
 		setTimeout(() => {
 			leaving = null;
@@ -203,7 +203,7 @@ everything else is theme tokens, never raw hex. -->
 	class:is-staged={stagedStory !== null}
 	role="region"
 	aria-label="{panel.langName} news"
-	bind:this={panelEl}
+	onpointerdown={() => clearTimeout(titleClick)}
 	onmouseover={(e) => {
 		if (onBadgeHover)
 			badgeHover(onBadgeHover, badgeOf(e.target)?.dataset.annBadge ?? null);
@@ -288,8 +288,11 @@ everything else is theme tokens, never raw hex. -->
 							>
 						{/if}
 					</div>
-					<div class="stage-text">
-						<span class="news-headline">{stagedStory.title}</span>
+					<div class="stage-text news-open" data-story-link={stagedStory.link}>
+						<span
+							class="news-headline news-card-title"
+							{@attach headline(stagedStory)}>{stagedStory.title}</span
+						>
 						{#if stagedStory.source}
 							<span class="news-source">{stagedStory.source}</span>
 						{/if}
@@ -436,42 +439,47 @@ everything else is theme tokens, never raw hex. -->
 						delay: motionMs(Math.min(i * 40, 360))
 					}}
 				>
-					<button
-						type="button"
+					<div
 						class="news-card news-open"
+						class:waiting
 						class:has-marks={(marks[story.link]?.length ?? 0) > 0}
 						data-story-link={story.link}
-						disabled={waiting}
-						aria-label={waiting ? "Headline translating" : story.title}
-						onclick={(e) => pickCard(e, story)}
 					>
-						<span class="news-thumb">
-							{#if image}
-								<img
-									class="news-img"
-									class:loaded={loaded[story.link]}
-									src={image}
-									alt=""
-									loading="lazy"
-									decoding="async"
-									draggable="false"
-									onload={() => {
-										loaded[story.link] = true;
-									}}
-									onerror={() => {
-										broken[story.link] = true;
-									}}
-								/>
-							{:else if image === undefined}
-								<span class="news-skel"></span>
-							{:else}
-								<span
-									class="news-img-fallback"
-									in:fade={{ duration: motionMs(250) }}
-									>{story.source.trim().charAt(0)}</span
-								>
-							{/if}
-						</span>
+						<button
+							type="button"
+							class="news-pick"
+							disabled={waiting}
+							aria-label={waiting ? "Headline translating" : story.title}
+							onclick={(e) => openStory(e.currentTarget.parentElement, story)}
+						>
+							<span class="news-thumb">
+								{#if image}
+									<img
+										class="news-img"
+										class:loaded={loaded[story.link]}
+										src={image}
+										alt=""
+										loading="lazy"
+										decoding="async"
+										draggable="false"
+										onload={() => {
+											loaded[story.link] = true;
+										}}
+										onerror={() => {
+											broken[story.link] = true;
+										}}
+									/>
+								{:else if image === undefined}
+									<span class="news-skel"></span>
+								{:else}
+									<span
+										class="news-img-fallback"
+										in:fade={{ duration: motionMs(250) }}
+										>{story.source.trim().charAt(0)}</span
+									>
+								{/if}
+							</span>
+						</button>
 						<span class="news-text">
 							{#if waiting}
 								<span class="skel-line"></span>
@@ -479,6 +487,7 @@ everything else is theme tokens, never raw hex. -->
 							{:else}
 								<span
 									class="news-headline news-card-title"
+									{@attach headline(story)}
 									in:fade={{ duration: motionMs(220) }}>{story.title}</span
 								>
 							{/if}
@@ -486,7 +495,7 @@ everything else is theme tokens, never raw hex. -->
 								<span class="news-source">{story.source}</span>
 							{/if}
 						</span>
-					</button>
+					</div>
 				</li>
 			{/each}
 		</ul>
@@ -531,7 +540,7 @@ everything else is theme tokens, never raw hex. -->
 		width: calc(100% - 2.4rem);
 		padding-bottom: calc(1 * var(--u, 1rem));
 		animation: news-in 0.32s 0.06s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-		/* Chrome, not content: nothing here selects on a click. */
+		/* Only headline text opts back in to selection. */
 		user-select: none;
 		-webkit-user-select: none;
 	}
@@ -740,25 +749,43 @@ everything else is theme tokens, never raw hex. -->
 		pointer-events: none;
 		transition: opacity 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 	}
-	.news-card:disabled {
+	/* WebKit blocks selection inside buttons. Stretch the thumbnail
+	button across the card and put the selectable title above it. */
+	.news-pick {
+		border: 0;
+		padding: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: inherit;
+	}
+	.news-pick::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+	}
+	.news-card .news-headline {
+		position: relative;
+	}
+	.news-card.waiting {
 		cursor: progress;
 	}
 	@media (hover: hover) {
-		.news-card:not(:disabled):hover {
+		.news-card:not(.waiting):hover {
 			transform: translateY(-3px);
 		}
-		.news-card:not(:disabled):hover::after {
+		.news-card:not(.waiting):hover::after {
 			opacity: 1;
 		}
-		.news-card:not(:disabled):hover .news-img.loaded {
+		.news-card:not(.waiting):hover .news-img.loaded {
 			transform: scale(1.04);
 		}
 	}
-	.news-card:not(:disabled):active {
+	.news-card:has(.news-pick:enabled:active) {
 		transform: translateY(-1px) scale(0.985);
 		transition-duration: 0.1s;
 	}
-	.news-card:focus-visible,
+	.news-card:has(.news-pick:focus-visible),
 	.news-start:focus-visible,
 	.seg-opt:focus-visible,
 	.news-chip:focus-visible {
@@ -813,6 +840,9 @@ everything else is theme tokens, never raw hex. -->
 		min-width: 0;
 	}
 	.news-headline {
+		cursor: text;
+		user-select: text;
+		-webkit-user-select: text;
 		font-size: calc(0.93 * var(--t, 1rem));
 		font-weight: 600;
 		line-height: 1.32;
@@ -981,8 +1011,9 @@ everything else is theme tokens, never raw hex. -->
 	}
 	.stage-text .news-headline {
 		min-height: 0;
-		-webkit-line-clamp: 4;
-		line-clamp: 4;
+		display: block;
+		overflow: visible;
+		overflow-wrap: anywhere;
 	}
 	.stage-x {
 		position: absolute;
@@ -1015,10 +1046,6 @@ everything else is theme tokens, never raw hex. -->
 		.stage-thumb {
 			aspect-ratio: 16 / 9;
 			max-height: calc(11 * var(--u, 1rem));
-		}
-		.stage-text .news-headline {
-			-webkit-line-clamp: 3;
-			line-clamp: 3;
 		}
 		.stage-x {
 			top: calc(1.25 * var(--u, 1rem));

@@ -1,6 +1,6 @@
-import { test, expect } from "./fixtures";
-import { seedChat } from "./helpers";
-import { seedMockShell } from "./mock-shell";
+import { test, expect, type Page } from "./fixtures";
+import { dragQuote, quoteRect, seedChat } from "./helpers";
+import { MOCK_TITLE_IMG, seedMockShell } from "./mock-shell";
 
 /**
  * Asking about one headline word without reading the article: hover
@@ -27,13 +27,8 @@ test.beforeEach(async ({ page }) => {
 	await page.locator('.study-modes button[aria-label="News"]').click();
 });
 
-test("hovering a headline word and pressing A asks about it in the grid", async ({
-	page
-}) => {
+async function settledNews(page: Page) {
 	const panel = page.locator(".news-panel");
-	const cards = panel.locator("button.news-card");
-	await expect(cards).toHaveCount(3);
-	// Cards fly in: measure once they have landed.
 	await expect
 		.poll(() =>
 			panel.evaluate(
@@ -44,6 +39,97 @@ test("hovering a headline word and pressing A asks about it in the grid", async 
 			)
 		)
 		.toBe(0);
+}
+
+test("dragging a grid headline copies just the selection and keeps the story closed", async ({
+	page
+}) => {
+	await expect(page.locator(".news-card-title")).toHaveCount(3);
+	await settledNews(page);
+	await page.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			value: {
+				writeText: async (text: string) => {
+					document.body.dataset.copied = text;
+				}
+			}
+		});
+	});
+	await dragQuote(page, 0, "Eiffel sparr", ".news-card-title");
+	await expect
+		.poll(() => page.evaluate(() => window.getSelection()?.toString()))
+		.toBe("Eiffel sparr");
+	const menu = page.locator(".sel-menu");
+	await expect(menu.getByRole("button", { name: "Annotate" })).toBeVisible();
+	await menu.getByRole("button", { name: "Copy selection" }).click();
+	await expect(page.locator("body")).toHaveAttribute(
+		"data-copied",
+		"Eiffel sparr"
+	);
+	await expect(page.locator(".news-stage")).toHaveCount(0);
+});
+
+test("double-click selects a grid word, single-click still opens the story", async ({
+	page
+}) => {
+	await expect(page.locator(".news-card-title")).toHaveCount(3);
+	await settledNews(page);
+	const box = await quoteRect(page, 0, "Eiffel", ".news-card-title");
+	await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+	await expect(page.locator(".sel-menu")).toBeVisible();
+	expect(
+		await page.evaluate(() => window.getSelection()?.toString().trim())
+	).toBe("Eiffel");
+	await page.keyboard.press("Escape");
+	await page.locator(".news-card-title").first().click();
+	await expect(page.locator(".news-stage")).toContainText(MOCK_TITLE_IMG);
+});
+
+test("a session headline accepts notes and shows the same badge back in the grid", async ({
+	page
+}) => {
+	await page.getByRole("button", { name: MOCK_TITLE_IMG }).press("Enter");
+	const stage = page.locator(".news-stage");
+	await expect(stage).toContainText(MOCK_TITLE_IMG);
+	await settledNews(page);
+	await dragQuote(page, 0, MOCK_TITLE_IMG, ".stage-text .news-headline");
+	await expect
+		.poll(() => page.evaluate(() => window.getSelection()?.toString()))
+		.toBe(MOCK_TITLE_IMG);
+	const menu = page.locator(".sel-menu");
+	await expect(
+		menu.getByRole("button", { name: "Copy selection" })
+	).toBeVisible();
+	await menu.getByRole("button", { name: "Annotate" }).click();
+	const note = page.locator(".ann-pop textarea");
+	await expect(note).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(note).toHaveCount(0);
+	await expect(stage).toBeVisible();
+	await dragQuote(page, 0, "sparrows learn", ".stage-text .news-headline");
+	await expect(menu).toBeVisible();
+	await page.keyboard.press("a");
+	const badge = stage.locator("[data-ann-badge]");
+	await expect(badge).toBeVisible();
+	const id = await badge.getAttribute("data-ann-badge");
+	await expect
+		.poll(() =>
+			page.evaluate(() => localStorage.getItem("ccez-llm-annotations-v1"))
+		)
+		.toContain('"quote":"sparrows learn"');
+	await stage.getByRole("button", { name: "Back to headlines" }).click();
+	await expect(
+		page.locator(".news-card").first().locator("[data-ann-badge]")
+	).toHaveAttribute("data-ann-badge", id!);
+});
+
+test("hovering a headline word and pressing A asks about it in the grid", async ({
+	page
+}) => {
+	const panel = page.locator(".news-panel");
+	const cards = panel.locator(".news-card");
+	await expect(cards).toHaveCount(3);
+	await settledNews(page);
 	// Mid-word caret rect of "sparrows" so the pointer sits on a
 	// glyph, not a gap.
 	const pt = await cards.nth(0).evaluate((card) => {

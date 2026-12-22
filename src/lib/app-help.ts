@@ -24,6 +24,7 @@ A chat app for language learners: bring your own API key, chat with the model, a
 ## Annotating (asking about a word or phrase)
 - On a phone, tap a word in a chat to annotate it. Double-tap to select the word, triple-tap for a sentence or tap four times for a paragraph. Hold and drag to select other text.
 - On a computer, select text in a message (double-click a word, triple-click a sentence, four clicks a paragraph, or drag), then choose Annotate or press A.
+- In News on a computer, drag over a headline or double-click a word, then choose Copy or Annotate. This works in the grid and on the session screen. Press Command+C on Mac or Ctrl+C elsewhere to copy the selection.
 - On a phone, a short meaning appears above a word lookup. If the word belongs to an expression, its matching words in that sentence are underlined together. Tap the meaning or word for the full card.
 - Written notes and computer lookups use numbered badges. They pulse blue while the model works and turn orange when ready. Open the badge to read it.
 - A single word gets a word card: its meaning, its pieces (stem, endings, prefixes), the gender for nouns, the multi-word form it belongs to, and a note on traps. Han characters are split into their parts with the radical marked.

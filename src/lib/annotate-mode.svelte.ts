@@ -304,7 +304,7 @@ export class AnnotateMode {
 		if (!quote) return null;
 		const story = this.storyOfHeadline(headline);
 		if (!story) return null;
-		const context = (headline.textContent ?? "").slice(0, 2000);
+		const context = story.title.slice(0, 2000);
 		return { quote, context, messageId: null, story };
 	}
 

@@ -227,7 +227,7 @@ test.describe("mock shell feed", () => {
 			timeout: 60_000
 		});
 		await openFrenchNews(page);
-		await page.locator(".news-panel button.news-card").nth(0).click();
+		await page.locator(".news-panel button.news-pick").nth(0).click();
 		const stage = page.locator(".news-stage");
 		await expect(stage).toBeVisible();
 		const thumb = await stage.locator(".stage-thumb").boundingBox();
@@ -242,9 +242,9 @@ test.describe("mock shell feed", () => {
 	}) => {
 		await openFrenchNews(page);
 		const panel = page.locator(".news-panel");
-		const cards = panel.locator("button.news-card");
+		const cards = panel.locator("button.news-pick");
 		await expect(cards).toHaveCount(3);
-		// Cards are click targets, not text: pointer, no selection.
+		// The thumbnail remains a button even when the title is selectable.
 		const look = await cards.nth(1).evaluate((el) => {
 			const cs = getComputedStyle(el);
 			return { cursor: cs.cursor, select: cs.userSelect };
@@ -254,7 +254,7 @@ test.describe("mock shell feed", () => {
 		const stage = panel.locator(".news-stage");
 		await expect(stage).toBeVisible();
 		await expect(stage).toContainText(MOCK_TITLE_MISS);
-		await expect(panel.locator("button.news-card")).toHaveCount(0);
+		await expect(panel.locator("button.news-pick")).toHaveCount(0);
 		await expect(stage.getByRole("group", { name: "Level" })).toBeVisible();
 		await stage.getByRole("button", { name: "C1" }).click();
 		await expect(stage.getByRole("button", { name: "C1" })).toHaveAttribute(
@@ -279,7 +279,7 @@ test.describe("mock shell feed", () => {
 		// Esc takes the story back out; headlines return.
 		await page.keyboard.press("Escape");
 		await expect(stage).toHaveCount(0);
-		await expect(panel.locator("button.news-card")).toHaveCount(3);
+		await expect(panel.locator("button.news-pick")).toHaveCount(3);
 	});
 
 	test("the region rule always splits home editions from world desks", async ({

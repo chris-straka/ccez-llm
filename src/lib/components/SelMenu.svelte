@@ -1,5 +1,5 @@
-<!-- Floating selection menu: Annotate (+Inspect for a qualifying
-single Han character) on desktop, Annotate + Copy on phones. The
+<!-- Floating selection menu: Annotate, Copy on phones and news
+headlines, Inspect for a qualifying Han character on desktop. The
 page owns the menu state, placement, drag, and idle-dismiss; this
 component owns the buttons, their touch activation, and the
 surfaces (Svelte scoping binds the CSS to this markup). iOS keeps
@@ -53,7 +53,7 @@ can't be suppressed, so a floating menu would double it. -->
 	interface Props {
 		// The page passes its full menu state; the buttons only read
 		// position and quote (placement, context, and range stay paged).
-		menu: Pick<SelMenuState, "x" | "y" | "quote">;
+		menu: Pick<SelMenuState, "x" | "y" | "quote" | "story">;
 		dragging: boolean;
 		android: boolean;
 		inspectEnabled: boolean;
@@ -93,23 +93,22 @@ the dismiss keeps the 150ms app beat so it never pops. -->
 	onmouseenter={actions.enter}
 	onmouseleave={actions.leave}
 >
-	{#if android}
-		<!-- Phone selection menu: Annotate then Copy, always
-		(no hold-to-arm). The native callout is suppressed, so
-		this replaces it in the desktop popup's style. Speak
-		and Inspect live in the composer dock instead — never
-		here. -->
-		<button
-			type="button"
-			onmousedown={actions.press}
-			onclick={actions.annotate}
-			oncontextmenu={(e) => {
-				e.preventDefault();
-				actions.annotateInstant();
-			}}
-			ontouchstart={actions.btnTouch}
-			ontouchend={actions.annotateTouch}>Annotate</button
-		>
+	<button
+		type="button"
+		title={android
+			? undefined
+			: "Annotate (right-click files and sends at once)"}
+		onmousedown={actions.press}
+		onclick={actions.annotate}
+		oncontextmenu={(e) => {
+			e.preventDefault();
+			actions.annotateInstant();
+		}}
+		ontouchstart={actions.btnTouch}
+		ontouchend={actions.annotateTouch}>Annotate</button
+	>
+	<!-- Headlines have no message action row for Copy. -->
+	{#if android || menu.story}
 		<button
 			type="button"
 			aria-label="Copy selection"
@@ -118,35 +117,16 @@ the dismiss keeps the 150ms app beat so it never pops. -->
 			ontouchstart={actions.btnTouch}
 			ontouchend={actions.copyTouch}>Copy</button
 		>
-	{:else}
-		<!-- Desktop: Annotate floats above the highlight while
-		the OS bubble keeps its own slot. Copy and Read Aloud
-		live on the message action rows instead of doubling
-		here. Inspect joins Annotate only for a single
-		kanji/hanzi highlight with the setting on; everything
-		else gets Annotate alone. -->
+	{/if}
+	{#if !android && shouldShowInspect(menu.quote, inspectEnabled)}
 		<button
 			type="button"
-			title="Annotate (right-click files and sends at once)"
+			aria-label="Inspect character"
 			onmousedown={actions.press}
-			onclick={actions.annotate}
-			oncontextmenu={(e) => {
-				e.preventDefault();
-				actions.annotateInstant();
-			}}
 			ontouchstart={actions.btnTouch}
-			ontouchend={actions.annotateTouch}>Annotate</button
+			ontouchend={actions.inspectTouch}
+			onclick={actions.inspect}>Inspect</button
 		>
-		{#if shouldShowInspect(menu.quote, inspectEnabled)}
-			<button
-				type="button"
-				aria-label="Inspect character"
-				onmousedown={actions.press}
-				ontouchstart={actions.btnTouch}
-				ontouchend={actions.inspectTouch}
-				onclick={actions.inspect}>Inspect</button
-			>
-		{/if}
 	{/if}
 </div>
 

@@ -2437,13 +2437,16 @@
 		}
 		await showSelectionFurigana({ quote, messageId });
 	}
-	/** Selection Copy: the quote to the clipboard with a light tick.
-	The native menu is suppressed on Android, so this replaces its
-	Copy entry. */
+	/** Copy the exact headline selection, including punctuation and
+	partial words. Only annotations expand to whole words. */
 	function copySelection(): void {
-		const quote = annotateMode.selMenu?.quote ?? "";
-		if (quote === "") return;
-		copyPlain(quote, "Copied");
+		const menu = annotateMode.selMenu;
+		if (!menu) return;
+		const text =
+			menu.story && menu.range
+				? scopePlainText(menu.range.cloneContents())
+				: menu.quote;
+		if (text) copyPlain(text, "Copied");
 	}
 	function inspectTouch(event: TouchEvent): void {
 		menuBtnTouch(event, openInspect);
@@ -12651,13 +12654,17 @@
 				// so it sits in the ladder beside the filed-annotations
 				// card: Esc closes it.
 				expandedTags = [];
-			} else if (newsMode.staged && !newsMode.newsBusy) {
-				// A staged story is the same class of inline expansion:
-				// Esc takes it back out (the panel keeps its ✕).
-				newsMode.unpick();
 			} else if (annotateMode.answerPop) {
 				// The answer card has no close button: Esc fades it.
 				annotateMode.closeAnswerPop();
+			} else if (
+				newsMode.staged &&
+				!newsMode.newsBusy &&
+				!annPop &&
+				!annotateMode.selMenu
+			) {
+				// Dismiss a headline highlight or note before leaving the story.
+				newsMode.unpick();
 			} else if (editingMsgId) {
 				// An in-progress message edit cancels from anywhere,
 				// including inside the prompt (capture phase pre-empts

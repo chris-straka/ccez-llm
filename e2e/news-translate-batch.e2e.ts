@@ -34,7 +34,7 @@ test("a phone translates three headlines first, the rest as they scroll in", asy
 		await expect(cards.nth(i)).toContainText(
 			`[Danish] Headline number ${i + 1}`
 		);
-	await expect(cards.nth(7)).toHaveAttribute(
+	await expect(cards.nth(7).locator(".news-pick")).toHaveAttribute(
 		"aria-label",
 		"Headline translating"
 	);
