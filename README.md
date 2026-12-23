@@ -14,6 +14,12 @@ can sync over the owner’s private network.
   The machine-assisted labels for historical languages are approximate.
   English is the fallback for missing labels.
 
+- **News, Listen and Music.** After choosing a language, pick a headline
+  in News and choose a conversation or summary, level and length. Back
+  returns to your place in the headlines. In the app, Listen finds
+  videos and channels with audio in that language. On desktop, Music
+  accepts a song or YouTube link and can keep playing across chats.
+  Both players share Video volume. Only Listen can boost it above 100%.
 - **Chat, minus the clutter.** Multiple chats in a sidebar with
   timestamp labels, branch-from-here, rerun, message fold/delete/edit,
   collapsible pastes, image + text attachments with token estimates,

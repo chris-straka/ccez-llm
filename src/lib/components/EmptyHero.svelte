@@ -111,6 +111,13 @@ move to the top of the thread when News or Listen opens. -->
 	.empty-state.news-mode.under-music {
 		margin-top: calc(1.75rem + 3.5rem);
 	}
+	/* The session has its own Back button. On short or narrow screens,
+	reserve the space for the article and its Start action. */
+	@media (max-width: 720px), (max-height: 720px) {
+		.news-mode:has(:global(.news-panel.is-staged)) :global(.lang-menus) {
+			display: none;
+		}
+	}
 	.hero {
 		margin: 0;
 		text-align: center;

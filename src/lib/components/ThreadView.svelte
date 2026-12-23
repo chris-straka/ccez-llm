@@ -301,6 +301,8 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 			song={music.chat.song}
 			chatId={music.chatId}
 			source={music.source}
+			volume={listen.volume}
+			setVolume={listen.setVolume}
 			actions={{ pick: music.pick, leave: music.leave }}
 		/>
 	{:else if messages.length === 0}

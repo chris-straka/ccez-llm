@@ -6,6 +6,8 @@ steps sit under the text (`ListenSteps`). The transcript is the
 message body itself (annotatable like any reply); the translation and
 notes fold under it (`ListenGloss`). -->
 <script lang="ts">
+	import MediaVolume from "./MediaVolume.svelte";
+	import ActionIcon from "./ActionIcon.svelte";
 	import { ui } from "$lib/ui.svelte";
 	import {
 		storyboardFrame,
@@ -76,8 +78,7 @@ notes fold under it (`ListenGloss`). -->
 	 * holds its 16:9 box from the first paint (the still frame, then
 	 * the video once it lands), so nothing moves when the video does. */
 	const screen = $derived(Boolean(span) && (open || (!anyOpen && at !== null)));
-	/** Volume before a mute, so unmuting goes back to it. */
-	let unmuted = $state(1);
+	let failedThumb = $state("");
 	/** Hosts the drill's one element (picture and sound) in this card.
 	 * The controller owns it: playing, seeking and speed happen there,
 	 * and a card that takes over mid-sentence just adopts it. */
@@ -197,6 +198,22 @@ notes fold under it (`ListenGloss`). -->
 					></span>
 				{:else if frame && frameState === "ok"}
 					<span class="poster" style={frameStyle} aria-hidden="true"></span>
+				{:else}
+					<span class="cover" aria-hidden="true">
+						{#if session.thumbnail && failedThumb !== session.thumbnail}
+							<img
+								src={session.thumbnail}
+								alt=""
+								draggable="false"
+								onerror={() => (failedThumb = session.thumbnail)}
+							/>
+						{/if}
+						<span class="caption"
+							><ActionIcon kind="listen" /><strong dir="auto"
+								>{session.title}</strong
+							>{session.channel}</span
+						>
+					</span>
 				{/if}
 				{#if !playOn}
 					<span class="big-play" aria-hidden="true">
@@ -303,46 +320,7 @@ notes fold under it (`ListenGloss`). -->
 				{/if}
 			</span>
 			{#if screen}
-				<!-- Volume: the icon mutes; hovering (or focusing) it
-				slides out the level, up to 200%. -->
-				<span class="volume">
-					<button
-						type="button"
-						class="icon"
-						aria-label={volume === 0 ? ui("Unmute") : ui("Mute")}
-						title={ui("Volume {0}%", Math.round(volume * 100))}
-						onclick={(e) => {
-							e.stopPropagation();
-							if (volume > 0) {
-								unmuted = volume;
-								actions.setVolume(0);
-							} else actions.setVolume(unmuted || 1);
-						}}
-					>
-						<svg viewBox="0 0 16 16" aria-hidden="true"
-							><path class="fill" d="M2.5 6h2.2L8 3.3v9.4L4.7 10H2.5z" />
-							{#if volume === 0}
-								<path d="M10.5 6.2l3.4 3.6M13.9 6.2l-3.4 3.6" />
-							{:else}
-								<path d="M10.4 6.1a2.6 2.6 0 0 1 0 3.8" />
-								{#if volume > 0.6}<path d="M12.2 4.4a5 5 0 0 1 0 7.2" />{/if}
-							{/if}</svg
-						>
-					</button>
-					<input
-						class="level"
-						type="range"
-						min="0"
-						max="2"
-						step="0.05"
-						value={volume}
-						aria-label={ui("Volume")}
-						style="--fill: {(volume / 2) * 100}%"
-						oninput={(e) => actions.setVolume(Number(e.currentTarget.value))}
-						onchange={(e) => e.currentTarget.blur()}
-						onclick={(e) => e.stopPropagation()}
-					/>
-				</span>
+				<MediaVolume {volume} change={actions.setVolume} max={2} />
 			{/if}
 			<button
 				type="button"
@@ -410,11 +388,73 @@ notes fold under it (`ListenGloss`). -->
 			transition: none;
 		}
 	}
+	.player {
+		container-type: inline-size;
+		width: 100%;
+	}
 	.controls {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
+		column-gap: 0.4rem;
+		row-gap: 0.1rem;
+		font-size: clamp(1rem, var(--control-font), 1.45rem);
 	}
+	.where,
+	.source {
+		font-variant-numeric: tabular-nums;
+	}
+	.where {
+		overflow-wrap: anywhere;
+	}
+	.cover,
+	.cover img {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+	.cover {
+		display: flex;
+		align-items: end;
+		background: var(--bg-wash);
+		color: var(--ink);
+	}
+	.cover:has(img) {
+		background: black;
+		color: white;
+	}
+	.caption {
+		box-sizing: border-box;
+		display: grid;
+		align-items: center;
+		text-align: start;
+		gap: 0.24em 0.75em;
+		min-width: 0;
+		grid-template-columns: auto minmax(0, 1fr);
+		overflow-wrap: anywhere;
+		width: 100%;
+		padding: 1em;
+		position: relative;
+		font-size: clamp(0.8rem, 2.5cqw, 1.35rem);
+		line-height: 1.25;
+	}
+	img + .caption {
+		background: linear-gradient(transparent, rgb(0 0 0 / 0.9));
+		padding-top: 2em;
+	}
+	.caption :global(.action-glyph) {
+		grid-row: span 2;
+		height: 1.6em;
+	}
+	.caption strong {
+		font-size: 1.12em;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+
 	.frame {
 		flex: 0 0 auto;
 		width: 4.5rem;
@@ -481,7 +521,7 @@ notes fold under it (`ListenGloss`). -->
 		background: transparent;
 		color: var(--muted);
 		font: inherit;
-		font-size: 0.8rem;
+		font-size: 0.9em;
 		padding: 0.25rem 0.6rem;
 		min-height: 2rem;
 		border-radius: 999px;
@@ -498,7 +538,7 @@ notes fold under it (`ListenGloss`). -->
 		cursor: default;
 	}
 	.where {
-		font-size: 0.8rem;
+		font-size: 0.9em;
 		color: var(--muted);
 	}
 	.source {
@@ -508,7 +548,7 @@ notes fold under it (`ListenGloss`). -->
 		padding: 0;
 		font: inherit;
 		cursor: pointer;
-		font-size: 0.8rem;
+		font-size: 0.9em;
 		color: var(--muted);
 		text-decoration: none;
 	}
@@ -567,7 +607,7 @@ notes fold under it (`ListenGloss`). -->
 	.scrub {
 		flex: 0 1 9rem;
 		min-width: 4rem;
-		height: 1rem;
+		height: 1.85rem;
 		margin: 0;
 		background: transparent;
 		cursor: pointer;
@@ -611,12 +651,12 @@ notes fold under it (`ListenGloss`). -->
 		opacity: 0.4;
 		cursor: default;
 	}
-	/* Round icon buttons (restart, volume): the slow pill's outline,
-	no label. */
+	/* Clip restart. */
 	.icon {
+		font: inherit;
 		flex: 0 0 auto;
-		width: 2rem;
-		height: 2rem;
+		width: max(2.35rem, 1.95em);
+		height: max(2.35rem, 1.95em);
 		display: grid;
 		place-items: center;
 		border: 1px solid var(--line-soft);
@@ -635,70 +675,13 @@ notes fold under it (`ListenGloss`). -->
 		cursor: default;
 	}
 	.icon svg {
-		width: 0.95rem;
-		height: 0.95rem;
+		width: 1.05em;
+		height: 1.05em;
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 1.5;
 		stroke-linecap: round;
 		stroke-linejoin: round;
-	}
-	.icon svg .fill {
-		fill: currentColor;
-		stroke: none;
-	}
-	/* The level slides out of the volume icon on hover or focus. */
-	.volume {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-	}
-	.level {
-		width: 0;
-		opacity: 0;
-		margin: 0;
-		height: 1rem;
-		background: transparent;
-		cursor: pointer;
-		appearance: none;
-		-webkit-appearance: none;
-		transition:
-			width 0.2s ease,
-			opacity 0.2s ease;
-	}
-	.volume:hover .level,
-	.volume:focus-within .level {
-		width: 4.5rem;
-		opacity: 1;
-	}
-	.level::-webkit-slider-runnable-track {
-		height: 3px;
-		border-radius: 999px;
-		background: linear-gradient(
-			to right,
-			var(--accent) var(--fill),
-			rgba(242, 242, 247, 0.3) var(--fill)
-		);
-	}
-	.level::-webkit-slider-thumb {
-		-webkit-appearance: none;
-		width: 0.7rem;
-		height: 0.7rem;
-		margin-top: calc(1.5px - 0.35rem);
-		border-radius: 50%;
-		background: var(--accent);
-	}
-	.level::-moz-range-track {
-		height: 3px;
-		border-radius: 999px;
-		background: rgba(242, 242, 247, 0.3);
-	}
-	.level::-moz-range-thumb {
-		width: 0.7rem;
-		height: 0.7rem;
-		border: none;
-		border-radius: 50%;
-		background: var(--accent);
 	}
 	/* The clip in play shows its picture as one card the width of the
 	column with its controls joined underneath, like any player. The
@@ -710,7 +693,7 @@ notes fold under it (`ListenGloss`). -->
 		width: min(100%, calc(60dvh * 16 / 9));
 		border-radius: 0.7rem;
 		overflow: hidden;
-		background: #000;
+		background: var(--bg-raised);
 		animation: screen-in 0.25s ease;
 	}
 	.screen {
@@ -775,44 +758,58 @@ notes fold under it (`ListenGloss`). -->
 		margin-left: 0.2rem;
 	}
 	.clip.has-screen .controls {
-		padding: 0.4rem 0.6rem;
-		background: #1c1c1e;
-		color: #f2f2f7;
+		padding: 0.5rem 0.75rem;
+		background: var(--bg-raised);
+		color: var(--ink);
+		box-shadow: inset 0 -1px 0 var(--line-soft);
+		border-radius: 0 0 0.7rem 0.7rem;
 	}
-	.clip.has-screen .where,
 	.clip.has-screen .source {
-		color: rgba(242, 242, 247, 0.72);
-	}
-	.clip.has-screen .source:hover {
-		color: #fff;
-	}
-	.clip.has-screen .slow,
-	.clip.has-screen .icon {
-		color: rgba(242, 242, 247, 0.8);
-		border-color: rgba(242, 242, 247, 0.28);
-	}
-	.clip.has-screen .slow.on,
-	.clip.has-screen .slow:hover,
-	.clip.has-screen .icon:hover:not(:disabled) {
-		color: #fff;
-		border-color: rgba(242, 242, 247, 0.6);
+		padding: 0.35em 0.2em;
+		white-space: nowrap;
 	}
 	.clip.has-screen .scrub {
-		flex: 1 1 9rem;
+		flex: 1 1 7rem;
 	}
-	.clip.has-screen .scrub::-webkit-slider-runnable-track {
-		background: linear-gradient(
-			to right,
-			var(--accent) var(--fill),
-			rgba(242, 242, 247, 0.3) var(--fill)
-		);
+	.clip.has-screen .icon {
+		border: none;
 	}
-	.clip.has-screen .scrub::-moz-range-track {
-		background: linear-gradient(
-			to right,
-			var(--accent) var(--fill),
-			rgba(242, 242, 247, 0.3) var(--fill)
-		);
+	.clip.has-screen .icon:hover:enabled {
+		background: var(--hover-wash);
+	}
+	.clip.has-screen .slow {
+		font-weight: 550;
+		min-height: 2.25rem;
+	}
+	.clip.has-screen .slow.on {
+		background: var(--bg-wash);
+		border-color: var(--accent);
+	}
+	@container (width < 34rem) {
+		.clip.has-screen .scrub {
+			order: -1;
+			flex-basis: 100%;
+		}
+		.controls {
+			column-gap: 0.28rem;
+		}
+		.clip.has-screen .controls {
+			padding: 0.3rem 0.45rem 0.5rem;
+		}
+	}
+	@container (width < 23rem) {
+		.clip.has-screen .source {
+			margin-left: 0;
+		}
+		.clip.has-screen .where {
+			margin-left: auto;
+		}
+		.caption {
+			font-size: 0.8rem;
+		}
+		.big-play {
+			transform: scale(0.7);
+		}
 	}
 	@keyframes screen-in {
 		from {
@@ -821,7 +818,6 @@ notes fold under it (`ListenGloss`). -->
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.clip.has-screen .player,
-		.level,
 		.big-play {
 			animation: none;
 			transition: none;

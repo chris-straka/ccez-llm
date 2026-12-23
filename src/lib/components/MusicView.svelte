@@ -6,6 +6,10 @@ going when this chat is left and the top bar takes over. Loop is on
 unless turned off. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
+	import MediaVolume from "./MediaVolume.svelte";
+	import ActionIcon from "./ActionIcon.svelte";
+	import MediaSearch from "./MediaSearch.svelte";
+	import MediaResult from "./MediaResult.svelte";
 	import { formatDuration } from "$lib/listen";
 	import { music } from "$lib/music.svelte";
 	import {
@@ -14,10 +18,13 @@ unless turned off. -->
 		type Song,
 		type SongSource
 	} from "$lib/songs";
+	import { onDestroy } from "svelte";
 	import { fade, fly } from "svelte/transition";
 
 	interface Props {
 		song: Song | null;
+		volume: number;
+		setVolume: (volume: number) => void;
 		/** This chat (the bar opens it while its song plays). */
 		chatId: string;
 		/** Where songs are found (null on the web build). */
@@ -30,7 +37,7 @@ unless turned off. -->
 		};
 	}
 
-	let { song, chatId, source, actions }: Props = $props();
+	let { song, chatId, source, actions, volume, setVolume }: Props = $props();
 
 	const reduceMotion =
 		typeof matchMedia === "function" &&
@@ -47,6 +54,10 @@ unless turned off. -->
 	let typing: ReturnType<typeof setTimeout> | null = null;
 	let box = $state<HTMLInputElement | null>(null);
 	let vid = $state<HTMLVideoElement | null>(null);
+	onDestroy(() => {
+		seq++;
+		if (typing) clearTimeout(typing);
+	});
 
 	/** The player holds this chat's song. */
 	const mine = $derived(song !== null && music.song?.id === song.id);
@@ -81,20 +92,16 @@ unless turned off. -->
 
 	/** Play a found song in this chat; the search clears for the player. */
 	function choose(found: Song): void {
-		seq++;
-		query = "";
-		results = null;
-		error = "";
-		searching = false;
+		onInput("");
 		actions.pick(found);
 	}
 
 	function onInput(value: string): void {
 		query = value;
+		seq++;
 		if (typing) clearTimeout(typing);
 		typing = value.trim() ? setTimeout(() => void search(), 450) : null;
 		if (!value.trim()) {
-			seq++;
 			results = null;
 			error = "";
 			searching = false;
@@ -132,29 +139,19 @@ unless turned off. -->
 
 <section class="music" aria-label={ui("Music")}>
 	<div class="stack" class:has-song={song !== null}>
-		<div class="search" in:fly={rise}>
-			<svg class="glass" viewBox="0 0 16 16" aria-hidden="true"
-				><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2L13.5 13.5" /></svg
-			>
-			<input
-				bind:this={box}
-				type="search"
+		<div class="finder" in:fly={rise}>
+			{#if !song}
+				<h1><ActionIcon kind="music" />{ui("Music")}</h1>
+			{/if}
+			<MediaSearch
+				bind:input={box}
+				label={ui("Find a song")}
 				placeholder={song
 					? ui("Search for another song, or paste a link")
 					: ui("Paste a YouTube link, or search for a song")}
-				value={query}
-				oninput={(e) => onInput(e.currentTarget.value)}
-				onkeydown={(e) => {
-					if (e.key === "Enter") {
-						e.preventDefault();
-						void search();
-					} else if (e.key === "Escape" && query) {
-						e.preventDefault();
-						e.stopPropagation();
-						onInput("");
-					}
-				}}
-				aria-label={ui("Find a song")}
+				{query}
+				change={onInput}
+				{search}
 			/>
 			<button
 				type="button"
@@ -163,9 +160,7 @@ unless turned off. -->
 				title={ui("Close music")}
 				onclick={actions.leave}
 			>
-				<svg viewBox="0 0 16 16" aria-hidden="true"
-					><path d="M5 5l6 6M11 5l-6 6" /></svg
-				>
+				<ActionIcon kind="close" />
 			</button>
 		</div>
 		{#if error}
@@ -185,32 +180,14 @@ unless turned off. -->
 			<ul class="results">
 				{#each results as r, i (r.id)}
 					<li in:fly={{ y: 8, duration: ms(200), delay: ms(i * 25) }}>
-						<button
-							type="button"
-							class="row"
-							class:current={song?.id === r.id}
+						<MediaResult
+							kind="row"
+							item={r}
+							current={song?.id === r.id}
 							onclick={() => choose(r)}
 						>
-							{#if r.thumbnail}
-								<img
-									class="thumb"
-									src={r.thumbnail}
-									alt=""
-									loading="lazy"
-									draggable="false"
-								/>
-							{:else}
-								<span class="thumb"></span>
-							{/if}
-							<span class="row-text">
-								<span class="row-title">{r.title}</span>
-								<span class="row-sub"
-									>{r.channel}{r.duration
-										? ` · ${formatDuration(r.duration)}`
-										: ""}</span
-								>
-							</span>
-						</button>
+							{r.channel}
+						</MediaResult>
 					</li>
 				{/each}
 			</ul>
@@ -249,16 +226,6 @@ unless turned off. -->
 							</span>
 						{/if}
 					</button>
-					<div class="meta">
-						<div class="names">
-							<h2 class="title">{song.title}</h2>
-							{#if mine && music.status === "error"}
-								<p class="sub error" role="alert">{ui(music.error)}</p>
-							{:else}
-								<p class="sub">{song.channel}</p>
-							{/if}
-						</div>
-					</div>
 					<div class="controls">
 						<button
 							type="button"
@@ -290,6 +257,7 @@ unless turned off. -->
 						/>
 						<span class="clock">{length ? formatDuration(length) : "–:––"}</span
 						>
+						<MediaVolume {volume} change={setVolume} max={1} />
 						<button
 							type="button"
 							class="tool"
@@ -306,6 +274,14 @@ unless turned off. -->
 							>
 						</button>
 					</div>
+					<div class="names">
+						<h2 class="title">{song.title}</h2>
+						{#if mine && music.status === "error"}
+							<p class="sub error" role="alert">{ui(music.error)}</p>
+						{:else}
+							<p class="sub">{song.channel}</p>
+						{/if}
+					</div>
 				</div>
 			{/key}
 		{/if}
@@ -316,30 +292,61 @@ unless turned off. -->
 	.music {
 		align-self: center;
 		width: 100%;
-		max-width: min(100%, 52rem);
+		max-width: min(100%, 60rem);
 		box-sizing: border-box;
-		/* Clear of the drag strip and the music bar above it. */
-		padding: 3.5rem 0.5rem 1rem;
+		padding: 3.5rem 0.8rem 1rem;
 		color: var(--ink);
+		font-size: var(--control-font);
+		overflow-wrap: anywhere;
 	}
-	/* Search over player, one column: as wide as a 16:9 picture
-	44% of the window tall can be (the title and controls stay above
-	the composer), and a reading width before a song is picked. */
 	.stack {
 		display: flex;
 		flex-direction: column;
-		gap: 0.8rem;
-		width: min(100%, 40rem);
-		margin: 0 auto;
+		gap: 0.75rem;
+		width: min(100%, max(38rem, 34em));
+		margin-inline: auto;
+		container-type: inline-size;
+	}
+	.stack:not(.has-song) {
+		margin-top: clamp(0rem, 20dvh - 3rem, 16rem);
 	}
 	.stack.has-song {
-		width: min(100%, calc(44dvh * 16 / 9));
+		width: min(
+			100%,
+			max(23rem, min(80dvh, calc((100dvh - 25rem) * 16 / 9))),
+			44em
+		);
+	}
+	.finder {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 0.7rem;
+	}
+	.finder:has(h1) :global(.media-search) {
+		grid-column: 1/-1;
+		grid-row: 2;
+	}
+	.finder:has(h1) .tool {
+		grid-area: 1/2;
+	}
+	h1 {
+		display: flex;
+		align-items: center;
+		gap: 0.4em;
+		margin: 0;
+		font-size: 1.28em;
+		font-weight: 650;
+		letter-spacing: -0.02em;
+	}
+	h1 :global(.action-glyph) {
+		height: 1em;
+		color: var(--accent);
 	}
 	.player {
 		display: flex;
 		flex-direction: column;
-		gap: 0.9rem;
-		margin-top: 0.4rem;
+		gap: 0.7rem;
 	}
 	.frame {
 		position: relative;
@@ -405,7 +412,7 @@ unless turned off. -->
 	}
 	.title {
 		margin: 0;
-		font-size: 1.25rem;
+		font-size: max(1.2rem, 1.12em);
 		font-weight: 650;
 		line-height: 1.3;
 		text-wrap: balance;
@@ -413,16 +420,18 @@ unless turned off. -->
 	.sub {
 		margin: 0.15rem 0 0;
 		color: var(--muted);
-		font-size: 0.92rem;
+		font-size: 0.92em;
 	}
 	.sub.error,
 	.note.error {
 		color: var(--danger, #e5534b);
 	}
 	.controls {
+		font-size: min(1em, 1.45rem);
 		display: flex;
 		align-items: center;
 		gap: 0.6rem;
+		flex-wrap: wrap;
 	}
 	.play {
 		flex: none;
@@ -432,8 +441,8 @@ unless turned off. -->
 		height: 2.8rem;
 		border: none;
 		border-radius: 50%;
-		background: var(--ink);
-		color: var(--bg);
+		background: var(--accent);
+		color: var(--accent-ink);
 		cursor: pointer;
 		transition: transform 0.15s ease;
 	}
@@ -459,15 +468,15 @@ unless turned off. -->
 	.clock {
 		flex: none;
 		min-width: 2.6rem;
-		font-size: 0.82rem;
+		font-size: max(0.88rem, 0.8em);
 		font-variant-numeric: tabular-nums;
 		color: var(--muted);
 		text-align: center;
 	}
 	.seek {
-		flex: 1 1 auto;
-		min-width: 4rem;
-		height: 1.6rem;
+		flex: 1 1 5rem;
+		min-width: 0;
+		height: 2rem;
 		margin: 0;
 		background: transparent;
 		appearance: none;
@@ -513,8 +522,9 @@ unless turned off. -->
 		flex: none;
 		display: grid;
 		place-items: center;
-		width: 2.3rem;
-		height: 2.3rem;
+		font: inherit;
+		width: max(2.5rem, 2em);
+		height: max(2.5rem, 2em);
 		border: none;
 		border-radius: 50%;
 		background: transparent;
@@ -529,104 +539,44 @@ unless turned off. -->
 		color: var(--ink);
 	}
 	.tool.lit {
-		color: var(--accent);
+		color: var(--ink);
+		background: color-mix(in srgb, var(--accent) 20%, transparent);
+		box-shadow: inset 0 0 0 1px var(--accent);
 	}
-	.tool svg,
-	.glass {
-		width: 1.1rem;
-		height: 1.1rem;
+	.tool :global(.action-glyph),
+	.tool svg {
+		height: max(1.2rem, 1.06em);
+		width: auto;
+	}
+	.tool svg {
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 1.6;
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
-	.search {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.35rem 0.4rem 0.35rem 1rem;
-		border: 1px solid var(--line-soft);
-		border-radius: 999px;
-		background: var(--bg-raised);
-		box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
-		transition: border-color 0.15s ease;
-	}
-	.search:focus-within {
-		border-color: var(--accent);
-	}
-	.glass {
-		flex: none;
-		color: var(--muted);
-	}
-	.search input {
-		flex: 1 1 auto;
-		min-width: 0;
-		height: 2.4rem;
-		border: none;
-		outline: none;
-		background: transparent;
-		color: var(--ink);
-		font: inherit;
-		font-size: 1rem;
-	}
 	.note {
 		margin: 0;
-		padding: 0 1rem;
+		line-height: 1.48;
 		color: var(--muted);
-		font-size: 0.9rem;
+		font-size: 0.9em;
 	}
 	.results {
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
 		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
-	.row {
-		display: flex;
-		align-items: center;
-		gap: 0.8rem;
-		width: 100%;
-		padding: 0.45rem;
-		border: none;
-		border-radius: 12px;
-		background: transparent;
-		color: var(--ink);
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
-		transition: background-color 0.15s ease;
-	}
-	.row:hover {
-		background: var(--hover-wash);
-	}
-	.row.current .row-title {
-		color: var(--accent);
-	}
-	.thumb {
-		flex: none;
-		width: 7rem;
-		max-width: 38%;
-		aspect-ratio: 16 / 9;
-		border-radius: 8px;
-		object-fit: cover;
-		background: var(--hover-wash);
-	}
-	.row-text {
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-		min-width: 0;
-	}
-	.row-title {
-		font-weight: 600;
-		overflow-wrap: anywhere;
-	}
-	.row-sub {
-		color: var(--muted);
-		font-size: 0.85rem;
+	@container (width < 23em) {
+		.seek {
+			order: -1;
+			flex-basis: 100%;
+		}
+		.seek + .clock {
+			margin-left: auto;
+		}
+		.controls {
+			row-gap: 0;
+		}
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.spinner {

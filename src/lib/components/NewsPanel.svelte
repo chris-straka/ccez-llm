@@ -3,8 +3,7 @@ language pills. The page owns the panel state (fetch, region,
 staged story, launch); this component owns the markup, the card
 pick animation, and the surfaces. A picked card flies into the
 chat as the staged article, and the session choices show under
-it. Session start buttons are emoji-only by the owner's call;
-everything else is theme tokens, never raw hex. -->
+it. -->
 <script lang="ts">
 	import { ui, languageInText } from "$lib/ui.svelte";
 	import { fly, fade } from "svelte/transition";
@@ -12,7 +11,7 @@ everything else is theme tokens, never raw hex. -->
 	import type { AnnotationId, AnnotationMark } from "$lib/annotations";
 	import { applyMarks } from "$lib/annotations-stamp";
 	import { badgeHover } from "$lib/hoverWash";
-	import { replyLanguageFor } from "$lib/languages";
+	import ActionIcon from "./ActionIcon.svelte";
 	import {
 		CEFR_LEVELS,
 		SUMMARY_SIZES,
@@ -101,7 +100,6 @@ everything else is theme tokens, never raw hex. -->
 		};
 	}
 
-	const lang = $derived(replyLanguageFor(panel.code));
 	const activeRegion = $derived(
 		panel.regions.find((r) => r.gl === panel.region)
 	);
@@ -152,7 +150,7 @@ everything else is theme tokens, never raw hex. -->
 	/** Cards the loading grid reserves (no jump when stories land). */
 	const SKELETONS = 8;
 
-	// Hotlink-dead images fall back to the outlet initial (same box).
+	// Keep the thumbnail space if the publisher blocks its image.
 	let broken = $state<Record<string, boolean>>({});
 	let loaded = $state<Record<string, boolean>>({});
 	const reduceMotion =
@@ -170,10 +168,21 @@ everything else is theme tokens, never raw hex. -->
 	no layout animation). */
 	let leaving = $state<string | null>(null);
 	let flipFrom: DOMRect | null = null;
+	// The list and article share the thread scroller. A deeply scrolled
+	// headline should open at the article, and Back should keep our place.
+	let feedScroll: number | null = null;
+	function restoreFeed(node: HTMLElement): void {
+		if (feedScroll === null) return;
+		node
+			.closest(".messages")
+			?.scrollTo({ top: feedScroll, behavior: "instant" });
+		feedScroll = null;
+	}
 	let titleClick: ReturnType<typeof setTimeout> | undefined;
 	function openStory(card: HTMLElement | null, story: NewsStory): void {
 		if (!card?.isConnected || panel.status !== "ready" || leaving || busy)
 			return;
+		feedScroll = card.closest(".messages")?.scrollTop ?? null;
 		flipFrom = card.getBoundingClientRect();
 		leaving = story.link;
 		setTimeout(() => {
@@ -182,6 +191,16 @@ everything else is theme tokens, never raw hex. -->
 		}, motionMs(160));
 	}
 	function flipIn(node: HTMLElement): void {
+		const thread = node.closest(".messages");
+		if (thread && feedScroll !== null) {
+			thread.scrollTo({ top: 0, behavior: "instant" });
+			if (
+				node.getBoundingClientRect().bottom >
+				thread.getBoundingClientRect().bottom
+			) {
+				node.scrollIntoView({ block: "start", behavior: "instant" });
+			}
+		}
 		const from = flipFrom;
 		flipFrom = null;
 		if (!from || reduceMotion || typeof node.animate !== "function") return;
@@ -224,55 +243,51 @@ everything else is theme tokens, never raw hex. -->
 		badgeHover(onBadgeHover, null, { toBadge: to !== null });
 	}}
 >
-	<div class="news-bar">
-		{#if panel.regions.length > 1 && panel.status !== "unsupported" && panel.status !== "needs-shell" && panel.status !== "needs-login"}
-			<div class="news-chips" role="group" aria-label={ui("News region")}>
-				{#each panel.regions as region, i (region.gl)}
-					{#if i > 0 && !!region.icon !== !!panel.regions[i - 1]?.icon}
-						<span class="news-sep" aria-hidden="true"></span>
-					{/if}
-					<button
-						type="button"
-						class="news-chip"
-						class:on={panel.region === region.gl}
-						class:world={!!region.icon}
-						class:translated={!!region.translate}
-						aria-pressed={panel.region === region.gl}
-						aria-label={chipLabel(region)}
-						title={chipLabel(region)}
-						onclick={() => actions.region(region.gl)}
-						in:fly={{ y: 8, duration: motionMs(200), delay: motionMs(i * 25) }}
-					>
-						{regionFlag(region)}
-					</button>
-				{/each}
-			</div>
-		{:else}
-			<span class="news-chips"></span>
-		{/if}
-		<button
-			type="button"
-			class="news-x"
-			aria-label={ui("Close news")}
-			title={ui("Close news")}
-			onclick={() => actions.close()}
-		>
-			✕
-		</button>
-	</div>
-	<p class="news-meta">
-		{#key panel.code}
-			<span class="news-lang" in:fly={{ y: 6, duration: motionMs(220) }}
-				>{lang
-					? `${lang.native} ${lang.badge}`
-					: languageInText(panel.langName)}</span
+	{#if !stagedStory}
+		<div class="news-bar">
+			{#if panel.regions.length > 1 && panel.status !== "unsupported" && panel.status !== "needs-shell" && panel.status !== "needs-login"}
+				<div class="news-chips" role="group" aria-label={ui("News region")}>
+					{#each panel.regions as region, i (region.gl)}
+						{#if i > 0 && !!region.icon !== !!panel.regions[i - 1]?.icon}
+							<span class="news-sep" aria-hidden="true"></span>
+						{/if}
+						<button
+							type="button"
+							class="news-chip"
+							class:on={panel.region === region.gl}
+							class:world={!!region.icon}
+							class:translated={!!region.translate}
+							aria-pressed={panel.region === region.gl}
+							aria-label={chipLabel(region)}
+							title={chipLabel(region)}
+							onclick={() => actions.region(region.gl)}
+							in:fly={{
+								y: 8,
+								duration: motionMs(200),
+								delay: motionMs(i * 25)
+							}}
+						>
+							{regionFlag(region)}
+						</button>
+					{/each}
+				</div>
+			{:else}
+				<span class="news-chips"></span>
+			{/if}
+			<button
+				type="button"
+				class="news-x"
+				aria-label={ui("Close news")}
+				title={ui("Close news")}
+				onclick={() => actions.close()}
 			>
-		{/key}
+				<ActionIcon kind="close" />
+			</button>
+		</div>
 		{#if status}
-			<span class="news-status" aria-live="polite">{status}</span>
+			<p class="news-meta" aria-live="polite">{status}</p>
 		{/if}
-	</p>
-
+	{/if}
 	{#if stagedStory && staged}
 		{@const image = imageFor(stagedStory)}
 		{@const levelTag =
@@ -280,9 +295,34 @@ everything else is theme tokens, never raw hex. -->
 		{@const words = sessionWords(staged.kind, staged.size)}
 		<div class="news-stage">
 			<div class="session" use:flipIn>
+				<div class="stage-nav">
+					<button
+						type="button"
+						class="back"
+						disabled={busy !== null}
+						onclick={() => actions.unpick()}
+					>
+						<svg
+							viewBox="0 0 16 16"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.6"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"><path d="M7 3 2 8l5 5M2 8h12" /></svg
+						>
+						{ui("Back to headlines")}
+					</button>
+					<button
+						type="button"
+						class="news-x"
+						aria-label={ui("Close news")}
+						title={ui("Close news")}
+						onclick={() => actions.close()}><ActionIcon kind="close" /></button
+					>
+				</div>
 				<div class="stage-card">
-					<div class="stage-thumb">
-						{#if image}
+					{#if image}<div class="stage-thumb">
 							<img
 								src={image}
 								alt=""
@@ -291,12 +331,7 @@ everything else is theme tokens, never raw hex. -->
 									broken[stagedStory.link] = true;
 								}}
 							/>
-						{:else}
-							<span class="news-img-fallback" aria-hidden="true"
-								>{stagedStory.source.trim().charAt(0)}</span
-							>
-						{/if}
-					</div>
+						</div>{/if}
 					<div class="stage-text news-open" data-story-link={stagedStory.link}>
 						<span
 							class="news-headline news-card-title"
@@ -306,14 +341,6 @@ everything else is theme tokens, never raw hex. -->
 							<span class="news-source">{stagedStory.source}</span>
 						{/if}
 					</div>
-					<button
-						type="button"
-						class="stage-x"
-						aria-label={ui("Back to headlines")}
-						title={ui("Back to headlines")}
-						disabled={busy !== null}
-						onclick={() => actions.unpick()}>✕</button
-					>
 				</div>
 				<div
 					class="stage-opts"
@@ -443,6 +470,7 @@ everything else is theme tokens, never raw hex. -->
 		<ul
 			class="news-cards"
 			class:leaving={leaving !== null}
+			use:restoreFeed
 			aria-busy={translating}
 		>
 			{#each panel.stories as story, i (story.link)}
@@ -494,7 +522,7 @@ everything else is theme tokens, never raw hex. -->
 									<span
 										class="news-img-fallback"
 										in:fade={{ duration: motionMs(250) }}
-										>{story.source.trim().charAt(0)}</span
+										><ActionIcon kind="news" /></span
 									>
 								{/if}
 							</span>
@@ -561,7 +589,8 @@ everything else is theme tokens, never raw hex. -->
 		display: flex;
 		flex-direction: column;
 		gap: calc(0.55 * var(--u, 1rem));
-		width: calc(100% - 2.4rem);
+		width: calc(100% - min(2.4rem, 4vw));
+		margin-top: 0.4rem;
 		padding-bottom: calc(1 * var(--u, 1rem));
 		animation: news-in 0.32s 0.06s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 		/* Only headline text opts back in to selection. */
@@ -578,7 +607,7 @@ everything else is theme tokens, never raw hex. -->
 		min-width: 0;
 		display: flex;
 		align-items: center;
-		gap: calc(0.4 * var(--u, 1rem));
+		gap: 0.24rem;
 		overflow-x: auto;
 		padding: calc(0.15 * var(--u, 1rem)) calc(0.1 * var(--u, 1rem))
 			calc(0.25 * var(--u, 1rem));
@@ -597,60 +626,38 @@ everything else is theme tokens, never raw hex. -->
 		background: var(--line-hover);
 	}
 	.news-chip {
-		flex: 0 0 auto;
-		border: 1px solid #e5e5ea;
-		border-color: var(--line-soft);
-		background: transparent;
-		color: #1c1c1e;
-		color: var(--ink);
-		border-radius: 999px;
-		padding: calc(0.4 * var(--u, 1rem)) calc(0.65 * var(--u, 1rem));
-		font-size: calc(1.1 * var(--u, 1rem));
+		flex: none;
+		padding: 0.35em;
+		font-size: 1em;
 		line-height: 1;
-		min-height: calc(2.5 * var(--u, 1rem));
+		min-width: max(2.5rem, 2.1em);
+		min-height: max(2.5rem, 2.1em);
+		border: 1px solid transparent;
+		border-radius: 0.65rem;
+		background: transparent;
+		color: var(--ink);
 		cursor: pointer;
 		white-space: nowrap;
 		transition:
-			background-color 0.18s ease,
-			border-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.12s ease;
+			background-color 0.15s,
+			border-color 0.15s;
 	}
 	.news-chip:hover {
-		border-color: #8e8e93;
-		border-color: var(--line-hover);
+		background: var(--hover-wash);
 	}
 	.news-chip:active {
 		transform: scale(0.94);
 	}
 	.news-chip.on {
-		background: #007aff;
-		background: var(--accent);
-		border-color: #007aff;
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
 		border-color: var(--accent);
-		color: #fff;
-		color: var(--accent-ink);
-		font-weight: 650;
-		animation: chip-pop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1.4);
 	}
-	@keyframes chip-pop {
-		from {
-			transform: scale(0.9);
-		}
-		to {
-			transform: none;
-		}
-	}
-	/* Machine-translated desks: dashed rim, a step brighter so it
-	   reads on a phone; white dashes when picked. */
-	.news-chip.translated {
-		border-style: dashed;
-		border-color: #8e8e93;
+	/* A dashed rim distinguishes translated editions. */
+	.news-chip.translated:not(.on) {
 		border-color: var(--line-hover);
 	}
-	.news-chip.translated.on {
-		border-color: #fff;
-		border-color: var(--accent-ink);
+	.news-chip.translated {
+		border-style: dashed;
 	}
 	/* A bare ✕, no ring (owner, 2026-11-05): a soft square under the pointer. */
 	.news-x {
@@ -674,21 +681,15 @@ everything else is theme tokens, never raw hex. -->
 		color: var(--ink);
 		background: var(--hover-wash);
 	}
+	.news-x :global(.action-glyph) {
+		height: 1em;
+		margin: auto;
+	}
 	.news-meta {
 		margin: 0;
-		display: flex;
-		align-items: baseline;
-		flex-wrap: wrap;
-		gap: calc(0.25 * var(--u, 1rem)) calc(0.6 * var(--u, 1rem));
-		min-height: 1.5em;
-		font-size: calc(0.85 * var(--u, 1rem));
-		color: #6e6e73;
-		color: var(--muted);
-	}
-	.news-lang {
-		display: inline-block;
-		font-weight: 650;
-		color: #1c1c1e;
+		min-height: 1.3em;
+		font-size: var(--control-font);
+		font-weight: 600;
 		color: var(--ink);
 	}
 	.news-note {
@@ -730,6 +731,7 @@ everything else is theme tokens, never raw hex. -->
 		gap: 0.6em;
 	}
 	.news-item {
+		min-width: 0;
 		display: flex;
 		transition:
 			opacity 0.16s ease,
@@ -740,16 +742,16 @@ everything else is theme tokens, never raw hex. -->
 		transform: scale(0.97);
 	}
 	.news-card {
+		min-width: 0;
 		box-sizing: border-box;
 		width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: calc(0.5 * var(--u, 1rem));
-		padding: calc(0.55 * var(--u, 1rem)) calc(0.55 * var(--u, 1rem))
-			calc(0.7 * var(--u, 1rem));
+		padding: 0 0 min(0.85em, 1.2rem);
 		border: 1px solid #e5e5ea;
 		border-color: var(--line-soft);
-		border-radius: calc(0.85 * var(--u, 1rem));
+		border-radius: 0.95rem;
 		background: #fff;
 		background: var(--bg-raised);
 		color: inherit;
@@ -822,7 +824,7 @@ everything else is theme tokens, never raw hex. -->
 		display: block;
 		width: 100%;
 		aspect-ratio: 16 / 9;
-		border-radius: calc(0.55 * var(--u, 1rem));
+		border-radius: 0.9rem 0.9rem 0 0;
 		overflow: hidden;
 		background: #e5e5ea;
 		background: var(--line-soft);
@@ -853,17 +855,21 @@ everything else is theme tokens, never raw hex. -->
 		justify-content: center;
 		color: #6e6e73;
 		color: var(--muted);
-		font-size: calc(1.8 * var(--u, 1rem));
-		font-weight: 700;
+		background: var(--bg-wash);
+	}
+	.news-img-fallback :global(.action-glyph) {
+		height: 1.7em;
+		opacity: 0.7;
 	}
 	.news-text {
 		display: flex;
 		flex-direction: column;
 		gap: calc(0.3 * var(--u, 1rem));
-		padding: 0 calc(0.2 * var(--u, 1rem));
+		padding: 0.15em min(0.75em, 1.1rem) 0;
 		min-width: 0;
 	}
 	.news-headline {
+		overflow-wrap: anywhere;
 		cursor: text;
 		user-select: text;
 		-webkit-user-select: text;
@@ -888,7 +894,8 @@ everything else is theme tokens, never raw hex. -->
 		padding-top: calc(1.25rem * (1 + (var(--font-scale, 1) - 1) * 0.3));
 	}
 	.news-source {
-		font-size: calc(0.76 * var(--t, 1rem));
+		order: -1;
+		font-size: max(0.85rem, 0.8em);
 		color: #6e6e73;
 		color: var(--muted);
 		white-space: nowrap;
@@ -916,9 +923,8 @@ everything else is theme tokens, never raw hex. -->
 		box-sizing: border-box;
 		border: 1px solid #e5e5ea;
 		border-color: var(--line-soft);
-		border-radius: calc(0.85 * var(--u, 1rem));
-		padding: calc(0.55 * var(--u, 1rem)) calc(0.55 * var(--u, 1rem))
-			calc(0.7 * var(--u, 1rem));
+		border-radius: 0.95rem;
+		padding: 0 0 min(0.85em, 1.2rem);
 		display: flex;
 		flex-direction: column;
 		gap: calc(0.5 * var(--u, 1rem));
@@ -944,13 +950,14 @@ everything else is theme tokens, never raw hex. -->
 		.news-card,
 		.skel-card {
 			display: grid;
-			grid-template-columns: min(6.5em, 33%) 1fr;
+			grid-template-columns: min(6.5em, 33%) minmax(0, 1fr);
 			align-items: start;
 			gap: calc(0.7 * var(--u, 1rem));
 			padding: calc(0.5 * var(--u, 1rem));
 		}
 		.news-thumb {
 			aspect-ratio: 4 / 3;
+			border-radius: 0.5rem;
 		}
 		.news-text {
 			padding: 0;
@@ -981,184 +988,181 @@ everything else is theme tokens, never raw hex. -->
 		}
 	}
 
-	/* Staged story: one session card where the story lands, choices
-	in reading order, one Start. */
+	/* Keep edition controls on the feed. The selected story has its own
+	back action, and one primary action below the session settings. */
 	.news-stage {
-		/* Query container sized in the text unit, so big type on a
-		phone stacks the card below (em here is --u). */
-		font-size: var(--u, 1rem);
+		font-size: var(--u);
+		width: min(100%, max(42rem, 38em));
+		align-self: center;
 		container-type: inline-size;
-		display: flex;
-		justify-content: center;
-		padding-top: calc(0.75 * var(--u, 1rem));
 	}
 	.session {
-		width: min(100%, calc(32 * var(--u, 1rem)));
-		border: 1px solid #e5e5ea;
-		border-color: var(--line-soft);
-		border-radius: calc(1.1 * var(--u, 1rem));
-		background: #fff;
-		background: var(--bg-raised);
-		overflow: hidden;
-		will-change: transform;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.stage-nav,
+	.stage-card,
+	.back {
+		display: flex;
+		align-items: center;
+	}
+	.stage-nav {
+		justify-content: space-between;
+		margin-bottom: 0.3rem;
+	}
+	.back {
+		gap: 0.45em;
+		padding: 0.45em 0;
+		font: inherit;
+		font-size: 0.87em;
+		background: transparent;
+		border: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.back:enabled:hover {
+		color: var(--ink);
+	}
+	.back svg {
+		width: 1em;
+		flex: none;
 	}
 	.stage-card {
-		position: relative;
-		display: grid;
-		grid-template-columns: calc(7.5 * var(--u, 1rem)) 1fr;
-		gap: calc(0.9 * var(--u, 1rem));
-		align-items: center;
-		padding: calc(0.85 * var(--u, 1rem)) calc(2.6 * var(--u, 1rem))
-			calc(0.85 * var(--u, 1rem)) calc(0.85 * var(--u, 1rem));
-		border-bottom: 1px solid #e5e5ea;
-		border-bottom-color: var(--line-soft);
+		gap: 0.85em;
+		padding: 0.55em 0 0.9em;
+		border-bottom: 1px solid var(--line);
 	}
 	.stage-thumb {
-		position: relative;
-		aspect-ratio: 4 / 3;
-		border-radius: calc(0.6 * var(--u, 1rem));
-		overflow: hidden;
-		background: #e5e5ea;
-		background: var(--line-soft);
+		flex: 0 0 min(26%, 7.5em);
 	}
 	.stage-thumb img {
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
 		display: block;
+		width: 100%;
+		aspect-ratio: 16/10;
+		object-fit: cover;
+		border-radius: 0.65rem;
 	}
 	.stage-text {
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: calc(0.3 * var(--u, 1rem));
-		min-width: 0;
+		gap: 0.25em;
 	}
 	.stage-text .news-headline {
 		min-height: 0;
 		display: block;
 		overflow: visible;
-		overflow-wrap: anywhere;
-	}
-	.stage-x {
-		position: absolute;
-		top: calc(0.5 * var(--u, 1rem));
-		right: calc(0.5 * var(--u, 1rem));
-		width: calc(2 * var(--u, 1rem));
-		height: calc(2 * var(--u, 1rem));
-		border: 0;
-		border-radius: 999px;
-		background: transparent;
-		color: #6e6e73;
-		color: var(--muted);
-		font-size: calc(0.95 * var(--u, 1rem));
-		line-height: 1;
-		cursor: pointer;
-		transition: color 0.15s ease;
-	}
-	.stage-x:hover:not(:disabled) {
-		color: #1c1c1e;
-		color: var(--ink);
-	}
-	/* Narrow or giant text: picture on top, the headline across the
-	whole card below it instead of squeezed into a sliver beside it. */
-	@container (width < 26em) {
-		.stage-card {
-			grid-template-columns: 1fr;
-			align-items: start;
-			padding: calc(0.85 * var(--u, 1rem));
-		}
-		.stage-thumb {
-			aspect-ratio: 16 / 9;
-			max-height: calc(11 * var(--u, 1rem));
-		}
-		.stage-x {
-			top: calc(1.25 * var(--u, 1rem));
-			right: calc(1.25 * var(--u, 1rem));
-			background: rgb(0 0 0 / 0.45);
-			color: #fff;
-		}
+		line-height: 1.25;
+		font-size: max(1.2em, var(--t));
+		text-wrap: pretty;
 	}
 	.stage-opts {
-		display: flex;
-		flex-direction: column;
-		gap: calc(0.9 * var(--u, 1rem));
-		padding: calc(0.95 * var(--u, 1rem));
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.65em;
+		padding: 0.9em 0;
 	}
 	.opt-row {
-		display: flex;
-		flex-direction: column;
-		gap: calc(0.4 * var(--u, 1rem));
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+		gap: 0.65em;
+		align-items: center;
 	}
 	.opt-label {
-		padding-left: calc(0.15 * var(--u, 1rem));
-		font-size: calc(0.72 * var(--u, 1rem));
-		font-weight: 600;
-		letter-spacing: 0.05em;
-		text-transform: uppercase;
-		color: #6e6e73;
+		font-size: 0.88em;
+		line-height: 1.3;
 		color: var(--muted);
+		text-wrap: pretty;
 	}
 	.seg {
 		display: flex;
-		gap: calc(0.25 * var(--u, 1rem));
-		padding: calc(0.25 * var(--u, 1rem));
-		border-radius: calc(0.8 * var(--u, 1rem));
-		border: 1px solid #e5e5ea;
-		border-color: var(--line-soft);
+		flex-wrap: wrap;
+		gap: 0.2rem;
+		padding: 0.2rem;
+		border-radius: 0.75rem;
+		background: var(--bg-wash);
 	}
 	.seg-opt {
 		flex: 1 1 0;
-		min-height: calc(2.4 * var(--u, 1rem));
-		border: 0;
-		border-radius: calc(0.6 * var(--u, 1rem));
+		min-width: min(100%, 2.35em);
+		min-height: max(2.25rem, 2.12em);
+		padding: 0.35em;
+		border: 1px solid transparent;
+		border-radius: 0.55rem;
 		background: transparent;
-		color: #1c1c1e;
-		color: var(--ink);
+		color: var(--muted);
 		font: inherit;
-		font-size: calc(0.88 * var(--u, 1rem));
-		font-weight: 600;
+		font-size: 0.89em;
+		font-weight: 550;
 		cursor: pointer;
 		transition:
-			background-color 0.18s ease,
-			color 0.18s ease,
-			transform 0.12s ease;
+			background-color 0.18s,
+			color 0.18s;
 	}
-	.seg-opt:active {
-		transform: scale(0.95);
+	.seg-opt:hover {
+		color: var(--ink);
 	}
 	.seg-opt.on {
-		background: #007aff;
-		background: var(--accent);
-		color: #fff;
-		color: var(--accent-ink);
+		background: var(--bg);
+		border-color: var(--line-soft);
+		box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
+		color: var(--ink);
 	}
 	.news-start {
-		min-height: calc(3 * var(--u, 1rem));
+		min-height: max(2.8rem, 2.55em);
+		margin-top: 0.25em;
 		border: 0;
-		border-radius: calc(0.8 * var(--u, 1rem));
-		background: #007aff;
+		padding: 0.5em;
+		border-radius: 0.75rem;
 		background: var(--accent);
-		color: #fff;
 		color: var(--accent-ink);
 		font: inherit;
-		font-size: calc(0.95 * var(--u, 1rem));
-		font-weight: 650;
+		font-size: 0.95em;
+		font-weight: 600;
 		cursor: pointer;
-		transition:
-			transform 0.12s ease,
-			opacity 0.15s ease;
+		transition: opacity 0.15s;
 	}
-	.news-start:hover:not(:disabled) {
-		opacity: 0.92;
-	}
-	.news-start:active:not(:disabled) {
-		transform: scale(0.98);
+	.news-start:hover:enabled {
+		opacity: 0.9;
 	}
 	.news-start:disabled {
 		opacity: 0.55;
-		cursor: progress;
+		cursor: default;
+	}
+	@container (width < 32em) {
+		.opt-row {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0.28em;
+		}
+
+		.stage-text .news-headline {
+			font-size: max(1.08em, 0.88 * var(--t));
+		}
+		.opt-row:first-child .seg-opt {
+			flex-basis: 6em;
+		}
+	}
+	@container (width < 15.5em) {
+		.seg-opt {
+			flex-basis: 30%;
+		}
+	}
+	@container (width < 15em) {
+		.stage-card {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 0.45em;
+		}
+		.stage-thumb {
+			flex: auto;
+		}
+		.stage-thumb img {
+			height: clamp(4rem, 12vh, 7rem);
+		}
 	}
 	.stage-note {
+		flex-wrap: wrap;
+		text-align: center;
 		margin: -0.35rem 0 0;
 		min-height: 1.4em;
 		display: flex;

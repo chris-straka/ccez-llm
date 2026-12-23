@@ -192,37 +192,6 @@ where the text sat, like the composer's promptEl pattern). -->
 			: null
 	);
 	const shownLevel = $derived<CefrLevel>(launch?.level ?? "B2");
-	const metaKey = $derived(
-		launch
-			? `${launch.kind}|${shownLevel}|${launch.size ?? ""}|${launch.source}`
-			: ""
-	);
-	/** Hide a meta dot left at the end of a line (its next item
-	wrapped below): re-checks on every resize and content change. */
-	function endDots(
-		node: HTMLElement,
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars -- a new key re-runs `update`.
-		_key: string
-	): { update: () => void; destroy: () => void } {
-		const run = (): void => {
-			const items = [...node.children] as HTMLElement[];
-			items.forEach((item, i) => {
-				const sep = item.querySelector<HTMLElement>(":scope > .sep");
-				if (!sep) return;
-				sep.style.visibility = "";
-				const next = items[i + 1];
-				if (!next) return;
-				const wrapped =
-					next.getBoundingClientRect().top >=
-					item.getBoundingClientRect().bottom - 1;
-				if (wrapped) sep.style.visibility = "hidden";
-			});
-		};
-		const ro = new ResizeObserver(run);
-		ro.observe(node);
-		run();
-		return { update: run, destroy: () => ro.disconnect() };
-	}
 	let levelOpen = $state(false);
 	// The level menu closes on any press outside it.
 	$effect(() => {
@@ -341,85 +310,62 @@ where the text sat, like the composer's promptEl pattern). -->
 					draggable="false"
 					onerror={() => (launchImageBroken = true)}
 				/>
-			{:else}
-				<span class="launch-icon" aria-hidden="true"
-					>{launch.kind === "talk" ? "🗣️" : "📰"}</span
-				>
 			{/if}
 			<span class="launch-text">
+				{#if launch.source}<span class="launch-source">{launch.source}</span
+					>{/if}
 				<span class="launch-title"
 					>{@render body(launch.title, false, null)}</span
 				>
-				<!-- Each dot rides the end of the item before it, so a wrap
-				never starts a line with one; `endDots` hides a dot left at
-				a line's end. -->
-				<span class="launch-meta" use:endDots={metaKey}>
-					<span class="meta-item"
-						>{launch.kind === "talk" ? ui("Conversation") : ui("Summary")}<span
-							class="sep"
-							aria-hidden="true">·</span
-						></span
+				<span class="launch-meta">
+					<span
+						>{launch.kind === "talk" ? ui("Conversation") : ui("Summary")}</span
 					>
-					<span class="meta-item">
-						{#if news}
-							<!-- svelte-ignore a11y_no_static_element_interactions -->
-							<span
-								class="level-wrap"
-								onpointerdown={(e) => e.stopPropagation()}
+					{#if news}
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<span class="level-wrap" onpointerdown={(e) => e.stopPropagation()}>
+							<button
+								type="button"
+								class="launch-level"
+								aria-haspopup="menu"
+								aria-expanded={levelOpen}
+								title={ui("Change the level: the session restarts from here")}
+								onclick={(e) => {
+									e.stopPropagation();
+									levelOpen = !levelOpen;
+								}}>{shownLevel} {ui(cefrTag(shownLevel))} ▾</button
 							>
-								<button
-									type="button"
-									class="launch-level"
-									aria-haspopup="menu"
-									aria-expanded={levelOpen}
-									title={ui("Change the level: the session restarts from here")}
-									onclick={(e) => {
-										e.stopPropagation();
-										levelOpen = !levelOpen;
-									}}>{shownLevel} {ui(cefrTag(shownLevel))} ▾</button
+							{#if levelOpen}
+								<span
+									class="level-menu"
+									role="menu"
+									transition:fade={{ duration: 120 }}
 								>
-								{#if levelOpen}
-									<span
-										class="level-menu"
-										role="menu"
-										transition:fade={{ duration: 120 }}
-									>
-										{#each CEFR_LEVELS as l (l.level)}
-											<button
-												type="button"
-												role="menuitemradio"
-												aria-checked={l.level === shownLevel}
-												class:on={l.level === shownLevel}
-												disabled={news.busy}
-												onclick={(e) => {
-													e.stopPropagation();
-													levelOpen = false;
-													if (l.level !== shownLevel) news.setLevel(l.level);
-												}}><b>{l.level}</b> {ui(l.tag)}</button
-											>
-										{/each}
-									</span>
-								{/if}
-							</span>
-						{:else}
-							<span>{shownLevel} {ui(cefrTag(shownLevel))}</span>
-						{/if}
-						{#if launch.size || launch.source}<span
-								class="sep"
-								aria-hidden="true">·</span
-							>{/if}
-					</span>
-					{#if launch.size}
-						<span class="meta-item"
+									{#each CEFR_LEVELS as l (l.level)}
+										<button
+											type="button"
+											role="menuitemradio"
+											aria-checked={l.level === shownLevel}
+											class:on={l.level === shownLevel}
+											disabled={news.busy}
+											onclick={(e) => {
+												e.stopPropagation();
+												levelOpen = false;
+												if (l.level !== shownLevel) news.setLevel(l.level);
+											}}><b>{l.level}</b> {ui(l.tag)}</button
+										>
+									{/each}
+								</span>
+							{/if}
+						</span>
+					{:else}
+						<span>{shownLevel} {ui(cefrTag(shownLevel))}</span>
+					{/if}
+					{#if launch.size}<span
 							>{ui(
 								SUMMARY_SIZES.find((sz) => sz.size === launch.size)?.label
-							)}{#if launch.source}<span class="sep" aria-hidden="true">·</span
-								>{/if}</span
-						>
-					{/if}
-					{#if launch.source}
-						<span class="meta-item meta-source">{launch.source}</span>
-					{/if}
+							)}</span
+						>{/if}
 				</span>
 			</span>
 		</div>
@@ -491,52 +437,66 @@ where the text sat, like the composer's promptEl pattern). -->
 </article>
 
 <style>
-	.news-launch {
-		display: flex;
-		/* Top-aligned: the picture sits level with the headline's
-		first line, never centered against a two-line title. */
-		align-items: flex-start;
-		gap: 0.7rem;
-		max-width: min(100%, calc(36rem * min(var(--font-scale, 1), 2))) !important;
+	article.user.news-opener:has(.news-launch) {
+		align-self: center;
+		width: min(100%, calc(var(--chat-width, 36) * 1rem));
+		max-width: 100%;
+		margin-right: 0;
 	}
-	.launch-icon {
-		font-size: 1.4em;
-		line-height: 1;
+	article.user.news-opener .bubble.news-launch {
+		display: flex;
+		gap: 1rem;
+		width: 100%;
+		margin: 0;
+		padding: 0.4rem 0 1rem;
+		border-radius: 0;
+		border-bottom: 1px solid var(--line);
+		background: transparent;
+		overflow-wrap: anywhere;
+	}
+	.launch-source {
+		color: var(--muted);
+		font-size: var(--control-font);
+		font-weight: 550;
 	}
 	.launch-text {
+		padding-bottom: 0.45rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.15rem;
+		align-items: flex-start;
+		gap: 0.42rem;
 		min-width: 0;
 	}
 	.launch-title {
-		font-weight: 600;
+		font-weight: 650;
+		text-wrap: pretty;
 	}
-	.meta-item {
-		display: inline-flex;
+	.launch-title :global(.rendered) {
+		font-size: calc(1.06rem * var(--font-scale, 1));
+		line-height: 1.32;
+	}
+	.launch-meta {
+		max-width: 100%;
+		position: relative;
+		display: flex;
 		align-items: center;
-		white-space: nowrap;
-	}
-	/* A long outlet name may still wrap inside itself. */
-	.meta-item.meta-source {
-		white-space: normal;
-	}
-	.meta-item .sep {
-		margin-left: 0.4em;
+		flex-wrap: wrap;
+		gap: 0.4em 0.8em;
+		color: var(--muted);
+		font-size: var(--control-font);
 	}
 	.level-wrap {
-		position: relative;
+		max-width: 100%;
 	}
 	.launch-level {
-		border: 0;
-		padding: 0.1em 0.3em;
-		margin: 0 -0.2em;
-		border-radius: 0.4em;
-		background: transparent;
-		color: inherit;
+		text-align: left;
 		font: inherit;
+		color: var(--ink);
+		background: var(--bg-wash);
+		border: 1px solid var(--line-soft);
+		border-radius: 0.55em;
+		padding: 0.2em 0.55em;
 		cursor: pointer;
-		transition: background-color 0.15s ease;
 	}
 	.launch-level:hover,
 	.launch-level[aria-expanded="true"] {
@@ -550,7 +510,9 @@ where the text sat, like the composer's promptEl pattern). -->
 		z-index: 20;
 		display: flex;
 		flex-direction: column;
-		min-width: 12em;
+		width: min(16em, max(100%, 12em), 80vw);
+		max-height: 45dvh;
+		overflow: auto;
 		padding: 0.25rem;
 		border: 1px solid #e5e5ea;
 		border-color: var(--line-overlay);
@@ -580,10 +542,9 @@ where the text sat, like the composer's promptEl pattern). -->
 	/* The picture is the header's lead: a third of the row, as tall
 	as the headline and meta beside it. Height 0 keeps it out of the
 	row's sizing; min-height 100% then fills whatever the text sets. */
-	.news-launch.has-thumb {
+	article.user.news-opener .bubble.news-launch.has-thumb {
 		display: grid;
 		grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
-		width: min(100%, calc(36rem * min(var(--font-scale, 1), 2)));
 	}
 	.launch-thumb {
 		width: 100%;
@@ -595,7 +556,7 @@ where the text sat, like the composer's promptEl pattern). -->
 	/* Phones: a side column gets too thin, so the picture leads
 	from above at full width. */
 	@media (max-width: 520px) {
-		.news-launch.has-thumb {
+		article.user.news-opener .bubble.news-launch.has-thumb {
 			grid-template-columns: minmax(0, 1fr);
 		}
 		.launch-thumb {
@@ -603,17 +564,6 @@ where the text sat, like the composer's promptEl pattern). -->
 			min-height: 0;
 			aspect-ratio: 16 / 9;
 		}
-	}
-	.launch-meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		/* 0.4em each side of every dot; the level pill's wash reaches
-		0.2em into that, so it always clears a dot. */
-		gap: 0 0.4em;
-		font-size: calc(0.75rem * var(--font-scale, 1));
-		color: #6e6e73;
-		color: var(--muted);
 	}
 	article {
 		position: relative;
@@ -982,9 +932,10 @@ where the text sat, like the composer's promptEl pattern). -->
 		centered column (see article.assistant). */
 		align-self: flex-start;
 	}
-	/* A folded assistant message spans the column instead of
-	shrink-wrapping: the capped preview floated mid-screen rather
-	than starting where the message text starts. */
+	/* Fold previews and video players need the column width. The player
+	uses a size container, so it has no intrinsic width to shrink to. */
+	:global(.app[data-android]):not([data-fullbleed])
+		article.assistant:has(:global(.clip)),
 	:global(.app[data-android]):not([data-fullbleed])
 		article.assistant.folded-msg {
 		width: auto;

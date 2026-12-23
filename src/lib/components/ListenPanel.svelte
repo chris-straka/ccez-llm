@@ -3,12 +3,14 @@ channels with their recent videos, YouTube search for channels and
 videos with a "has audio in my language" filter, and one tap to add a
 channel or start a video. State lives in `ListenMode`. -->
 <script lang="ts">
+	import ActionIcon from "./ActionIcon.svelte";
+	import MediaSearch from "./MediaSearch.svelte";
+	import MediaResult from "./MediaResult.svelte";
 	import { ui, languageInText } from "$lib/ui.svelte";
 	import {
 		availabilityLabel,
 		channelLabel,
 		drillable,
-		formatDuration,
 		type ListenChannel,
 		type ListenEntry
 	} from "$lib/listen";
@@ -40,17 +42,6 @@ channel or start a video. State lives in `ListenMode`. -->
 			.slice(0, 3);
 	}
 
-	function onSearchKey(event: KeyboardEvent): void {
-		if (event.key === "Enter") {
-			event.preventDefault();
-			void mode.search();
-		} else if (event.key === "Escape" && mode.query) {
-			event.preventDefault();
-			event.stopPropagation();
-			mode.setQuery("");
-		}
-	}
-
 	function setKind(kind: "video" | "channel"): void {
 		if (mode.searchKind === kind) return;
 		mode.searchKind = kind;
@@ -60,82 +51,53 @@ channel or start a video. State lives in `ListenMode`. -->
 	}
 </script>
 
-{#snippet videoRow(v: ListenEntry)}
+{#snippet videoRow(v: ListenEntry, inChannel = false)}
 	{@const info = mode.videoInfo(v.id, lang)}
 	{@const probing = mode.probing.has(`${lang}|${v.id}`)}
 	{@const ok = drillable(info)}
-	<button
-		type="button"
-		class="video"
-		class:unavailable={info !== undefined && !ok}
+	<MediaResult
+		kind="video"
+		item={v}
+		unavailable={info !== undefined && !ok}
 		disabled={(info !== undefined && !ok) || mode.starting !== null}
 		onclick={() => void mode.start(v.id)}
 	>
-		{#if v.thumbnail}
-			<img
-				class="thumb"
-				src={v.thumbnail}
-				alt=""
-				loading="lazy"
-				draggable="false"
-			/>
-		{:else}
-			<span class="thumb"></span>
+		{#if !inChannel && v.channel}{v.channel}{#if mode.starting === v.id || info || probing}
+				·
+			{/if}{/if}
+		{#if mode.starting === v.id}
+			<span class="busy">{ui("Loading…")}</span>
+		{:else if info}
+			<span class:avail={ok}
+				>{ui(availabilityLabel(info, "{0}"), languageInText(langName))}</span
+			>
+		{:else if probing}
+			<span class="busy">{ui("checking…")}</span>
 		{/if}
-		<span class="video-text">
-			<span class="video-title">{v.title}</span>
-			<span class="video-meta">
-				{v.channel}{v.duration ? ` · ${formatDuration(v.duration)}` : ""}
-				{#if mode.starting === v.id}
-					· <span class="busy">{ui("Loading…")}</span>
-				{:else if info}
-					· <span class:avail={ok}
-						>{ui(
-							availabilityLabel(info, "{0}"),
-							languageInText(langName)
-						)}</span
-					>
-				{:else if probing}
-					· <span class="busy">{ui("checking…")}</span>
-				{/if}
-			</span>
-		</span>
-	</button>
+	</MediaResult>
 {/snippet}
 
 <section class="listen-panel" aria-label={ui("Listen")}>
 	<div class="search">
-		<span class="box">
-			<svg class="glass" viewBox="0 0 16 16" aria-hidden="true"
-				><circle cx="7" cy="7" r="4.2" /><path d="M10.2 10.2L13.5 13.5" /></svg
-			>
-			<input
-				bind:this={searchBox}
-				type="search"
-				placeholder={mode.searchKind === "channel"
-					? ui("Find a channel")
-					: ui("Find a video by name or topic")}
-				bind:value={() => mode.query, (v: string) => mode.setQuery(v)}
-				onkeydown={onSearchKey}
-				aria-label={ui("Search YouTube")}
-			/>
-			{#if mode.query}
-				<button
-					type="button"
-					class="clear"
-					aria-label={ui("Clear search")}
-					title={ui("Clear (Esc)")}
-					onclick={() => {
-						mode.setQuery("");
-						searchBox?.focus();
-					}}
-				>
-					<svg viewBox="0 0 16 16" aria-hidden="true"
-						><path d="M5 5l6 6M11 5l-6 6" /></svg
-					>
-				</button>
-			{/if}
-		</span>
+		<MediaSearch
+			bind:input={searchBox}
+			query={mode.query}
+			label={ui("Search YouTube")}
+			placeholder={mode.searchKind === "channel"
+				? ui("Find a channel")
+				: ui("Find a video by name or topic")}
+			change={(v: string) => mode.setQuery(v)}
+			search={() => mode.search()}
+		/>
+		<button
+			type="button"
+			class="close"
+			aria-label={ui("Close")}
+			title={ui("Close")}
+			onclick={onClose}><ActionIcon kind="close" /></button
+		>
+	</div>
+	<div class="filters">
 		<div class="kinds" role="radiogroup" aria-label={ui("Search for")}>
 			<button
 				type="button"
@@ -150,17 +112,11 @@ channel or start a video. State lives in `ListenMode`. -->
 				onclick={() => setKind("channel")}>{ui("Channels")}</button
 			>
 		</div>
-		<button
-			type="button"
-			class="close search-close"
-			aria-label={ui("Close")}
-			onclick={onClose}>×</button
-		>
+		<label class="filter">
+			<input type="checkbox" bind:checked={mode.onlyAvailable} />
+			{ui("Only with {0} audio", languageInText(langName))}
+		</label>
 	</div>
-	<label class="filter">
-		<input type="checkbox" bind:checked={mode.onlyAvailable} />
-		{ui("Only with {0} audio", languageInText(langName))}
-	</label>
 
 	{#if mode.error}
 		<p class="error" role="alert">{ui(mode.error)}</p>
@@ -220,12 +176,21 @@ channel or start a video. State lives in `ListenMode`. -->
 		</div>
 	{/if}
 
-	<h3>{ui("Your channels")}</h3>
-	{#if channels.length === 0}
-		<p class="no-channels">
-			<span aria-hidden="true">🎬</span>
-			{ui("Search for a channel you watch, then add it here.")}
-		</p>
+	{#if channels.length > 0}
+		<h3>{ui("Your channels")}</h3>
+	{:else if !mode.query && !mode.results && !mode.error}
+		<div class="no-channels">
+			<h3>{ui("Your channels")}</h3>
+			<p>{ui("Search for a channel you watch, then add it here.")}</p>
+			<button
+				type="button"
+				class="add"
+				onclick={() => {
+					setKind("channel");
+					searchBox?.focus();
+				}}>{ui("Find a channel")}</button
+			>
+		</div>
 	{/if}
 	{#each channels as c (c.url)}
 		{@const view = mode.channelViews.get(c.url)}
@@ -274,7 +239,8 @@ channel or start a video. State lives in `ListenMode`. -->
 					class="remove"
 					aria-label={ui("Remove {0}", c.name)}
 					title={ui("Remove from your channels")}
-					onclick={() => mode.removeChannel(c.url)}>×</button
+					onclick={() => mode.removeChannel(c.url)}
+					><ActionIcon kind="close" /></button
 				>
 			</div>
 			{#if !c.folded}
@@ -283,7 +249,7 @@ channel or start a video. State lives in `ListenMode`. -->
 					transition:slide={{ duration: reduceMotion ? 0 : 180 }}
 				>
 					{#each rows as v (v.id)}
-						{@render videoRow(v)}
+						{@render videoRow(v, true)}
 					{/each}
 				</div>
 			{/if}
@@ -305,7 +271,9 @@ channel or start a video. State lives in `ListenMode`. -->
 		display: flex;
 		flex-direction: column;
 		gap: calc(0.6 * var(--u, 1rem));
-		width: calc(100% - 2.4rem);
+		width: calc(100% - min(2.4rem, 4vw));
+		margin-top: 0.6rem;
+		overflow-wrap: anywhere;
 		max-width: max(calc(40 * var(--u, 1rem)), calc(24 * var(--t, 1rem)));
 		padding-bottom: calc(1.5 * var(--u, 1rem));
 		user-select: none;
@@ -330,175 +298,107 @@ channel or start a video. State lives in `ListenMode`. -->
 		}
 	}
 	h3 {
-		margin: calc(0.8 * var(--u, 1rem)) 0 0;
-		font-size: calc(0.8 * var(--u, 1rem));
+		margin: 0.6rem 0 0;
+		font-size: var(--control-font);
 		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--muted);
 	}
 	.close,
 	.remove {
-		border: none;
-		background: transparent;
+		border: 0;
 		color: var(--muted);
-		font-size: calc(1.3 * var(--u, 1rem));
-		line-height: 1;
+		background: transparent;
+		border-radius: 0.6rem;
+		font: inherit;
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: max(2.5rem, 2em);
+		aspect-ratio: 1;
+		padding: 0;
 		cursor: pointer;
-		padding: calc(0.3 * var(--u, 1rem)) calc(0.5 * var(--u, 1rem));
-		border-radius: calc(0.4 * var(--u, 1rem));
 	}
-	.search-close {
-		margin-left: auto;
+	.close :global(.action-glyph),
+	.remove :global(.action-glyph) {
+		height: max(1.2rem, 1em);
 	}
 	.close:hover,
 	.remove:hover {
 		color: var(--ink);
 		background: var(--hover-wash);
 	}
-	/* Phones: the box takes the row, the switch and × wrap below. */
-	.search {
+	.search,
+	.filters {
 		display: flex;
-		flex-wrap: wrap;
-		gap: calc(0.5 * var(--u, 1rem));
 		align-items: center;
+		gap: 0.5rem;
 	}
-	/* The box and its clear button: a small round × inside the field's
-	right edge, unlike the panel's close × which sits apart. */
-	.box {
-		position: relative;
-		flex: 1 1 calc(15 * var(--u, 1rem));
-		min-width: 0;
-		display: flex;
-	}
-	.search input {
-		flex: 1 1 auto;
-		min-width: 0;
-		font: inherit;
-		font-size: calc(1 * var(--u, 1rem));
-		padding: calc(0.75 * var(--u, 1rem)) calc(2.4 * var(--u, 1rem))
-			calc(0.75 * var(--u, 1rem)) calc(2.6 * var(--u, 1rem));
-		border: 1px solid var(--line-soft);
-		border-radius: 999px;
-		background: var(--bg-raised);
-		color: var(--ink);
-		box-shadow: 0 6px 22px rgb(0 0 0 / 0.12);
-		transition: border-color 0.15s ease;
-	}
-	.search input:focus {
-		outline: none;
-		border-color: var(--focus);
-	}
-	.glass {
-		position: absolute;
-		left: calc(0.95 * var(--u, 1rem));
-		top: 50%;
-		translate: 0 -50%;
-		width: calc(1.05 * var(--u, 1rem));
-		height: calc(1.05 * var(--u, 1rem));
-		fill: none;
-		stroke: var(--muted);
-		stroke-width: 1.6;
-		stroke-linecap: round;
-		pointer-events: none;
-	}
-	.search input::-webkit-search-cancel-button {
-		-webkit-appearance: none;
-		appearance: none;
-	}
-	.clear {
-		position: absolute;
-		right: calc(0.55 * var(--u, 1rem));
-		top: 50%;
-		transform: translateY(-50%);
-		width: calc(1.4 * var(--u, 1rem));
-		height: calc(1.4 * var(--u, 1rem));
-		display: grid;
-		place-items: center;
-		padding: 0;
-		border: none;
-		border-radius: 50%;
-		background: var(--line-soft);
-		color: var(--ink);
-		cursor: pointer;
-		animation: clear-in 0.12s ease;
-	}
-	.clear:hover {
-		background: var(--line);
-	}
-	.clear svg {
-		width: calc(0.7 * var(--u, 1rem));
-		height: calc(0.7 * var(--u, 1rem));
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 2;
-		stroke-linecap: round;
-	}
-	@keyframes clear-in {
-		from {
-			opacity: 0;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.clear {
-			animation: none;
-		}
+	.filters {
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0.6em;
 	}
 	.kinds {
 		display: flex;
-		gap: calc(0.2 * var(--u, 1rem));
-		padding: calc(0.2 * var(--u, 1rem));
-		border: 1px solid var(--line-soft);
-		border-radius: 999px;
-		background: var(--bg-raised);
-		flex: 0 0 auto;
+		flex-wrap: wrap;
+		max-width: 100%;
+		gap: 0.2rem;
+		padding: 0.2rem;
+		border-radius: 0.7rem;
+		background: var(--bg-wash);
 	}
 	.kinds button {
-		border: none;
-		border-radius: 999px;
-		background: transparent;
+		flex: auto;
+		border: 1px solid transparent;
+		border-radius: 0.55rem;
 		color: var(--muted);
+		background: transparent;
+		padding: 0.3em 0.75em;
+		min-height: max(2.15rem, 1.9em);
 		font: inherit;
-		font-size: calc(0.85 * var(--u, 1rem));
-		padding: calc(0.45 * var(--u, 1rem)) calc(0.95 * var(--u, 1rem));
-		min-height: calc(2.2 * var(--u, 1rem));
+		font-size: 0.85em;
+		font-weight: 550;
 		cursor: pointer;
-		transition:
-			background-color 0.15s ease,
-			color 0.15s ease;
 	}
 	.kinds button:hover {
 		color: var(--ink);
 	}
 	.kinds button[aria-checked="true"] {
-		background: var(--ink);
-		color: var(--bg);
-	}
-	.no-channels {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: calc(0.4 * var(--u, 1rem));
-		margin: 0;
-		padding: calc(1.6 * var(--u, 1rem)) calc(1 * var(--u, 1rem));
-		border: 1px dashed var(--line-soft);
-		border-radius: calc(1 * var(--u, 1rem));
-		color: var(--muted);
-		font-size: calc(0.9 * var(--t, 1rem));
-		text-align: center;
-	}
-	.no-channels span {
-		font-size: calc(1.6 * var(--u, 1rem));
+		color: var(--ink);
+		background: var(--bg);
+		border-color: var(--line-soft);
+		box-shadow: 0 1px 4px rgb(0 0 0/0.1);
 	}
 	.filter {
 		accent-color: var(--accent);
-		padding-left: calc(0.9 * var(--u, 1rem));
 		display: flex;
 		align-items: center;
-		gap: calc(0.45 * var(--u, 1rem));
-		font-size: calc(0.85 * var(--u, 1rem));
-		color: var(--muted);
+		gap: 0.45em;
 		cursor: pointer;
+		color: var(--muted);
+		font-size: 0.82em;
+		line-height: 1.35;
+	}
+	.filter input {
+		width: max(1rem, 0.95em);
+		height: max(1rem, 0.95em);
+		flex: none;
+		margin: 0;
+	}
+	.no-channels {
+		text-align: center;
+		padding: 1em 0.5rem;
+		border-top: 1px solid var(--line-soft);
+		margin-top: 0.5rem;
+	}
+	.no-channels p {
+		font-size: 0.9em;
+		line-height: 1.45;
+		color: var(--muted);
+		margin: 0.5em 0 1em;
+	}
+	.results,
+	.channel-videos {
+		container-type: inline-size;
 	}
 	.results,
 	.channel {
@@ -506,9 +406,6 @@ channel or start a video. State lives in `ListenMode`. -->
 		flex-direction: column;
 		gap: calc(0.15 * var(--u, 1rem));
 	}
-	/* The text keeps ten text-widths beside the thumbnail; big text
-	that can't have them wraps under it. */
-	.video,
 	.channel-hit {
 		display: flex;
 		flex-wrap: wrap;
@@ -524,26 +421,6 @@ channel or start a video. State lives in `ListenMode`. -->
 		border-radius: calc(0.6 * var(--u, 1rem));
 		transition: background-color 0.15s ease;
 	}
-	.video {
-		cursor: pointer;
-	}
-	.video:hover:not(:disabled) {
-		background: var(--hover-wash);
-	}
-	.video:disabled {
-		cursor: default;
-	}
-	.video.unavailable {
-		opacity: 0.55;
-	}
-	.thumb {
-		flex: 0 0 auto;
-		width: min(calc(6.4 * var(--t, 1rem)), 100%);
-		aspect-ratio: 16 / 9;
-		object-fit: cover;
-		border-radius: calc(0.45 * var(--u, 1rem));
-		background: var(--hover-wash);
-	}
 	.avatar {
 		flex: 0 0 auto;
 		width: calc(2.6 * var(--u, 1rem));
@@ -552,22 +429,12 @@ channel or start a video. State lives in `ListenMode`. -->
 		object-fit: cover;
 		background: var(--hover-wash);
 	}
-	.video-text,
 	.channel-text {
 		display: flex;
 		flex-direction: column;
 		gap: calc(0.15 * var(--u, 1rem));
 		min-width: 0;
 		flex: 1 1 calc(10 * var(--t, 1rem));
-	}
-	.video-title {
-		font-size: calc(0.95 * var(--t, 1rem));
-		line-height: 1.3;
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
 	}
 	.video-meta {
 		font-size: calc(0.8 * var(--t, 1rem));
@@ -618,7 +485,7 @@ channel or start a video. State lives in `ListenMode`. -->
 		overflow-wrap: anywhere;
 	}
 	.channel-head .video-meta {
-		font-size: 0.84em;
+		font-size: max(0.85rem, 0.74em);
 	}
 	.fold {
 		align-self: center;
@@ -655,15 +522,9 @@ channel or start a video. State lives in `ListenMode`. -->
 			transition: none;
 		}
 	}
-	.channel-head .remove {
-		align-self: center;
-		font-size: max(1.1rem, 0.8em);
-		font-weight: 400;
-		padding: 0.25em 0.4em;
-		border-radius: 0.35em;
-	}
 	.add {
-		flex: 0 0 auto;
+		flex: 0 1 auto;
+		max-width: 100%;
 		border: 1px solid var(--line-soft);
 		background: transparent;
 		color: var(--accent);
