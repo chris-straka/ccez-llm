@@ -1,6 +1,6 @@
 [package]
 name = "ccez-llm"
-version = "0.86.12"
+version = "0.86.13"
 description = "A personalized/opinionated LLM client"
 authors = ["ccez"]
 edition = "2021"
