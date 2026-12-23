@@ -51,6 +51,8 @@ owns the row markup and its surfaces. -->
 		actions,
 		trailing
 	}: Props = $props();
+	// Wrap two menus together so a longer name never strands the last one.
+	const pairs = [LANGUAGE_MENUS.slice(0, 2), LANGUAGE_MENUS.slice(2)];
 	let root: HTMLElement | undefined = $state();
 	// Typed matches scroll into view inside the sheet (never the page).
 	$effect(() => {
@@ -71,67 +73,74 @@ owns the row markup and its surfaces. -->
 	bind:this={root}
 >
 	<div class="regions">
-		{#each LANGUAGE_MENUS as menu (menu.id)}
-			{@const sections = menuSections(menu)}
-			<div class="lang-menu">
-				<button
-					type="button"
-					aria-haspopup="menu"
-					class:current={menu.languages.some(
+		{#each pairs as pair (pair)}
+			<div class="region-pair">
+				{#each pair as menu (menu.id)}
+					{@const sections = menuSections(menu)}
+					{@const selected = menu.languages.find(
 						(lang) => lang.code === activeCode
 					)}
-					aria-expanded={openId === menu.id}
-					title="Reply language · {menu.label}"
-					onclick={(e) => actions.toggle(menu.id, e.currentTarget)}
-				>
-					{menu.label}
-					<ActionIcon kind="fold" />
-				</button>
-				{#if openId === menu.id}
-					<!-- Keep the list outside the thread's scroll clip. -->
-					<div
-						class="lang-list"
-						class:lang-list-fixed={anchor !== null}
-						class:lang-list-drop={anchor !== null}
-						role="menu"
-						style={anchor
-							? `--menu-left: ${anchor.left}px; max-height: ${anchor.maxH}px; top: ${anchor.top}px;`
-							: undefined}
-					>
-						<!-- Repeat a number key to clear a keyed language. -->
-						{#each [sections.top, sections.rest] as group, g (g)}
-							{#if g === 1 && sections.top.length > 0 && group.length > 0}
-								<span class="lang-sep" role="separator"></span>
-							{/if}
-							{#each group as lang (lang.code)}
-								{@const quickKey = quickKeyFor(
-									lang.code,
-									currentPlatform().isMac
-								)}
-								<button
-									type="button"
-									role="menuitem"
-									class:selected={activeCode === lang.code}
-									aria-current={activeCode === lang.code ? "true" : undefined}
-									class:typed={highlightCode === lang.code}
-									data-lang={lang.code}
-									title={quickKey && tauriBackendAvailable()
-										? `${lang.name} (${quickKey})`
-										: lang.name}
-									onclick={() => actions.pick(lang)}
-									onpointerenter={() => actions.hover?.(lang)}
-									onfocus={() => actions.hover?.(lang)}
-								>
-									<span class="badge" aria-hidden="true">{lang.badge}</span>
-									{lang.name}
-									{#if activeCode === lang.code}
-										<ActionIcon kind="check" />
+					<div class="lang-menu">
+						<button
+							type="button"
+							aria-haspopup="menu"
+							class:current={!!selected}
+							aria-expanded={openId === menu.id}
+							title="Reply language · {menu.label}"
+							onclick={(e) => actions.toggle(menu.id, e.currentTarget)}
+						>
+							{selected?.name ?? menu.label}
+							<ActionIcon kind="fold" />
+						</button>
+						{#if openId === menu.id}
+							<!-- Keep the list outside the thread's scroll clip. -->
+							<div
+								class="lang-list"
+								class:lang-list-fixed={anchor !== null}
+								class:lang-list-drop={anchor !== null}
+								role="menu"
+								style={anchor
+									? `--menu-left: ${anchor.left}px; max-height: ${anchor.maxH}px; top: ${anchor.top}px;`
+									: undefined}
+							>
+								<!-- Repeat a number key to clear a keyed language. -->
+								{#each [sections.top, sections.rest] as group, g (g)}
+									{#if g === 1 && sections.top.length > 0 && group.length > 0}
+										<span class="lang-sep" role="separator"></span>
 									{/if}
-								</button>
-							{/each}
-						{/each}
+									{#each group as lang (lang.code)}
+										{@const quickKey = quickKeyFor(
+											lang.code,
+											currentPlatform().isMac
+										)}
+										<button
+											type="button"
+											role="menuitem"
+											class:selected={activeCode === lang.code}
+											aria-current={activeCode === lang.code
+												? "true"
+												: undefined}
+											class:typed={highlightCode === lang.code}
+											data-lang={lang.code}
+											title={quickKey && tauriBackendAvailable()
+												? `${lang.name} (${quickKey})`
+												: lang.name}
+											onclick={() => actions.pick(lang)}
+											onpointerenter={() => actions.hover?.(lang)}
+											onfocus={() => actions.hover?.(lang)}
+										>
+											<span class="badge" aria-hidden="true">{lang.badge}</span>
+											{lang.name}
+											{#if activeCode === lang.code}
+												<ActionIcon kind="check" />
+											{/if}
+										</button>
+									{/each}
+								{/each}
+							</div>
+						{/if}
 					</div>
-				{/if}
+				{/each}
 			</div>
 		{/each}
 	</div>
@@ -184,6 +193,7 @@ owns the row markup and its surfaces. -->
 			border-color 150ms ease;
 	}
 	.lang-menu > button :global(.action-glyph) {
+		flex: none;
 		height: 0.85em;
 		color: var(--dim);
 		transition: transform 150ms ease;
@@ -220,28 +230,51 @@ owns the row markup and its surfaces. -->
 			transition: none;
 		}
 	}
-	/* Wrap into pairs at large text sizes instead of orphaning Classics. */
+	/* A selected language can be longer than its region. Keep the
+	chevron beside the label, even with very large text. */
+	.region-pair {
+		display: flex;
+		gap: inherit;
+		max-width: 100%;
+	}
+	.regions {
+		max-width: 100%;
+	}
+	.lang-menu > button {
+		width: 100%;
+		height: 100%;
+		font-size: min(1em, 11.5cqi);
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-wrap: balance;
+	}
 	@container languages (width < 25em) {
+		:global(.app:not([data-android])) .region-pair {
+			display: contents;
+		}
 		:global(.app:not([data-android])) .regions {
 			display: grid;
-			grid-template-columns: repeat(2, 1fr);
-		}
-		:global(.app:not([data-android])) .lang-menu > button {
-			width: 100%;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
-	@container languages (width < 13.5em) {
+	@container languages (width < 14em) {
 		:global(.app:not([data-android])) .regions {
 			grid-template-columns: 1fr;
 		}
 	}
-	/* On phones the four menus share the first line, activities the
-	second. Keep the touch height even on the narrowest screens. */
+	/* Keep the phone row compact. Longer names can wrap. */
 	:global(.app[data-android]) .lang-menus {
 		font-size: clamp(0.84rem, 3.8vw, 1rem);
 	}
 	:global(.app[data-android]) .regions {
 		gap: 0.3rem;
+	}
+	:global(.app[data-android]) .region-pair {
+		flex: auto;
+	}
+	:global(.app[data-android]) .lang-menu {
+		flex: 1;
+		min-width: max-content;
 	}
 	:global(.app[data-android]) .lang-menu > button,
 	:global(.app[data-android]) .lang-menus :global(.study-modes button) {
@@ -249,7 +282,7 @@ owns the row markup and its surfaces. -->
 	}
 	:global(.app[data-android]) .lang-menu > button {
 		gap: 0.2em;
-		padding-inline: clamp(0.26em, 4vw - 0.5rem, 0.6em);
+		padding-inline: clamp(0.2em, 4cqi - 0.45rem, 0.55em);
 	}
 
 	/* A sheet escapes the scrolling thread. The page fits its left

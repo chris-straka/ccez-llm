@@ -303,7 +303,7 @@ stop, so both rules below stay suppressed. -->
 		{/if}
 		<button
 			type="button"
-			class="attach-btn"
+			class="attach-btn tool"
 			class:busy={attachBusy > 0}
 			title="Attach images or text files"
 			aria-label="Attach images or text files"
@@ -316,7 +316,7 @@ stop, so both rules below stay suppressed. -->
 		{#if canMic && micEnabled}
 			<button
 				type="button"
-				class="mic-btn"
+				class="mic-btn tool"
 				class:recording={dictating}
 				title={dictating ? "Stop dictation" : "Dictate into the prompt"}
 				aria-label={dictating ? "Stop dictation" : "Dictate into the prompt"}
@@ -333,7 +333,7 @@ stop, so both rules below stay suppressed. -->
 			never see it without a mic. -->
 			<button
 				type="button"
-				class="converse-btn"
+				class="converse-btn tool"
 				class:on={converseLive}
 				title={converseTitle}
 				aria-label={converseLive
@@ -348,7 +348,7 @@ stop, so both rules below stay suppressed. -->
 		{/if}
 		<button
 			type="button"
-			class="voice-float"
+			class="voice-float tool"
 			class:on={voiceOn}
 			title={speaking
 				? "Stop reading aloud"
@@ -369,7 +369,7 @@ stop, so both rules below stay suppressed. -->
 			see it. -->
 			<button
 				type="button"
-				class="capture-btn"
+				class="capture-btn tool"
 				title="Capture for OCR"
 				aria-label="Capture for OCR"
 				aria-haspopup="menu"
@@ -388,7 +388,7 @@ stop, so both rules below stay suppressed. -->
 			pencil read as a mystery); phones keep the glyph. -->
 			<button
 				type="button"
-				class="correct-btn"
+				class="correct-btn tool"
 				class:on={correctionOn}
 				title={`Correct my ${replyLang.name} as well as replying`}
 				aria-label="Toggle correction mode"
@@ -412,7 +412,7 @@ stop, so both rules below stay suppressed. -->
 			instead — both side by side crowd the placeholder. -->
 			<button
 				type="button"
-				class="wp-jump"
+				class="wp-jump tool"
 				title="Jump to a message"
 				aria-label="Jump to a message"
 				aria-haspopup="true"
@@ -532,7 +532,8 @@ stop, so both rules below stay suppressed. -->
 		existing paddings, not the gap. */
 		gap: 0;
 		min-height: 0;
-		padding: 0.85rem 0.8rem 0.75rem;
+		--tool-size: 2.75rem;
+		padding: 0.85rem 0.8rem var(--tool-inset);
 	}
 	:global(.app[data-android]) .prompt :global(.ta-input) {
 		padding: 0 0 0.1rem;
@@ -545,27 +546,13 @@ stop, so both rules below stay suppressed. -->
 		max-height: 7.5rem;
 	}
 	:global(.app[data-android]) .prompt-tools {
-		min-height: 0;
-		margin-left: 0;
-		padding-top: 0.35rem;
+		gap: 0;
+		padding-top: 0.15rem;
 	}
 	:global(.app[data-android]) .send-btn {
-		bottom: 0.6rem;
-		right: 0.7rem;
 		transition:
 			opacity 0.18s ease,
 			visibility 0s;
-	}
-	/* Phone composer: one line at rest, two on focus. Unfocused the
-	field clamps to a single line and the tools row + send button park
-	invisible; focusing (tap or keyboard) grows the field to two lines
-	and slides the buttons into their second line. Live annotation UI
-	(the selection dock, the pill/review wrap) holds the row open —
-	parking it would strand the dock the tap just summoned. */
-	:global(.app[data-android]) .prompt :global(.ta-input) {
-		transition:
-			max-height 0.22s ease,
-			min-height 0.22s ease;
 	}
 	/* Sidebar parking parks and restores instantly on phones: the
 	0.35s slide plus a chat-switch re-render threw the card
@@ -581,20 +568,6 @@ stop, so both rules below stay suppressed. -->
 			border-color 0.18s ease,
 			visibility 0s;
 	}
-	/* (No focus/empty-scoped prompt sizing: the base rule above holds
-	one geometry for every state.) */
-	/* The row snaps (no height ramp): ramping its height would slide
-	its buttons under tapping fingers mid-flight. The field above may
-	ramp freely — the row is bottom-anchored, so field growth never
-	moves it. */
-	/* The tools bar is always up on phones — idle single-bar mode is
-	gone, so the row never collapses, fades, or hides its buttons.
-	Highlight mode still stands the other tools down (see the
-	:has(.ann-dock) rules below). */
-	:global(.app[data-android]) .prompt-tools {
-		max-height: 3rem;
-		overflow: hidden;
-	}
 	@media (prefers-reduced-motion: reduce) {
 		:global(.app[data-android]) .prompt :global(.ta-input),
 		:global(.app[data-android]) .prompt-tools,
@@ -609,32 +582,8 @@ stop, so both rules below stay suppressed. -->
 		visibility: hidden;
 		pointer-events: none;
 	}
-	/* Phone thumb row: attach, dictation, voice, and the jump
-	trigger match the send button's seat — one even row, no small
-	outlier. Desktop keeps its optical sizes. */
-	:global(.app[data-android]) .attach-btn,
-	:global(.app[data-android]) .mic-btn,
-	:global(.app[data-android]) .converse-btn,
-	:global(.app[data-android]) .voice-float,
-	:global(.app[data-android]) .correct-btn,
-	:global(.app[data-android]) .wp-jump {
-		width: 1.7rem;
-		height: 1.7rem;
-		padding: 0;
-		/* Same box as its siblings: the touch rule pads the jump icon
-		fat and pulls it back with negative margins, which eats the row
-		gap unevenly (jump crowds attach). DOM order is now attach,
-		audio, jump, so the flex gap spaces all three evenly. */
-		margin: 0;
-		font-size: 1.15rem;
-	}
-	:global(.app[data-android]) .attach-btn :global(.action-glyph),
-	:global(.app[data-android]) .mic-btn :global(.action-glyph),
-	:global(.app[data-android]) .converse-btn :global(.action-glyph),
-	:global(.app[data-android]) .voice-float :global(.action-glyph),
-	:global(.app[data-android]) .correct-btn :global(.action-glyph),
-	:global(.app[data-android]) .wp-jump :global(.action-glyph) {
-		height: 1.15em;
+	:global(.app[data-android]) .tool :global(.action-glyph) {
+		height: 1.3rem;
 	}
 	/* Highlight up: the dock wrapper overlays the whole card, so
 	Annotate/Inspect cover both bars at exactly 50/50 without
@@ -666,17 +615,7 @@ stop, so both rules below stay suppressed. -->
 		);
 		padding: 0.55rem 0.6rem;
 	}
-	/* The overlay escapes the row: its 3rem overflow cap would clip
-	the card-sized wrapper to a strip. */
-	:global(.app[data-android]) .prompt:has(.ann-dock) .prompt-tools {
-		overflow: visible;
-	}
-	:global(.app[data-android]) .prompt:has(.ann-dock) .attach-btn,
-	:global(.app[data-android]) .prompt:has(.ann-dock) .mic-btn,
-	:global(.app[data-android]) .prompt:has(.ann-dock) .converse-btn,
-	:global(.app[data-android]) .prompt:has(.ann-dock) .voice-float,
-	:global(.app[data-android]) .prompt:has(.ann-dock) .correct-btn,
-	:global(.app[data-android]) .prompt:has(.ann-dock) .wp-jump,
+	:global(.app[data-android]) .prompt:has(.ann-dock) .tool,
 	:global(.app[data-android]) .prompt:has(.ann-dock) .send-btn {
 		visibility: hidden;
 		pointer-events: none;
@@ -719,19 +658,6 @@ stop, so both rules below stay suppressed. -->
 		visibility: hidden;
 		pointer-events: none;
 	}
-	/* The idle slide carries the whole card — the desktop tools
-	cluster counter-slides so attach/voice hold their screen seat
-	while the card settles (the fade still reads; the buttons never
-	twitch). Scoped off phones: their idle has no slide to cancel.
-	The empty-chat preview cancels the card slide, so it cancels
-	the counter-slide too. */
-	/* The tools ride the card rigidly: the old idle slide moved the
-	attach/voice pair on every focus change (always-hide parks on
-	blur), reading as wandering buttons. The card fade below is the
-	whole idle signal now. */
-	:global(.app:not([data-android])) .prompt-tools {
-		transform: none;
-	}
 	.prompt {
 		/* Floating card, always: same geometry hidden or shown, so the
 		messages run full-bleed underneath and text is cut only by the
@@ -752,7 +678,9 @@ stop, so both rules below stay suppressed. -->
 		border: 1px solid #c7c7cc;
 		border-color: var(--line);
 		border-radius: 12px;
-		padding: 0.6rem 0.8rem 0.65rem;
+		--tool-size: 2.25rem;
+		--tool-inset: 0.375rem;
+		padding: 0.6rem 0.8rem var(--tool-inset);
 		background: #fff;
 		/* Raised, not flat: on dark the card sits a step above the page
 		and floats on a soft shadow (none on light). */
@@ -780,7 +708,7 @@ stop, so both rules below stay suppressed. -->
 		margin-bottom: auto;
 		border-radius: 1.15rem;
 	}
-	:global(main.welcome) .prompt-tools :global(.action-glyph) {
+	:global(main.welcome) .tool :global(.action-glyph) {
 		height: clamp(1.05rem, 0.9rem + 0.15rem * var(--prompt-font, 1), 1.25rem);
 	}
 	/* Restoring from idle drops the class on the input event itself:
@@ -821,8 +749,7 @@ stop, so both rules below stay suppressed. -->
 	@media (prefers-reduced-motion: reduce) {
 		.prompt,
 		.prompt:not(.prompt-idle),
-		.prompt.prompt-idle.prompt-preview,
-		:global(.app:not([data-android])) .prompt-tools {
+		.prompt.prompt-idle.prompt-preview {
 			transition: none;
 		}
 	}
@@ -846,10 +773,10 @@ stop, so both rules below stay suppressed. -->
 		user-select: none;
 		-webkit-user-select: none;
 		-webkit-touch-callout: none;
-		right: 0.6rem;
-		bottom: 0.65rem;
-		width: 1.7rem;
-		height: 1.7rem;
+		right: var(--tool-inset);
+		bottom: var(--tool-inset);
+		width: var(--tool-size);
+		height: var(--tool-size);
 		border-radius: 50%;
 		border: 1px solid #1c1c1e;
 		border-color: var(--invert);
@@ -857,7 +784,7 @@ stop, so both rules below stay suppressed. -->
 		background: var(--invert);
 		color: #fff;
 		color: var(--invert-ink);
-		font-size: 0.95rem;
+		font-size: 1.1rem;
 		font-weight: 700;
 		line-height: 1;
 		cursor: pointer;
@@ -872,8 +799,8 @@ stop, so both rules below stay suppressed. -->
 		opacity: 0.8;
 	}
 	.send-arrow {
-		width: 0.95rem;
-		height: 0.95rem;
+		width: 1.1rem;
+		height: 1.1rem;
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 2.2;
@@ -899,27 +826,25 @@ stop, so both rules below stay suppressed. -->
 	}
 	.send-btn.wide {
 		width: auto;
-		height: auto;
 		border-radius: 999px;
 		font-size: 0.78rem;
 		padding: 0.3rem 0.9rem;
 	}
-	/* Tools row under the text: left-aligned, the send button's seat
-	kept clear at its right end, and as tall as that button so the
-	two share one centre line. Static, so the capture menu anchors to
-	the card itself. */
+	/* Keep the text inset while giving the outer tools the full
+	clickable area up to the card edges. Reserve Send's space even
+	when it widens to stage a message. */
 	.prompt-tools {
-		position: static;
 		order: 5;
 		margin-top: auto;
+		margin-inline: calc(var(--tool-inset) - 0.8rem);
 		z-index: 5;
 		display: flex;
 		align-items: center;
-		gap: 0.35rem;
-		min-height: 1.7rem;
-		padding-right: 2.6rem;
-		/* The first icon's padding: its glyph lines up with the text. */
-		margin-left: -0.2rem;
+		gap: 0.125rem;
+		padding-right: calc(var(--tool-size) + 0.25rem);
+	}
+	.prompt:has(.send-btn.wide) .prompt-tools {
+		padding-right: 4.5rem;
 	}
 	/* Attachment strip: above the text inside the card (the editor
 	appends its field after the markup, so order lifts the strip). */
@@ -934,13 +859,7 @@ stop, so both rules below stay suppressed. -->
 	.prompt:not(:has(.ta-input)) .send-btn {
 		visibility: hidden;
 	}
-	.attach-btn,
-	.voice-float,
-	.mic-btn,
-	.converse-btn,
-	.capture-btn,
-	.correct-btn,
-	.wp-jump {
+	.tool {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -950,11 +869,23 @@ stop, so both rules below stay suppressed. -->
 		border: 0;
 		background: none;
 		cursor: pointer;
-		padding: 0.2rem;
-		/* Pinned seat so the glyph em below resolves against the
-		tools row, not whatever font lands on the button. */
+		/* Shrink evenly if a narrow row also holds annotations or
+		the jump button. Keep the full height for touch. */
+		width: var(--tool-size);
+		height: var(--tool-size);
+		user-select: none;
+		-webkit-user-select: none;
+		min-width: 0;
+		padding: 0;
+		border-radius: 0.6rem;
 		font-size: 1rem;
-		transition: color 0.18s ease;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.tool {
+			transition:
+				color 0.18s ease,
+				background-color 0.15s ease;
+		}
 	}
 	/* While files read in, the paperclip dims and reports progress
 	instead of sitting silent: no spinner glyph, no motion, just the
@@ -966,7 +897,7 @@ stop, so both rules below stay suppressed. -->
 	/* Tool glyphs ride the row's font size (em, not the component's
 	fixed rem): paperclip, mic, voice, capture, and jump icons scale
 	with the composer instead of staying tiny at large text. */
-	.prompt-tools :global(.action-glyph) {
+	.tool :global(.action-glyph) {
 		height: 1.05em;
 	}
 	/* Capture source menu: rises above the card from its left edge
@@ -1037,65 +968,35 @@ stop, so both rules below stay suppressed. -->
 		padding: 0.2rem 0.35rem;
 		white-space: nowrap;
 	}
-	.attach-btn:hover,
-	.voice-float:hover,
-	.wp-jump:hover,
-	.capture-btn:hover,
-	.correct-btn:hover,
-	.converse-btn:hover,
-	.mic-btn:hover {
-		color: #1c1c1e;
-		color: var(--ink);
+	@media (hover: hover) {
+		.tool:enabled:hover {
+			background: var(--bg-wash);
+		}
+		.tool:enabled:hover:not(.on, .recording) {
+			color: var(--ink);
+		}
 	}
-	@media (hover: none) {
-		/* Touch has no hover: a tap leaves :hover stuck, so the
-		last-tapped tool would keep its hover color while its
-		siblings don't. State colors still win. */
-		.attach-btn:hover,
-		.voice-float:hover,
-		.wp-jump:hover,
-		.capture-btn:hover,
-		.correct-btn:hover,
-		.converse-btn:hover,
-		.mic-btn:hover {
-			color: #6e6e73;
-			color: var(--muted);
-		}
-		.voice-float.on:hover,
-		.correct-btn.on:hover,
-		.converse-btn.on:hover {
-			color: #1f7a4d;
-			color: var(--ok);
-		}
-		.mic-btn.recording:hover {
-			color: #ff3b30;
-			color: var(--alarm);
-		}
-		/* Jump icon joins the tools cluster like attach/mic, with a
-		full-size touch target that keeps the cluster's footprint (the
-		negative margin offsets the extra padding). */
-		.wp-jump {
-			display: inline-flex;
-			align-items: center;
-			justify-content: center;
-			line-height: 0;
-			color: #6e6e73;
-			color: var(--muted);
-			border: 0;
-			background: none;
-			cursor: pointer;
-			padding: 0.65rem;
-			margin: -0.45rem;
-			transition: color 0.18s ease;
-			user-select: none;
-			-webkit-user-select: none;
-		}
+	.tool:focus-visible,
+	.send-btn:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
 	}
 	.voice-float.on,
 	.correct-btn.on,
 	.converse-btn.on {
 		color: #1f7a4d;
 		color: var(--ok);
+	}
+	:global(.app:not([data-android])) .correct-btn {
+		width: auto;
+		padding-inline: 0.5rem;
+		min-width: var(--tool-size);
+		flex: none;
+	}
+	@media (max-width: 26rem) {
+		.correct-word {
+			display: none;
+		}
 	}
 	/* The pencil's name, small beside it: the button's line-height 0
 	would collapse the text, so the word sets its own. */

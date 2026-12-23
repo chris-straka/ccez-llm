@@ -27,12 +27,17 @@ test("⌘1 picks French on the empty chat and ⌘1 again clears it", async ({
 	const news = page.getByRole("tab", { name: "News" });
 	const music = page.getByRole("tab", { name: "Music" });
 	await expect(page.locator(".lang-menus")).toBeVisible({ timeout: 60_000 });
+	const regions = page.locator(".lang-menu > button");
+	const labels = ["Europe", "Asia", "Africa", "Classics"];
+	await expect(regions).toHaveText(labels);
 	await expect(music).toHaveCount(0);
 	await expect(news).toHaveCount(0);
 	await page.keyboard.press("Meta+Digit1");
+	await expect(regions).toHaveText(["French", "Asia", "Africa", "Classics"]);
 	await expect(news).toBeVisible();
 	await expect(music).toBeVisible();
 	await page.keyboard.press("Meta+Digit1");
+	await expect(regions).toHaveText(labels);
 	await expect(news).toHaveCount(0);
 	await expect(music).toHaveCount(0);
 });
