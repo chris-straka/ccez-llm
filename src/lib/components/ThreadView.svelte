@@ -5,6 +5,7 @@ wiring, the empty hero, and the sending indicator (Svelte scoping binds
 the CSS to this markup). Row actions arrive as page callbacks and are
 bound to (msg, i) here, exactly like the paged actions object was. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsg, ChatMsgId } from "$lib/chat";
 	import type {
 		Attachment,
@@ -305,11 +306,11 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 	{:else if messages.length === 0}
 		{#snippet ways()}
 			<!-- Only offer activities after a language has been chosen. -->
-			<div class="study-modes" role="tablist" aria-label="Study with">
+			<div class="study-modes" role="tablist" aria-label={ui("Study with")}>
 				<button
 					type="button"
 					role="tab"
-					aria-label="News"
+					aria-label={ui("News")}
 					aria-selected={newsPanel !== null && !listen.mode.open}
 					onclick={(e) => {
 						// Focus never parks on the switch: bare keys
@@ -319,13 +320,13 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 					}}
 				>
 					<ActionIcon kind="news" />
-					News
+					{ui("News")}
 				</button>
 				{#if listen.available}
 					<button
 						type="button"
 						role="tab"
-						aria-label="Listen"
+						aria-label={ui("Listen")}
 						aria-selected={listen.mode.open}
 						onclick={(e) => {
 							e.currentTarget.blur();
@@ -333,14 +334,14 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 						}}
 					>
 						<ActionIcon kind="listen" />
-						Listen
+						{ui("Listen")}
 					</button>
 				{/if}
 				{#if music.source}
 					<button
 						type="button"
 						role="tab"
-						aria-label="Music"
+						aria-label={ui("Music")}
 						aria-selected={false}
 						onclick={(e) => {
 							e.currentTarget.blur();
@@ -348,7 +349,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 						}}
 					>
 						<ActionIcon kind="music" />
-						Music
+						{ui("Music")}
 					</button>
 				{/if}
 			</div>
@@ -394,10 +395,12 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 			<span class="trim-rule" aria-hidden="true"></span>
 			<span
 				>{trimIdx === 1
-					? "1 message trimmed"
-					: `${trimIdx} messages trimmed`}</span
+					? ui("1 message trimmed")
+					: ui("{0} messages trimmed", trimIdx)}</span
 			>
-			<button type="button" class="trim-undo" onclick={onUndoTrim}>Undo</button>
+			<button type="button" class="trim-undo" onclick={onUndoTrim}
+				>{ui("Undo")}</button
+			>
 			<span class="trim-rule" aria-hidden="true"></span>
 		</div>
 	{/if}

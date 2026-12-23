@@ -4,6 +4,7 @@ chat header prints wherever the chat changes. Each row tags who said
 it (you / AI / note) and marks the matched words. The owner keeps
 the hits, cursor, and what a pick does. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { hitTag, markSegments, type SearchHit } from "$lib/chatSearch";
 
 	interface Props {
@@ -37,12 +38,12 @@ the hits, cursor, and what a pick does. -->
 	bind:this={resultsEl}
 	data-fade-scroll
 	role="listbox"
-	aria-label="Search results"
+	aria-label={ui("Search results")}
 >
 	{#if busy && hits.length === 0}
-		<p class="search-status" role="status">Searching…</p>
+		<p class="search-status" role="status">{ui("Searching…")}</p>
 	{:else if query.trim() && hits.length === 0}
-		<p class="search-status">No matches.</p>
+		<p class="search-status">{ui("No matches.")}</p>
 	{:else}
 		{#each hits as hit, n (hit.doc.chatId + (hit.doc.msgId ?? "") + hit.doc.kind + n)}
 			{#if n === 0 || hits[n - 1]?.doc.chatId !== hit.doc.chatId}
@@ -60,7 +61,7 @@ the hits, cursor, and what a pick does. -->
 				onclick={() => onPick(hit)}
 				onkeydown={onHitKey}
 			>
-				<span class="search-kind">{hitTag(hit.doc)}</span>
+				<span class="search-kind">{ui(hitTag(hit.doc))}</span>
 				<span class="search-snippet"
 					>{#each markSegments(hit.snippet, hit.marks) as seg, i (i)}{#if seg.hit}<mark
 								>{seg.text}</mark

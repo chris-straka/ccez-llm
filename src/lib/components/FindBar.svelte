@@ -5,6 +5,7 @@ Query and input element cross as bindables (same pattern as the
 sidebar search box): typing resets the cursor and lands here,
 Enter cycles or closes on a lone hit. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { isImeKey } from "$lib/editContext";
 	export interface FindBarActions {
@@ -33,13 +34,13 @@ Enter cycles or closes on a lone hit. -->
 	const countText = $derived(
 		hitCount === 0
 			? query.trim()
-				? "No matches"
+				? ui("No matches")
 				: ""
 			: `${Math.min(cursor + 1, hitCount)}/${hitCount}`
 	);
 </script>
 
-<div class="find-bar" role="search" aria-label="Find in chat">
+<div class="find-bar" role="search" aria-label={ui("Find in chat")}>
 	<input
 		type="search"
 		bind:this={inputEl}
@@ -55,8 +56,8 @@ Enter cycles or closes on a lone hit. -->
 				else actions.enter(e.shiftKey);
 			}
 		}}
-		placeholder="Find in chat"
-		aria-label="Find in chat"
+		placeholder={ui("Find in chat")}
+		aria-label={ui("Find in chat")}
 		autocomplete="off"
 		spellcheck={false}
 	/>
@@ -65,20 +66,20 @@ Enter cycles or closes on a lone hit. -->
 	</span>
 	<button
 		type="button"
-		aria-label="Previous match"
-		title="Previous (Shift+Enter)"
+		aria-label={ui("Previous match")}
+		title={ui("Previous (Shift+Enter)")}
 		onclick={() => actions.step(-1)}>↑</button
 	>
 	<button
 		type="button"
-		aria-label="Next match"
-		title="Next (Enter)"
+		aria-label={ui("Next match")}
+		title={ui("Next (Enter)")}
 		onclick={() => actions.step(1)}>↓</button
 	>
 	<button
 		type="button"
-		aria-label="Close find"
-		title="Close (Esc)"
+		aria-label={ui("Close find")}
+		title={ui("Close (Esc)")}
 		onclick={() => actions.close()}><ActionIcon kind="close" /></button
 	>
 </div>

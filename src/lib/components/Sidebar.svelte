@@ -13,6 +13,7 @@ rendered DOM (see focusSideChat). The settings panel is a separate
 aside with self-sufficient rules; bare `aside` selectors below match
 only this drawer through scoping. -->
 <script lang="ts">
+	import { ui, uiLocale } from "$lib/ui.svelte";
 	import type { Chat, ChatId } from "$lib/chat";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { isImeKey } from "$lib/editContext";
@@ -100,8 +101,11 @@ only this drawer through scoping. -->
 		if (!windowed) return labelFor(createdAt);
 		const date = new Date(createdAt);
 		return group === "Today" || group === "Yesterday"
-			? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-			: date.toLocaleDateString([], { month: "short", day: "numeric" });
+			? date.toLocaleTimeString(uiLocale(), {
+					hour: "2-digit",
+					minute: "2-digit"
+				})
+			: date.toLocaleDateString(uiLocale(), { month: "short", day: "numeric" });
 	}
 	/** The preview's last few messages, oldest first. */
 	const previewMessages = $derived(
@@ -172,8 +176,8 @@ only this drawer through scoping. -->
 			class="side-search"
 			bind:this={searchEl}
 			bind:value={search}
-			placeholder="Search chats"
-			aria-label="Search chats"
+			placeholder={ui("Search chats")}
+			aria-label={ui("Search chats")}
 			inputmode="search"
 			enterkeyhint="search"
 			autocomplete="off"
@@ -183,7 +187,7 @@ only this drawer through scoping. -->
 			<button
 				type="button"
 				class="side-search-clear"
-				aria-label="Clear chat search"
+				aria-label={ui("Clear chat search")}
 				onclick={() => actions.clearSearch()}
 				><ActionIcon kind="close" /></button
 			>
@@ -205,7 +209,7 @@ only this drawer through scoping. -->
 			<li
 				onmouseenter={() => actions.previewHover(item.id)}
 				data-group={windowed && groups[i] !== groups[i - 1]
-					? groups[i]
+					? ui(groups[i])
 					: undefined}
 			>
 				{#if renamingId === item.id}
@@ -216,7 +220,7 @@ only this drawer through scoping. -->
 						class="side-rename"
 						bind:this={renameEl}
 						bind:value={renameDraft}
-						aria-label="Chat name"
+						aria-label={ui("Chat name")}
 						maxlength="60"
 						autocomplete="off"
 						spellcheck={false}
@@ -253,7 +257,7 @@ only this drawer through scoping. -->
 							if (android) event.preventDefault();
 						}}
 					>
-						<span class="side-title">{chatTitle(item)}</span>
+						<span class="side-title">{chatTitle(item, ui("New chat"))}</span>
 						<span class="side-time"
 							>{rowLabel(
 								item.createdAt,
@@ -270,8 +274,8 @@ only this drawer through scoping. -->
 					<button
 						type="button"
 						class="ren"
-						title="Rename chat"
-						aria-label="Rename chat"
+						title={ui("Rename chat")}
+						aria-label={ui("Rename chat")}
 						onclick={() => actions.startRename(item)}
 					>
 						<ActionIcon kind="pencil" />
@@ -285,8 +289,8 @@ only this drawer through scoping. -->
 					<button
 						type="button"
 						class="exp"
-						title="Export chat as Markdown"
-						aria-label="Export chat as Markdown"
+						title={ui("Export chat as Markdown")}
+						aria-label={ui("Export chat as Markdown")}
 						onclick={() => actions.exportOne(item)}
 					>
 						<ActionIcon kind="export" />
@@ -295,7 +299,7 @@ only this drawer through scoping. -->
 				<button
 					type="button"
 					class="del"
-					aria-label="Delete chat"
+					aria-label={ui("Delete chat")}
 					onclick={() => actions.drop(item.id)}
 					><ActionIcon kind="close" /></button
 				>
@@ -306,14 +310,14 @@ only this drawer through scoping. -->
 		{/each}
 	</ul>
 	{#if windowed}
-		<section class="side-preview" aria-label="Chat preview">
+		<section class="side-preview" aria-label={ui("Chat preview")}>
 			{#if preview}
-				<h2 class="side-preview-title">{chatTitle(preview)}</h2>
+				<h2 class="side-preview-title">{chatTitle(preview, ui("New chat"))}</h2>
 				<p class="side-preview-time">{labelFor(preview.createdAt)}</p>
 				{#each previewMessages as m (m.id)}
 					<p class="side-preview-msg" class:own={m.own} dir="auto">{m.text}</p>
 				{:else}
-					<p class="side-preview-empty">No messages yet.</p>
+					<p class="side-preview-empty">{ui("No messages yet.")}</p>
 				{/each}
 			{/if}
 		</section>
@@ -322,11 +326,11 @@ only this drawer through scoping. -->
 		type="button"
 		class="new"
 		title={newTitle}
-		aria-label="New chat"
+		aria-label={ui("New chat")}
 		onclick={actions.newChat}
 	>
 		<span class="new-plus" aria-hidden="true">+</span><span class="new-label"
-			>New chat</span
+			>{ui("New chat")}</span
 		>
 	</button>
 	{#if android}
@@ -336,11 +340,11 @@ only this drawer through scoping. -->
 		<button
 			type="button"
 			class="side-settings"
-			aria-label="Open settings"
-			title="Settings"
+			aria-label={ui("Open settings")}
+			title={ui("Settings")}
 			onclick={actions.openSettings}
 		>
-			Settings
+			{ui("Settings")}
 		</button>
 	{/if}
 </aside>

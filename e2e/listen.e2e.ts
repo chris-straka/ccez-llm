@@ -208,11 +208,11 @@ async function nextClip(page: Page): Promise<void> {
 }
 
 test("a drill runs: show text, next clip at once, tally", async ({ page }) => {
-	await page.getByRole("tab", { name: "Listen" }).click();
+	await page.getByRole("tab", { name: "Écouter" }).click();
 	const panel = page.locator(".listen-panel");
 	await expect(panel).toContainText("Learner Channel");
 	const row = panel.locator(".video", { hasText: info.title });
-	await expect(row).toContainText("French auto-dub");
+	await expect(row).toContainText("Doublage automatique en français");
 	await row.click();
 
 	// Clip 1 waits with no buttons and no guess field: Space steps it.
@@ -227,7 +227,7 @@ test("a drill runs: show text, next clip at once, tally", async ({ page }) => {
 	// Space shows clip 1's text once it has played, then moves on.
 	await expect(clips.first().locator(".controls button.play")).toHaveAttribute(
 		"aria-label",
-		"Play clip",
+		"Lire l’extrait",
 		{ timeout: 10_000 }
 	);
 	await page.mouse.move(2, 2);
@@ -263,15 +263,13 @@ test("a drill runs: show text, next clip at once, tally", async ({ page }) => {
 	// The last one ends the video: the tally.
 	await nextClip(page);
 	const end = page.locator(".end");
-	await expect(end).toContainText("End of the video");
-	await expect(
-		end.getByRole("button", { name: "Another video" })
-	).toBeVisible();
+	await expect(end).toContainText("Fin de la vidéo");
+	await expect(end.getByRole("button", { name: "Autre vidéo" })).toBeVisible();
 
 	// Nothing translated on the way: the body stays the French, and
 	// opening a clip's English asks for that clip alone.
 	const first = page.locator("#msg-0");
-	const english = first.getByRole("button", { name: "English" });
+	const english = first.getByRole("button", { name: "Anglais" });
 	await expect(english).toBeVisible();
 	await expect(first).not.toContainText(GRADE.translation);
 	expect(graded).toBe(0);
@@ -305,7 +303,7 @@ test("the composer is a chat: a question reads against the heard clips", async (
 		if (r.url().startsWith("http://grade.test/") && r.method() === "POST")
 			bodies.push(r.postData() ?? "");
 	});
-	await page.getByRole("tab", { name: "Listen" }).click();
+	await page.getByRole("tab", { name: "Écouter" }).click();
 	await page.locator(".listen-panel .video", { hasText: info.title }).click();
 	const clips = page.locator(".clip");
 	await expect(clips).toHaveCount(1, { timeout: 10_000 });
@@ -336,10 +334,10 @@ test("a video loads in the background: a new chat meanwhile is free, and the dri
 		(window as unknown as { __holdFetch: boolean }).__holdFetch = true;
 	});
 
-	await page.getByRole("tab", { name: "Listen" }).click();
+	await page.getByRole("tab", { name: "Écouter" }).click();
 	const row = page.locator(".listen-panel .video", { hasText: info.title });
 	await row.click();
-	await expect(row).toContainText("Loading…");
+	await expect(row).toContainText("Chargement…");
 
 	await page.keyboard.press("Control+Alt+KeyN");
 	// The new chat has no language: no browse screen, nothing loading.

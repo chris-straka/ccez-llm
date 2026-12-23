@@ -4,6 +4,7 @@ stays one tap from pause. Play / pause, loop (on by default: a song
 plays over and over), and × to stop and forget it. State lives in
 `music` (module state), so it outlives every panel. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { music } from "$lib/music.svelte";
 	import { fly } from "svelte/transition";
 
@@ -27,7 +28,7 @@ plays over and over), and × to stop and forget it. State lives in
 		class="music-bar"
 		class:playing={music.status === "playing"}
 		role="region"
-		aria-label="Music"
+		aria-label={ui("Music")}
 		transition:fly={{ y: -12, duration: reduceMotion ? 0 : 200 }}
 	>
 		{#if song.thumbnail}
@@ -37,15 +38,15 @@ plays over and over), and × to stop and forget it. State lives in
 			type="button"
 			class="text"
 			disabled={!onOpen}
-			title={onOpen ? "Open its chat" : song.title}
-			aria-label={onOpen ? `Open ${song.title}'s chat` : song.title}
+			title={onOpen ? ui("Open its chat") : song.title}
+			aria-label={onOpen ? ui("Open {0}'s chat", song.title) : song.title}
 			onclick={() => onOpen?.()}
 		>
 			<span class="title">{song.title}</span>
 			{#if music.status === "error"}
-				<span class="sub error" role="alert">{music.error}</span>
+				<span class="sub error" role="alert">{ui(music.error)}</span>
 			{:else if music.status === "loading"}
-				<span class="sub">Loading…</span>
+				<span class="sub">{ui("Loading…")}</span>
 			{:else if song.channel}
 				<span class="sub">{song.channel}</span>
 			{/if}
@@ -53,8 +54,10 @@ plays over and over), and × to stop and forget it. State lives in
 		<button
 			type="button"
 			class="tool"
-			aria-label={music.status === "playing" ? "Pause music" : "Play music"}
-			title={music.status === "playing" ? "Pause" : "Play"}
+			aria-label={music.status === "playing"
+				? ui("Pause music")
+				: ui("Play music")}
+			title={music.status === "playing" ? ui("Pause") : ui("Play")}
 			disabled={music.status === "loading"}
 			onclick={() => music.toggle()}
 		>
@@ -70,11 +73,11 @@ plays over and over), and × to stop and forget it. State lives in
 			type="button"
 			class="tool"
 			class:lit={music.loop}
-			aria-label="Loop"
+			aria-label={ui("Loop")}
 			aria-pressed={music.loop}
 			title={music.loop
-				? "Looping (tap to play once)"
-				: "Play once (tap to loop)"}
+				? ui("Looping (tap to play once)")
+				: ui("Play once (tap to loop)")}
 			onclick={() => music.setLoop(!music.loop)}
 		>
 			<svg viewBox="0 0 16 16" aria-hidden="true"
@@ -86,8 +89,8 @@ plays over and over), and × to stop and forget it. State lives in
 		<button
 			type="button"
 			class="tool"
-			aria-label="Stop music"
-			title="Stop"
+			aria-label={ui("Stop music")}
+			title={ui("Stop")}
 			onclick={() => music.close()}
 		>
 			<svg viewBox="0 0 16 16" aria-hidden="true"

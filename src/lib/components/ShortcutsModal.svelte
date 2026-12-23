@@ -7,6 +7,7 @@ CSS to this markup). Row data already lives in `$lib/shortcuts`
 (unit-pinned); the close-button title rides a prop so the page's
 `tip()` helper stays paged with its other users. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	/** Chip separator: a bare " · " in markup loses its spaces to
 	 * Svelte's whitespace trim, so it rides an expression. */
 	const SEP = " · ";
@@ -49,44 +50,51 @@ CSS to this markup). Row data already lives in `$lib/shortcuts`
 		onClose();
 	}
 
-	const groups = $derived(
-		groupShortcuts(
-			android
-				? filteredShortcuts(touchShortcuts(), query)
-				: filteredShortcuts(
-						desktopShortcuts(
-							mac,
-							tauriBackendAvailable(),
-							currentPlatform().isWindows
-						),
-						query
-					)
-		)
+	const rows = $derived(
+		android
+			? touchShortcuts()
+			: desktopShortcuts(
+					mac,
+					tauriBackendAvailable(),
+					currentPlatform().isWindows
+				)
 	);
+	const localized = $derived(
+		rows.map((row) => ({
+			name: ui(row.name),
+			group: ui(row.group),
+			keys: keyChips(row.keys)
+				.map((chip) => ui(chip))
+				.join(SEP)
+		}))
+	);
+	const groups = $derived(groupShortcuts(filteredShortcuts(localized, query)));
 </script>
 
 <Modal
-	label={android ? "Touch gestures" : "Keyboard shortcuts"}
+	label={android ? ui("Touch gestures") : ui("Keyboard shortcuts")}
 	labelledby={android ? undefined : "shortcuts-heading"}
 	fadeScroll
 	cardClass={android ? "" : "shortcuts-modal"}
 	onVeilClick={veilClick}
 >
 	<div class="modal-head">
-		{#if !android}<h2 id="shortcuts-heading">Keyboard shortcuts</h2>{/if}
+		{#if !android}<h2 id="shortcuts-heading">
+				{ui("Keyboard shortcuts")}
+			</h2>{/if}
 		<input
 			type="search"
 			class="shortcuts-filter"
 			bind:this={inputEl}
 			bind:value={query}
-			placeholder={mac ? "Filter (⌘F)" : "Filter (Ctrl+F)"}
-			aria-label={android ? "Filter gestures" : "Filter shortcuts"}
+			placeholder={mac ? ui("Filter (⌘F)") : ui("Filter (Ctrl+F)")}
+			aria-label={android ? ui("Filter gestures") : ui("Filter shortcuts")}
 			autocomplete="off"
 			spellcheck={false}
 		/>
 		<button
 			type="button"
-			aria-label="Close shortcuts"
+			aria-label={ui("Close shortcuts")}
 			title={closeTitle}
 			onclick={onClose}
 		>
@@ -101,7 +109,7 @@ CSS to this markup). Row data already lives in `$lib/shortcuts`
 			<section class="keys-section">
 				<h3>{section.group}</h3>
 				<dl>
-					{#each section.rows as row (row.name)}
+					{#each section.rows as row (row)}
 						<div>
 							<dt>{row.name}</dt>
 							<dd>
@@ -114,7 +122,7 @@ CSS to this markup). Row data already lives in `$lib/shortcuts`
 				</dl>
 			</section>
 		{:else}
-			<div class="keys-empty">No matches</div>
+			<div class="keys-empty">{ui("No matches")}</div>
 		{/each}
 	</div>
 </Modal>

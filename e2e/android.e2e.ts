@@ -1196,8 +1196,8 @@ test("back closes the News panel and the Listen panel before the app", async ({
 	await expect(ways).toBeVisible({ timeout: 60_000 });
 	expect(await pressAndroidBack(page)).toBe(false);
 	for (const [tab, panel] of [
-		["News", ".news-panel"],
-		["Listen", ".listen-panel"]
+		["Actualités", ".news-panel"],
+		["Écouter", ".listen-panel"]
 	] as const) {
 		await ways.getByRole("tab", { name: tab }).tap();
 		await expect(page.locator(panel), tab).toBeVisible({ timeout: 10_000 });
@@ -1207,7 +1207,7 @@ test("back closes the News panel and the Listen panel before the app", async ({
 		await expect.poll(() => pressAndroidBack(page), tab).toBe(false);
 		await expect(page.locator(".send-btn")).toHaveAttribute(
 			"aria-label",
-			"Send in French"
+			"Envoyer en français"
 		);
 	}
 });

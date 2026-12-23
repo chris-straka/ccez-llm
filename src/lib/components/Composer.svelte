@@ -9,6 +9,7 @@ page never touches it); the inline attach error stays paged in the
 shared `.error` look. The page's attachment strip renders inside the
 card through the `tray` snippet. -->
 <script lang="ts">
+	import { ui, languageInText } from "$lib/ui.svelte";
 	import type { Snippet } from "svelte";
 	import { fade } from "svelte/transition";
 	import { dropFilesFromDataTransfer } from "$lib/intake";
@@ -246,12 +247,12 @@ stop, so both rules below stay suppressed. -->
 					<button
 						type="button"
 						class="ann-dock"
-						aria-label="Annotate selection"
+						aria-label={ui("Annotate selection")}
 						transition:fade={{ duration: 150 }}
 						onmousedown={actions.menuPress}
 						ontouchstart={actions.menuTouch}
 						ontouchend={actions.annotateTouch}
-						onclick={actions.annotate}>Annotate</button
+						onclick={actions.annotate}>{ui("Annotate")}</button
 					>
 				</div>
 			{:else}
@@ -265,23 +266,23 @@ stop, so both rules below stay suppressed. -->
 					<button
 						type="button"
 						class="ann-dock"
-						aria-label="Speak selection"
+						aria-label={ui("Speak selection")}
 						transition:fade={{ duration: 150 }}
 						onmousedown={actions.menuPress}
 						ontouchstart={actions.menuTouch}
 						ontouchend={actions.speakTouch}
-						onclick={actions.speak}>Speak</button
+						onclick={actions.speak}>{ui("Speak")}</button
 					>
 					{#if shouldShowInspect(inspectQuote, inspectEnabled)}
 						<button
 							type="button"
 							class="ann-dock"
-							aria-label="Inspect character"
+							aria-label={ui("Inspect character")}
 							transition:fade={{ duration: 150 }}
 							onmousedown={actions.menuPress}
 							ontouchstart={actions.menuTouch}
 							ontouchend={actions.inspectTouch}
-							onclick={actions.inspect}>Inspect</button
+							onclick={actions.inspect}>{ui("Inspect")}</button
 						>
 					{/if}
 				</div>
@@ -305,8 +306,8 @@ stop, so both rules below stay suppressed. -->
 			type="button"
 			class="attach-btn tool"
 			class:busy={attachBusy > 0}
-			title="Attach images or text files"
-			aria-label="Attach images or text files"
+			title={ui("Attach images or text files")}
+			aria-label={ui("Attach images or text files")}
 			aria-busy={attachBusy > 0}
 			onclick={() => attachInput?.click()}
 		>
@@ -318,8 +319,10 @@ stop, so both rules below stay suppressed. -->
 				type="button"
 				class="mic-btn tool"
 				class:recording={dictating}
-				title={dictating ? "Stop dictation" : "Dictate into the prompt"}
-				aria-label={dictating ? "Stop dictation" : "Dictate into the prompt"}
+				title={dictating ? ui("Stop dictation") : ui("Dictate into the prompt")}
+				aria-label={dictating
+					? ui("Stop dictation")
+					: ui("Dictate into the prompt")}
 				aria-pressed={dictating}
 				onclick={actions.mic}
 			>
@@ -335,10 +338,10 @@ stop, so both rules below stay suppressed. -->
 				type="button"
 				class="converse-btn tool"
 				class:on={converseLive}
-				title={converseTitle}
+				title={ui(converseTitle)}
 				aria-label={converseLive
-					? "Stop hands-free conversation"
-					: "Start hands-free conversation"}
+					? ui("Stop hands-free conversation")
+					: ui("Start hands-free conversation")}
 				aria-pressed={converseLive}
 				disabled={converseDisabled}
 				onclick={actions.converse}
@@ -351,11 +354,13 @@ stop, so both rules below stay suppressed. -->
 			class="voice-float tool"
 			class:on={voiceOn}
 			title={speaking
-				? "Stop reading aloud"
+				? ui("Stop reading aloud")
 				: android
-					? "Toggle voice readback"
-					: `Toggle voice readback (Ctrl+${altKey}+S)`}
-			aria-label={speaking ? "Stop reading aloud" : "Toggle voice readback"}
+					? ui("Toggle voice readback")
+					: ui("Toggle voice readback (Ctrl+{0}+S)", altKey)}
+			aria-label={speaking
+				? ui("Stop reading aloud")
+				: ui("Toggle voice readback")}
 			aria-pressed={voiceOn}
 			onclick={actions.voice}
 		>
@@ -370,8 +375,8 @@ stop, so both rules below stay suppressed. -->
 			<button
 				type="button"
 				class="capture-btn tool"
-				title="Capture for OCR"
-				aria-label="Capture for OCR"
+				title={ui("Capture for OCR")}
+				aria-label={ui("Capture for OCR")}
 				aria-haspopup="menu"
 				aria-expanded={captureMenu.open}
 				onclick={() => actions.captureToggle()}
@@ -390,15 +395,18 @@ stop, so both rules below stay suppressed. -->
 				type="button"
 				class="correct-btn tool"
 				class:on={correctionOn}
-				title={`Correct my ${replyLang.name} as well as replying`}
-				aria-label="Toggle correction mode"
+				title={ui(
+					"Correct my {0} as well as replying",
+					languageInText(replyLang.name)
+				)}
+				aria-label={ui("Toggle correction mode")}
 				aria-pressed={correctionOn}
 				onclick={() => actions.correctionToggle()}
 			>
 				<ActionIcon kind="pencil" />
 				{#if !android}
 					<span class="correct-word"
-						>{correctionOn ? "Correcting" : "Correct"}</span
+						>{correctionOn ? ui("Correcting") : ui("Correct")}</span
 					>
 				{/if}
 			</button>
@@ -413,8 +421,8 @@ stop, so both rules below stay suppressed. -->
 			<button
 				type="button"
 				class="wp-jump tool"
-				title="Jump to a message"
-				aria-label="Jump to a message"
+				title={ui("Jump to a message")}
+				aria-label={ui("Jump to a message")}
 				aria-haspopup="true"
 				aria-expanded={wpOpen}
 				onclick={actions.wpToggle}
@@ -431,16 +439,16 @@ stop, so both rules below stay suppressed. -->
 			<button
 				type="button"
 				class="capture-scrim"
-				aria-label="Close capture menu"
+				aria-label={ui("Close capture menu")}
 				onclick={() => actions.captureToggle()}
 			></button>
-			<div class="capture-menu" role="menu" aria-label="Capture source">
+			<div class="capture-menu" role="menu" aria-label={ui("Capture source")}>
 				<button
 					type="button"
 					role="menuitem"
 					onclick={() => actions.captureAction({ kind: "fullscreen" })}
 				>
-					Fullscreen
+					{ui("Fullscreen")}
 				</button>
 				<button
 					type="button"
@@ -448,7 +456,7 @@ stop, so both rules below stay suppressed. -->
 					onclick={() =>
 						actions.captureAction({ kind: "interactive", mode: "window" })}
 				>
-					Window
+					{ui("Window")}
 				</button>
 				<button
 					type="button"
@@ -456,7 +464,7 @@ stop, so both rules below stay suppressed. -->
 					onclick={() =>
 						actions.captureAction({ kind: "interactive", mode: "area" })}
 				>
-					Area
+					{ui("Area")}
 				</button>
 			</div>
 		{/if}
@@ -470,23 +478,31 @@ stop, so both rules below stay suppressed. -->
 			disabled={!canSubmit && !hasAnnEdit}
 			title={altHeld
 				? android
-					? "Stage"
-					: `Stage (${altKey}+Enter)`
+					? ui("Stage")
+					: ui("Stage ({0}+Enter)", altKey)
 				: replyLang
 					? android
-						? `Send in ${replyLang.name} — repeat its number key to clear`
-						: `Send in ${replyLang.name} (Enter) — repeat its number key to clear`
+						? ui(
+								"Send in {0} — repeat its number key to clear",
+								languageInText(replyLang.name)
+							)
+						: ui(
+								"Send in {0} (Enter) — repeat its number key to clear",
+								languageInText(replyLang.name)
+							)
 					: android
-						? "Send"
-						: "Send (Enter)"}
+						? ui("Send")
+						: ui("Send (Enter)")}
 			aria-label={altHeld
-				? "Stage"
+				? ui("Stage")
 				: replyLang
-					? `Send in ${replyLang.name}`
-					: "Send"}
+					? ui("Send in {0}", languageInText(replyLang.name))
+					: ui("Send")}
 			onclick={(event) => actions.submit(altHeld || event.altKey)}
 		>
-			{#if altHeld}Add +{:else if replyLang}{replyLang.badge}{:else}<!-- Drawn, not "↑": each browser's font drew the
+			{#if altHeld}{ui(
+					"Add +"
+				)}{:else if replyLang}{replyLang.badge}{:else}<!-- Drawn, not "↑": each browser's font drew the
 				character its own way (owner, 2026-11-05: thin in Brave). --><svg
 					class="send-arrow"
 					viewBox="0 0 16 16"
@@ -499,7 +515,7 @@ stop, so both rules below stay suppressed. -->
 	{/if}
 </div>
 {#if banner && !android}
-	<p class="error-banner" role="alert">{banner}</p>
+	<p class="error-banner" role="alert">{ui(banner)}</p>
 {/if}
 
 <style>

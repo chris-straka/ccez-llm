@@ -5,6 +5,7 @@ The column-width rule stays paged-global (shared with article and
 the empty state); the colored dots ride the shared global .tdots
 pulse (ink on aid buttons, accent/sky/green here). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	export interface Props {
 		/** Null renders nothing (replied, idle, or errored). */
 		phase: "fetch" | "waiting" | null;
@@ -27,6 +28,25 @@ pulse (ink on aid buttons, accent/sky/green here). -->
 		onenter,
 		onleave
 	}: Props = $props();
+	const lookup = $derived.by(() => {
+		if (!lookupLabel) return null;
+		if (lookupLabel.startsWith("Searching ")) {
+			if (lookupLabel === "Searching by image") return ui(lookupLabel);
+			const terms = lookupLabel.slice("Searching ".length);
+			const more = /^(.*) and (\d+) more$/.exec(terms);
+			return ui(
+				"Searching {0}",
+				more ? ui("{0} and {1} more", more[1], more[2]) : terms
+			);
+		}
+		for (const start of ["Looking through ", "Reading "]) {
+			if (lookupLabel.startsWith(start)) {
+				const host = lookupLabel.slice(start.length);
+				return ui(start + "{0}", host === "a page" ? ui(host) : host);
+			}
+		}
+		return ui(lookupLabel);
+	});
 </script>
 
 {#if phase === "fetch"}
@@ -37,13 +57,14 @@ pulse (ink on aid buttons, accent/sky/green here). -->
 	<p
 		class="sending"
 		role="status"
-		aria-label={lookupLabel ?? "Fetching a page"}
+		aria-label={lookup ?? ui("Fetching a page")}
 		onmouseenter={onenter}
 		onmouseleave={onleave}
 	>
 		<span class="sending-chip" class:lookup={lookupLabel !== null}
-			>{#if lookupLabel}<span class="lookup-text">{lookupLabel}</span
-				>{:else}Fetching{/if}<span class="tdots" aria-hidden="true"
+			>{#if lookupLabel}<span class="lookup-text">{lookup}</span>{:else}{ui(
+					"Fetching"
+				)}{/if}<span class="tdots" aria-hidden="true"
 				><span>.</span><span>.</span><span>.</span></span
 			>{#if elapsed > 0}<span class="sending-elapsed" aria-hidden="true"
 					>· {elapsed}s</span
@@ -54,7 +75,7 @@ pulse (ink on aid buttons, accent/sky/green here). -->
 	<p
 		class="sending"
 		role="status"
-		aria-label="Waiting for a reply"
+		aria-label={ui("Waiting for a reply")}
 		onmouseenter={onenter}
 		onmouseleave={onleave}
 	>

@@ -5,6 +5,7 @@ in step with the app's one music player (`music`), so the sound keeps
 going when this chat is left and the top bar takes over. Loop is on
 unless turned off. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { formatDuration } from "$lib/listen";
 	import { music } from "$lib/music.svelte";
 	import {
@@ -129,7 +130,7 @@ unless turned off. -->
 	});
 </script>
 
-<section class="music" aria-label="Music">
+<section class="music" aria-label={ui("Music")}>
 	<div class="stack" class:has-song={song !== null}>
 		<div class="search" in:fly={rise}>
 			<svg class="glass" viewBox="0 0 16 16" aria-hidden="true"
@@ -139,8 +140,8 @@ unless turned off. -->
 				bind:this={box}
 				type="search"
 				placeholder={song
-					? "Search for another song, or paste a link"
-					: "Paste a YouTube link, or search for a song"}
+					? ui("Search for another song, or paste a link")
+					: ui("Paste a YouTube link, or search for a song")}
 				value={query}
 				oninput={(e) => onInput(e.currentTarget.value)}
 				onkeydown={(e) => {
@@ -153,13 +154,13 @@ unless turned off. -->
 						onInput("");
 					}
 				}}
-				aria-label="Find a song"
+				aria-label={ui("Find a song")}
 			/>
 			<button
 				type="button"
 				class="tool"
-				aria-label="Close music"
-				title="Close music"
+				aria-label={ui("Close music")}
+				title={ui("Close music")}
 				onclick={actions.leave}
 			>
 				<svg viewBox="0 0 16 16" aria-hidden="true"
@@ -168,14 +169,16 @@ unless turned off. -->
 			</button>
 		</div>
 		{#if error}
-			<p class="note error" role="alert">{error}</p>
+			<p class="note error" role="alert">{ui(error)}</p>
 		{:else if searching}
-			<p class="note">Searching…</p>
+			<p class="note">{ui("Searching…")}</p>
 		{:else if results && results.length === 0}
-			<p class="note">Nothing found.</p>
+			<p class="note">{ui("Nothing found.")}</p>
 		{:else if !results && !song}
 			<p class="note">
-				Plays the video with its sound, over and over, while you use the app.
+				{ui(
+					"Plays the video with its sound, over and over, while you use the app."
+				)}
 			</p>
 		{/if}
 		{#if results && results.length > 0}
@@ -218,7 +221,7 @@ unless turned off. -->
 					<button
 						type="button"
 						class="frame"
-						aria-label={playing ? "Pause" : "Play"}
+						aria-label={playing ? ui("Pause") : ui("Play")}
 						onclick={togglePlay}
 					>
 						{#if mine && music.picture}
@@ -250,7 +253,7 @@ unless turned off. -->
 						<div class="names">
 							<h2 class="title">{song.title}</h2>
 							{#if mine && music.status === "error"}
-								<p class="sub error" role="alert">{music.error}</p>
+								<p class="sub error" role="alert">{ui(music.error)}</p>
 							{:else}
 								<p class="sub">{song.channel}</p>
 							{/if}
@@ -260,7 +263,7 @@ unless turned off. -->
 						<button
 							type="button"
 							class="play"
-							aria-label={playing ? "Pause" : "Play"}
+							aria-label={playing ? ui("Pause") : ui("Play")}
 							disabled={mine && music.status === "loading"}
 							onclick={togglePlay}
 						>
@@ -281,7 +284,7 @@ unless turned off. -->
 							step="0.1"
 							value={mine ? music.time : 0}
 							disabled={!length}
-							aria-label="Position"
+							aria-label={ui("Position")}
 							style:--fill={`${length ? ((mine ? music.time : 0) / length) * 100 : 0}%`}
 							oninput={(e) => music.seek(Number(e.currentTarget.value))}
 						/>
@@ -291,9 +294,9 @@ unless turned off. -->
 							type="button"
 							class="tool"
 							class:lit={music.loop}
-							aria-label="Loop"
+							aria-label={ui("Loop")}
 							aria-pressed={music.loop}
-							title={music.loop ? "Looping" : "Plays once"}
+							title={music.loop ? ui("Looping") : ui("Plays once")}
 							onclick={() => music.setLoop(!music.loop)}
 						>
 							<svg viewBox="0 0 16 16" aria-hidden="true"

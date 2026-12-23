@@ -7,6 +7,7 @@ markup). Field writes ride the shared object like the notices proxy
 (see Toasts.svelte). The box seating (`.search-palette`) lives in
 `Modal.svelte` with the other dialog chrome. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	// An expression: the quoted "phrase" can't sit in a quoted attribute.
 	const PLACEHOLDER = 'Search chats · "phrase" from:me in:notes';
 	import ActionIcon from "./ActionIcon.svelte";
@@ -78,7 +79,7 @@ markup). Field writes ride the shared object like the notices proxy
 </script>
 
 <Modal
-	label="Search chats"
+	label={ui("Search chats")}
 	cardClass="search-palette"
 	fadeScroll
 	onVeilClick={veilClick}
@@ -90,8 +91,8 @@ markup). Field writes ride the shared object like the notices proxy
 			bind:this={inputEl}
 			bind:value={palette.query}
 			oninput={actions.query}
-			placeholder={PLACEHOLDER}
-			aria-label="Search chats and annotations"
+			placeholder={ui(PLACEHOLDER)}
+			aria-label={ui("Search chats and annotations")}
 			inputmode="search"
 			enterkeyhint="search"
 			autocomplete="off"
@@ -99,8 +100,8 @@ markup). Field writes ride the shared object like the notices proxy
 		/>
 		<button
 			type="button"
-			aria-label="Close search"
-			title="Close (Esc)"
+			aria-label={ui("Close search")}
+			title={ui("Close (Esc)")}
 			onclick={actions.close}
 		>
 			<ActionIcon kind="close" />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { readyApk } from "$lib/overlays.svelte";
 	import {
 		DEV_UPDATE_MESSAGE,
@@ -72,7 +73,10 @@
 				);
 			} catch {
 				sayUpdate(
-					`Couldn't open it automatically — get the newest APK at ${route.url}`
+					ui(
+						"Couldn't open it automatically — get the newest APK at {0}",
+						route.url
+					)
 				);
 			} finally {
 				updatePhase = { stage: "idle" };
@@ -149,30 +153,30 @@
 			updatePhase = { stage: "idle" };
 		}
 	}
-	/** Android button: check, download the found version, or install. */
-	function androidButtonLabel(): string {
-		if (updatePhase.stage !== "idle") return updateButtonLabel(updatePhase);
-		if (readyApk.path) return "Install update";
-		return "Check for updates";
-	}
+	/** A downloaded Android update can be installed without another check. */
+	const buttonLabel = $derived(
+		updateRoute.kind === "android" &&
+			updatePhase.stage === "idle" &&
+			readyApk.path
+			? ui("Install update")
+			: updateButtonLabel(updatePhase, ui)
+	);
 </script>
 
 <!-- Web builds have no updater shell: the whole section stays out. -->
 {#if updateRoute.kind !== "none"}
 	<section aria-labelledby="updates-heading">
-		<h2 id="updates-heading">Updates</h2>
+		<h2 id="updates-heading">{ui("Updates")}</h2>
 		<button
 			type="button"
 			class="row-go"
 			onclick={() => void checkUpdates()}
 			disabled={checkingUpdate}
 		>
-			{updateRoute.kind === "android"
-				? androidButtonLabel()
-				: updateButtonLabel(updatePhase)}
+			{buttonLabel}
 		</button>
 		{#if updateStatus && !onToast}<p class="note" role="status">
-				{updateStatus}
+				{ui(updateStatus)}
 			</p>{/if}
 	</section>
 {/if}

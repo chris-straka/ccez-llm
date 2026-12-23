@@ -10,6 +10,7 @@ the mic/save/delete buttons, sizing and placement, and their surfaces
 (Svelte scoping binds the CSS to this markup). Draft and field
 element ride bindables so the page's save/focus paths keep working. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import {
 		annComposerWidth,
@@ -310,14 +311,16 @@ blur-save fires first and Cancel/Delete can never win the race. -->
 	style:--ann-max-h={place ? `${place.maxHeight}px` : null}
 	style:--ann-tail-x={place ? `${place.tailX}px` : null}
 	role="dialog"
-	aria-label={pop.fresh ? "Annotate" : "Edit annotation"}
+	aria-label={pop.fresh ? ui("Annotate") : ui("Edit annotation")}
 >
 	<textarea
 		rows={1}
 		dir="auto"
 		bind:this={box}
 		bind:value={draft}
-		aria-label="Annotation text. Enter or clicking away saves, Escape cancels."
+		aria-label={ui(
+			"Annotation text. Enter or clicking away saves, Escape cancels."
+		)}
 		use:growPill
 		onkeydown={actions.key}
 		onblur={fieldBlur}></textarea>
@@ -328,11 +331,11 @@ blur-save fires first and Cancel/Delete can never win the race. -->
 				class="ann-tool"
 				class:recording={dictating}
 				class:gone={!(dictating || draft.trim().length === 0)}
-				aria-label={dictating ? "Stop dictation" : "Dictate annotation"}
+				aria-label={dictating ? ui("Stop dictation") : ui("Dictate annotation")}
 				aria-pressed={dictating}
 				aria-hidden={!(dictating || draft.trim().length === 0)}
 				tabindex={dictating || draft.trim().length === 0 ? 0 : -1}
-				title="Dictate annotation"
+				title={ui("Dictate annotation")}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={actions.mic}
 			>
@@ -347,7 +350,7 @@ blur-save fires first and Cancel/Delete can never win the race. -->
 			<button
 				type="button"
 				class="ann-save ann-pill-save"
-				aria-label="Save annotation"
+				aria-label={ui("Save annotation")}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={actions.save}>↑</button
 			>
@@ -357,8 +360,8 @@ blur-save fires first and Cancel/Delete can never win the race. -->
 			<button
 				type="button"
 				class="ann-tool"
-				aria-label="Delete annotation"
-				title="Delete annotation"
+				aria-label={ui("Delete annotation")}
+				title={ui("Delete annotation")}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={() => actions.remove(pop.id)}
 			>
@@ -370,9 +373,11 @@ blur-save fires first and Cancel/Delete can never win the race. -->
 					type="button"
 					class="ann-tool"
 					class:recording={dictating}
-					aria-label={dictating ? "Stop dictation" : "Dictate annotation"}
+					aria-label={dictating
+						? ui("Stop dictation")
+						: ui("Dictate annotation")}
 					aria-pressed={dictating}
-					title="Dictate annotation"
+					title={ui("Dictate annotation")}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={actions.mic}
 				>
@@ -386,8 +391,8 @@ blur-save fires first and Cancel/Delete can never win the race. -->
 			<button
 				type="button"
 				class="ann-tool"
-				aria-label="Save annotation"
-				title="Save annotation"
+				aria-label={ui("Save annotation")}
+				title={ui("Save annotation")}
 				onmousedown={(e) => e.preventDefault()}
 				onclick={actions.save}
 			>

@@ -3,6 +3,7 @@ step at a time. The eye (A) shows what was said; once it shows, the
 down arrow (Space, or a) moves on to the next clip. Scales with the
 text size, like the row's other actions. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	interface Props {
 		/** The text already shows (Show text was used). */
 		peeked: boolean;
@@ -18,8 +19,8 @@ text size, like the row's other actions. -->
 		<button
 			type="button"
 			class="step"
-			aria-label="Show text"
-			title="Show the text (A)"
+			aria-label={ui("Show text")}
+			title={ui("Show the text (A)")}
 			onclick={(e) => {
 				e.stopPropagation();
 				peek();
@@ -35,8 +36,8 @@ text size, like the row's other actions. -->
 		<button
 			type="button"
 			class="step next"
-			aria-label="Next clip"
-			title="Next clip (Space)"
+			aria-label={ui("Next clip")}
+			title={ui("Next clip (Space)")}
 			onclick={(e) => {
 				e.stopPropagation();
 				next();

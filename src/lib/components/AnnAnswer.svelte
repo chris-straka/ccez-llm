@@ -22,6 +22,7 @@ where it was left. -->
 </script>
 
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { tick, untrack } from "svelte";
 	import {
 		answerFitsView,
@@ -549,7 +550,7 @@ where it was left. -->
 	style:--ann-tail-x="{place?.tailX ?? 24}px"
 	style:--ann-chrome-h="{chromeH}px"
 	role="dialog"
-	aria-label="Annotation answer"
+	aria-label={ui("Annotation answer")}
 >
 	<div class="ann-answer-body" bind:this={body} onscroll={rememberScroll}>
 		{#if wordCard}
@@ -679,13 +680,13 @@ where it was left. -->
 				{/if}
 				{#if wordCard.inSentence}
 					<p class="wc-line" dir="auto">
-						<span class="wc-key">In this sentence:</span>
+						<span class="wc-key">{ui("In this sentence:")}</span>
 						{wordCard.inSentence}
 					</p>
 				{/if}
 				{#if wordCard.here}
 					<p class="wc-line" dir="auto">
-						<span class="wc-key">Here:</span>
+						<span class="wc-key">{ui("Here:")}</span>
 						{wordCard.here}
 					</p>
 				{/if}
@@ -694,7 +695,7 @@ where it was left. -->
 						<svg
 							viewBox="0 0 24 24"
 							role="img"
-							aria-label="Usage caution"
+							aria-label={ui("Usage caution")}
 							fill="none"
 							stroke="currentColor"
 							stroke-width="1.8"
@@ -712,14 +713,17 @@ where it was left. -->
 				{#if wordCard.partial}
 					<!-- The dictionary's instant card: the model is still
 					writing the rest. -->
-					<p class="ann-thread-wait" aria-label="Explaining">
+					<p class="ann-thread-wait" aria-label={ui("Explaining")}>
 						<span></span><span></span><span></span>
 					</p>
 				{/if}
 				{#if downloading !== undefined && wordCard.lang}
 					<p class="wc-key wc-download">
-						Downloading the {WORD_PROFILES[wordCard.lang]?.name ?? ""} dictionary
-						· {Math.round(downloading * 100)}%
+						{ui(
+							"Downloading the {0} dictionary · {1}%",
+							ui(WORD_PROFILES[wordCard.lang]?.name ?? ""),
+							Math.round(downloading * 100)
+						)}
 					</p>
 				{/if}
 			</div>
@@ -743,7 +747,7 @@ where it was left. -->
 					<p class="ann-answer-text ann-thread-a" dir="auto">{line}</p>
 				{/each}
 			{:else}
-				<p class="ann-thread-wait" aria-label="Answering">
+				<p class="ann-thread-wait" aria-label={ui("Answering")}>
 					<span></span><span></span><span></span>
 				</p>
 			{/if}
@@ -764,8 +768,8 @@ where it was left. -->
 				bind:this={field}
 				rows="1"
 				dir="auto"
-				placeholder={waiting ? "Answering…" : "Reply…"}
-				aria-label="Reply to this answer"
+				placeholder={waiting ? ui("Answering…") : ui("Reply…")}
+				aria-label={ui("Reply to this answer")}
 				bind:value={reply}
 				onkeydown={(e) => {
 					if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -781,7 +785,7 @@ where it was left. -->
 					type="submit"
 					class="ann-reply-send"
 					class:waiting
-					aria-label={waiting ? "Answering" : "Send reply"}
+					aria-label={waiting ? ui("Answering") : ui("Send reply")}
 					disabled={waiting || reply.trim() === ""}
 					onmousedown={(e) => e.preventDefault()}>↑</button
 				>
@@ -805,9 +809,11 @@ where it was left. -->
 					class:on={starred}
 					aria-pressed={starred ?? false}
 					aria-label={starred
-						? "Learning · remove from my words"
-						: "Add to my words"}
-					title={starred ? "Learning · click to remove" : "Add to my words"}
+						? ui("Learning · remove from my words")
+						: ui("Add to my words")}
+					title={starred
+						? ui("Learning · click to remove")
+						: ui("Add to my words")}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={(e) => {
 						e.stopPropagation();
@@ -827,7 +833,7 @@ where it was left. -->
 					class="ann-answer-reply"
 					class:on={replying}
 					aria-pressed={replying}
-					aria-label="Reply"
+					aria-label={ui("Reply")}
 					onclick={(e) => {
 						e.stopPropagation();
 						toggleReply();

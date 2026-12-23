@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		learningIn,
 		markStreaming,
@@ -197,6 +198,33 @@
 
 	let html = $state("");
 	let bodyEl: HTMLElement | undefined = $state();
+
+	// Markdown renders to sanitized HTML. Change only the controls we
+	// add to it, without replacing the user's selection or annotations.
+	$effect(() => {
+		if (!bodyEl || !html.includes("<button")) return;
+		const controls = [
+			[".ccez-code-copy", "Copy code block", "Copy"],
+			[".ccez-code-run", "Run code block", "Run locally"],
+			[".ccez-math-copy", "Copy equation", "Copy"],
+			[".ccez-math-tex", "Show math source", "Show source"],
+			[".sent-icobtn[data-sent-action]", "Copy attachment", "Copy attachment"],
+			[".sent-icobtn[data-sent-toggle]", "Close preview", "Close preview"],
+			[
+				".paste-fold-bracket",
+				"Collapse pasted content",
+				"Collapse pasted content"
+			]
+		] as const;
+		for (const [selector, label, title] of controls) {
+			for (const button of bodyEl.querySelectorAll<HTMLButtonElement>(
+				"button" + selector
+			)) {
+				button.setAttribute("aria-label", ui(label));
+				button.title = ui(title);
+			}
+		}
+	});
 	/**
 	 * The Learning words in this reply (surface form → headword), once it
 	 * has settled: underlined after every render (learningMarks.ts).
@@ -750,7 +778,7 @@
 				out.dataset.codeOutput = String(index);
 				block.appendChild(out);
 			}
-			const text = output ?? "Running\u2026";
+			const text = output ?? ui("Running…");
 			if (out.textContent !== text) out.textContent = text;
 		}
 	}
@@ -777,8 +805,8 @@
 	<button
 		type="button"
 		class="folded-preview"
-		aria-label="Unfold this message"
-		title="Unfold this message"
+		aria-label={ui("Unfold this message")}
+		title={ui("Unfold this message")}
 		onclick={() => onUnfold?.()}
 		>{foldPreviewText(message.content, foldPreview)}</button
 	>

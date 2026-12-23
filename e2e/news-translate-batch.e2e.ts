@@ -22,11 +22,10 @@ test("a phone translates three headlines first, the rest as they scroll in", asy
 		.locator(".lang-list")
 		.getByRole("menuitem", { name: "Danish" })
 		.click();
-	const news = page.locator('.study-modes button[aria-label="News"]');
-	if (await news.count()) await news.click();
+	await page.getByRole("tab", { name: "Nyheder" }).click();
 	const panel = page.locator(".news-panel");
 	await expect(panel).toBeVisible({ timeout: 10_000 });
-	const desk = panel.getByRole("button", { name: /, translated$/ }).first();
+	const desk = panel.getByRole("button", { name: /, oversat$/ }).first();
 	if (await desk.count()) await desk.click();
 	const cards = panel.locator(".news-card");
 	await expect(cards).toHaveCount(8, { timeout: 10_000 });
@@ -36,7 +35,7 @@ test("a phone translates three headlines first, the rest as they scroll in", asy
 		);
 	await expect(cards.nth(7).locator(".news-pick")).toHaveAttribute(
 		"aria-label",
-		"Headline translating"
+		"Oversætter overskrift"
 	);
 	await page.screenshot({ path: test.info().outputPath("first-three.png") });
 	await cards.nth(7).scrollIntoViewIfNeeded();

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		DARK_STYLES,
 		LIGHT_STYLES,
@@ -97,12 +98,12 @@
 </script>
 
 <section id="settings-look" aria-labelledby="look-heading">
-	<h2 id="look-heading">Look</h2>
-	<SettingRow name="Color scheme" class="theme">
+	<h2 id="look-heading">{ui("Look")}</h2>
+	<SettingRow name={ui("Color scheme")} class="theme">
 		<div
 			class="segmented scheme-side"
 			role="radiogroup"
-			aria-label="Light, dark, or system"
+			aria-label={ui("Light, dark, or system")}
 		>
 			{#each MODES as mode (mode)}
 				<button
@@ -110,22 +111,27 @@
 					role="radio"
 					aria-checked={settings.theme === mode}
 					class:selected={settings.theme === mode}
-					title={mode === "system" ? "Match the system appearance" : undefined}
-					onclick={() => (settings.theme = mode)}>{MODE_LABELS[mode]}</button
+					title={mode === "system"
+						? ui("Match the system appearance")
+						: undefined}
+					onclick={() => (settings.theme = mode)}
+					>{ui(MODE_LABELS[mode])}</button
 				>
 			{/each}
 		</div>
 		{#snippet below()}
 			{#each sides as side (side)}
 				{#if sides.length > 1}
-					<span class="tiles-side" aria-hidden="true">{SIDE_LABELS[side]}</span>
+					<span class="tiles-side" aria-hidden="true"
+						>{ui(SIDE_LABELS[side])}</span
+					>
 				{/if}
 				<!-- Each tile is a small painting of its style (raw preview
 				hexes: the tokens only resolve for the active theme). -->
 				<div
 					class="theme-tiles"
 					role="group"
-					aria-label="{SIDE_LABELS[side]} style"
+					aria-label={ui("{0} style", ui(SIDE_LABELS[side]))}
 				>
 					{#each stylesFor(side) as style (`${side}-${style}`)}
 						<button
@@ -133,7 +139,7 @@
 							class="theme-tile"
 							data-tile="{side}-{style}"
 							aria-pressed={currentFor(side) === style}
-							title={meta(side, style)[1]}
+							title={ui(meta(side, style)[1])}
 							onclick={() => apply(pickSchemeStyle(choice, side, style))}
 						>
 							<span class="theme-preview" aria-hidden="true">
@@ -143,15 +149,19 @@
 								<span class="tp-line tp-short"></span>
 								<span class="tp-composer"></span>
 							</span>
-							<span class="theme-name">{meta(side, style)[0]}</span>
+							<span class="theme-name">{ui(meta(side, style)[0])}</span>
 						</button>
 					{/each}
 				</div>
 			{/each}
 		{/snippet}
 	</SettingRow>
-	<SettingRow name="My msg color" layout="stacked">
-		<div class="segmented swatches" role="radiogroup" aria-label="My msg color">
+	<SettingRow name={ui("My msg color")} layout="stacked">
+		<div
+			class="segmented swatches"
+			role="radiogroup"
+			aria-label={ui("My msg color")}
+		>
 			{#each OWN_INK_CHOICES as choice (choice)}
 				<button
 					type="button"
@@ -159,17 +169,21 @@
 					aria-checked={settings.ownInk === choice}
 					class:selected={settings.ownInk === choice}
 					title={choice === "off"
-						? "No color on my messages"
-						: `Color my messages ${choice}`}
+						? ui("No color on my messages")
+						: ui(
+								"Color my messages {0}",
+								ui(OWN_INK_LABELS[choice]).toLowerCase()
+							)}
 					onclick={() => (settings.ownInk = choice)}
-					><span class="dot" data-choice={choice} aria-hidden="true"
-					></span>{OWN_INK_LABELS[choice]}</button
+					><span class="dot" data-choice={choice} aria-hidden="true"></span>{ui(
+						OWN_INK_LABELS[choice]
+					)}</button
 				>
 			{/each}
 		</div>
 	</SettingRow>
 	<label class="check">
 		<input type="checkbox" bind:checked={settings.ownBubble} />
-		<span>Background on my msgs</span>
+		<span>{ui("Background on my msgs")}</span>
 	</label>
 </section>

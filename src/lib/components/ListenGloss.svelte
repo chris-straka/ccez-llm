@@ -4,6 +4,7 @@ alone until asked. Nothing translates before the fold opens: opening it
 asks for this clip's translation, shows it running, and offers Try
 again if it failed. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { ClipState } from "$lib/listen";
 
 	interface Props {
@@ -37,23 +38,23 @@ again if it failed. -->
 					d="M6.8 3.5c-.4 2.2-1.8 4.3-4.3 5.6"
 				/><path d="M8.5 14l2.75-6.5L14 14M9.4 12h3.7" /></svg
 			>
-			English
+			{ui("English")}
 		</button>
 		{#if open}
 			<div class="card">
 				{#if clip.grade === "pending"}
-					<span class="shimmer" aria-label="Translating"></span>
+					<span class="shimmer" aria-label={ui("Translating")}></span>
 					<span class="shimmer short" aria-hidden="true"></span>
 				{:else if clip.grade === "error"}
 					<p class="line">
-						No translation ·
+						{ui("No translation ·")}
 						<button
 							type="button"
 							class="link"
 							onclick={(e) => {
 								e.stopPropagation();
 								regrade();
-							}}>Try again</button
+							}}>{ui("Try again")}</button
 						>
 					</p>
 				{:else if clip.translation}

@@ -3,6 +3,7 @@ channels with their recent videos, YouTube search for channels and
 videos with a "has audio in my language" filter, and one tap to add a
 channel or start a video. State lives in `ListenMode`. -->
 <script lang="ts">
+	import { ui, languageInText } from "$lib/ui.svelte";
 	import {
 		availabilityLabel,
 		channelLabel,
@@ -86,18 +87,23 @@ channel or start a video. State lives in `ListenMode`. -->
 			<span class="video-meta">
 				{v.channel}{v.duration ? ` · ${formatDuration(v.duration)}` : ""}
 				{#if mode.starting === v.id}
-					· <span class="busy">Loading…</span>
+					· <span class="busy">{ui("Loading…")}</span>
 				{:else if info}
-					· <span class:avail={ok}>{availabilityLabel(info, langName)}</span>
+					· <span class:avail={ok}
+						>{ui(
+							availabilityLabel(info, "{0}"),
+							languageInText(langName)
+						)}</span
+					>
 				{:else if probing}
-					· <span class="busy">checking…</span>
+					· <span class="busy">{ui("checking…")}</span>
 				{/if}
 			</span>
 		</span>
 	</button>
 {/snippet}
 
-<section class="listen-panel" aria-label="Listen">
+<section class="listen-panel" aria-label={ui("Listen")}>
 	<div class="search">
 		<span class="box">
 			<svg class="glass" viewBox="0 0 16 16" aria-hidden="true"
@@ -107,18 +113,18 @@ channel or start a video. State lives in `ListenMode`. -->
 				bind:this={searchBox}
 				type="search"
 				placeholder={mode.searchKind === "channel"
-					? "Find a channel"
-					: "Find a video by name or topic"}
+					? ui("Find a channel")
+					: ui("Find a video by name or topic")}
 				bind:value={() => mode.query, (v: string) => mode.setQuery(v)}
 				onkeydown={onSearchKey}
-				aria-label="Search YouTube"
+				aria-label={ui("Search YouTube")}
 			/>
 			{#if mode.query}
 				<button
 					type="button"
 					class="clear"
-					aria-label="Clear search"
-					title="Clear (Esc)"
+					aria-label={ui("Clear search")}
+					title={ui("Clear (Esc)")}
 					onclick={() => {
 						mode.setQuery("");
 						searchBox?.focus();
@@ -130,38 +136,38 @@ channel or start a video. State lives in `ListenMode`. -->
 				</button>
 			{/if}
 		</span>
-		<div class="kinds" role="radiogroup" aria-label="Search for">
+		<div class="kinds" role="radiogroup" aria-label={ui("Search for")}>
 			<button
 				type="button"
 				role="radio"
 				aria-checked={mode.searchKind === "video"}
-				onclick={() => setKind("video")}>Videos</button
+				onclick={() => setKind("video")}>{ui("Videos")}</button
 			>
 			<button
 				type="button"
 				role="radio"
 				aria-checked={mode.searchKind === "channel"}
-				onclick={() => setKind("channel")}>Channels</button
+				onclick={() => setKind("channel")}>{ui("Channels")}</button
 			>
 		</div>
 		<button
 			type="button"
 			class="close search-close"
-			aria-label="Close"
+			aria-label={ui("Close")}
 			onclick={onClose}>×</button
 		>
 	</div>
 	<label class="filter">
 		<input type="checkbox" bind:checked={mode.onlyAvailable} />
-		Only with {langName} audio
+		{ui("Only with {0} audio", languageInText(langName))}
 	</label>
 
 	{#if mode.error}
-		<p class="error" role="alert">{mode.error}</p>
+		<p class="error" role="alert">{ui(mode.error)}</p>
 	{/if}
 
 	{#if mode.searching}
-		<p class="quiet">Searching…</p>
+		<p class="quiet">{ui("Searching…")}</p>
 	{:else if mode.results}
 		<div class="results">
 			{#each mode.shownResults() as r (r.id)}
@@ -185,12 +191,14 @@ channel or start a video. State lives in `ListenMode`. -->
 							<span class="channel-name">{r.title}</span>
 							<span class="video-meta">
 								{#if view?.status === "ready"}
-									{channelLabel(mode.channelVideos(r.id), langName) ||
-										"no videos"}
+									{ui(
+										channelLabel(mode.channelVideos(r.id), "{0}"),
+										languageInText(langName)
+									) || ui("no videos")}
 								{:else if view?.status === "error"}
-									{view.error}
+									{ui(view.error)}
 								{:else}
-									<span class="busy">checking…</span>
+									<span class="busy">{ui("checking…")}</span>
 								{/if}
 							</span>
 						</span>
@@ -200,21 +208,23 @@ channel or start a video. State lives in `ListenMode`. -->
 							disabled={mode.hasChannel(r.id)}
 							onclick={() => mode.addChannel({ url: r.id, name: r.title })}
 						>
-							{mode.hasChannel(r.id) ? "Added" : "Add"}
+							{mode.hasChannel(r.id) ? ui("Added") : ui("Add")}
 						</button>
 					</div>
 				{/if}
 			{:else}
-				<p class="quiet">Nothing with {langName} audio there.</p>
+				<p class="quiet">
+					{ui("Nothing with {0} audio there.", languageInText(langName))}
+				</p>
 			{/each}
 		</div>
 	{/if}
 
-	<h3>Your channels</h3>
+	<h3>{ui("Your channels")}</h3>
 	{#if channels.length === 0}
 		<p class="no-channels">
 			<span aria-hidden="true">🎬</span>
-			Search for a channel you watch, then add it here.
+			{ui("Search for a channel you watch, then add it here.")}
 		</p>
 	{/if}
 	{#each channels as c (c.url)}
@@ -235,9 +245,9 @@ channel or start a video. State lives in `ListenMode`. -->
 					class="fold"
 					aria-expanded={!c.folded}
 					aria-label={c.folded
-						? `Show ${c.name}'s videos`
-						: `Fold ${c.name}'s videos`}
-					title="Fold (F)"
+						? ui("Show {0}'s videos", c.name)
+						: ui("Fold {0}'s videos", c.name)}
+					title={ui("Fold (F)")}
 					onclick={() => mode.toggleFold(c.url)}
 				>
 					<svg class:open={!c.folded} viewBox="0 0 16 16" aria-hidden="true"
@@ -248,19 +258,22 @@ channel or start a video. State lives in `ListenMode`. -->
 					<span class="channel-name">{view?.page?.name ?? c.name}</span>
 					<span class="video-meta">
 						{#if view?.status === "ready"}
-							{channelLabel(mode.channelVideos(c.url), langName)}
+							{ui(
+								channelLabel(mode.channelVideos(c.url), "{0}"),
+								languageInText(langName)
+							)}
 						{:else if view?.status === "error"}
-							{view.error}
+							{ui(view.error)}
 						{:else}
-							<span class="busy">checking…</span>
+							<span class="busy">{ui("checking…")}</span>
 						{/if}
 					</span>
 				</span>
 				<button
 					type="button"
 					class="remove"
-					aria-label={`Remove ${c.name}`}
-					title="Remove from your channels"
+					aria-label={ui("Remove {0}", c.name)}
+					title={ui("Remove from your channels")}
 					onclick={() => mode.removeChannel(c.url)}>×</button
 				>
 			</div>

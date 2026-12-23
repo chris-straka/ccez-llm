@@ -14,14 +14,14 @@ test("fallback language never shows English headlines", async ({ page }) => {
 	await expect(list).toBeVisible();
 	await list.getByRole("menuitem", { name: "Danish" }).click();
 	// A desktop pick only sets the language; News opens the panel.
-	await page.locator('.study-modes button[aria-label="News"]').click();
+	await page.locator('.study-modes button[aria-label="Nyheder"]').click();
 	const panel = page.locator(".news-panel");
 	await expect(panel).toBeVisible({ timeout: 10_000 });
 	// Fallback regions translate; the English note is gone. No
 	// shell in the preview: the honest state, not headlines.
 	await expect(panel).not.toContainText("headlines in English");
-	await expect(panel).toContainText("needs the app shell");
-	await panel.getByRole("button", { name: "Close news" }).click();
+	await expect(panel).toContainText("Åbn appen for at læse nyheder");
+	await panel.getByRole("button", { name: "Luk nyheder" }).click();
 	await expect(panel).toHaveCount(0);
 });
 
@@ -44,7 +44,7 @@ test.describe("mock shell feed", () => {
 		await expect(stage).toBeVisible();
 		await expect(stage).toContainText(MOCK_TITLE_MISS);
 		await expect(panel.locator("button.news-pick")).toHaveCount(0);
-		await expect(stage.getByRole("group", { name: "Level" })).toBeVisible();
+		await expect(stage.getByRole("group", { name: "Niveau" })).toBeVisible();
 		await stage.getByRole("button", { name: "C1" }).click();
 		await expect(stage.getByRole("button", { name: "C1" })).toHaveAttribute(
 			"aria-pressed",
@@ -54,16 +54,16 @@ test.describe("mock shell feed", () => {
 		// both kinds pick a length (its words follow the kind). No
 		// "Article ready" line once the fetch lands.
 		await expect(
-			stage.getByRole("button", { name: "Start conversation" })
+			stage.getByRole("button", { name: "Lancer la conversation" })
 		).toBeVisible();
-		await expect(stage.getByRole("group", { name: "Length" })).toBeVisible();
-		await expect(stage).toContainText("about 250 words");
+		await expect(stage.getByRole("group", { name: "Longueur" })).toBeVisible();
+		await expect(stage).toContainText("environ 250 mots");
 		await expect(stage).not.toContainText("Article ready");
-		await stage.getByRole("button", { name: "Summary", exact: true }).click();
-		await expect(stage.getByRole("group", { name: "Length" })).toBeVisible();
-		await expect(stage).toContainText("about 200 words");
+		await stage.getByRole("button", { name: "Résumé", exact: true }).click();
+		await expect(stage.getByRole("group", { name: "Longueur" })).toBeVisible();
+		await expect(stage).toContainText("environ 200 mots");
 		await expect(
-			stage.getByRole("button", { name: "Start summary" })
+			stage.getByRole("button", { name: "Créer le résumé" })
 		).toBeVisible();
 		// Esc takes the story back out; headlines return.
 		await page.keyboard.press("Escape");
@@ -142,10 +142,10 @@ test.describe("news session tag controls", () => {
 		await page.goto("/");
 		const tag = page.locator("article.user .news-launch");
 		await expect(tag).toBeVisible({ timeout: 60_000 });
-		await tag.getByRole("button", { name: /B2 Upper intermediate/ }).click();
+		await tag.getByRole("button", { name: /B2 Intermédiaire avancé/ }).click();
 		await tag.getByRole("menuitemradio", { name: /B1/ }).click();
 		// Everything below the tag is replaced by a fresh opener.
-		await expect(tag).toContainText("B1 Intermediate");
+		await expect(tag).toContainText("B1 Intermédiaire");
 		await expect(page.locator("article")).toHaveCount(2, { timeout: 30_000 });
 		await expect(page.locator(".messages")).not.toContainText(
 			"Deuxième réponse."
@@ -159,7 +159,7 @@ test.describe("news session tag controls", () => {
 		// Undo puts the old level and replies back.
 		await page.locator(".toast").click();
 		await expect(page.locator(".messages")).toContainText("Deuxième réponse.");
-		await expect(tag).toContainText("B2 Upper intermediate");
+		await expect(tag).toContainText("B2 Intermédiaire avancé");
 		await expect(tag.getByRole("button", { name: /^Article at/ })).toHaveCount(
 			0
 		);

@@ -25,7 +25,7 @@ test("a double-click on half a hyphenated word annotates the whole word", async 
 	await expect
 		.poll(() => page.evaluate(() => getSelection()?.toString()))
 		.toBe("porte-parole");
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
+	await page.locator('.sel-menu button:has-text("Annoter")').click();
 	const pop = page.locator(".ann-pop.note.placed");
 	await expect(pop.locator("textarea")).toBeFocused();
 	await page.keyboard.type("x");

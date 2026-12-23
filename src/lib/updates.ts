@@ -1,3 +1,4 @@
+import { formatText } from "./ui-format";
 // Update routing: the Tauri auto-updater is desktop-only, so on Android
 // "check for updates" means opening the latest release page for the newest
 // APK (/releases/latest redirects to the newest tagged release, not the
@@ -139,19 +140,26 @@ export type UpdatePhase =
 	| { stage: "installing" }
 	| { stage: "restarting" };
 
-export function updateButtonLabel(phase: UpdatePhase): string {
+export function updateButtonLabel(
+	phase: UpdatePhase,
+	format = formatText
+): string {
 	switch (phase.stage) {
 		case "checking":
-			return "Checking…";
+			return format("Checking…");
 		case "downloading":
-			if (phase.total === null || phase.total <= 0) return "Downloading…";
-			return `Downloading… ${Math.min(99, Math.round((phase.received / phase.total) * 100))}%`;
+			if (phase.total === null || phase.total <= 0)
+				return format("Downloading…");
+			return format(
+				"Downloading… {0}%",
+				Math.min(99, Math.round((phase.received / phase.total) * 100))
+			);
 		case "installing":
-			return "Installing…";
+			return format("Installing…");
 		case "restarting":
-			return "Restarting…";
+			return format("Restarting…");
 		case "idle":
-			return "Check for updates";
+			return format("Check for updates");
 	}
 }
 

@@ -19,10 +19,10 @@ test("correction mode diffs under the user message and hides the block", async (
 	await expect(toggle).toBeVisible();
 	await expect(toggle).toHaveAttribute("aria-pressed", "false");
 	// Named in words on desktop: a bare pencil read as a mystery.
-	await expect(toggle).toHaveText("Correct");
+	await expect(toggle).toHaveText("Corriger");
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-pressed", "true");
-	await expect(toggle).toHaveText("Correcting");
+	await expect(toggle).toHaveText("Correction active");
 	await page.locator(".ta-input").click();
 	await page.keyboard.type("Je vais au le parc");
 	await page.keyboard.press("Enter");
@@ -41,7 +41,7 @@ test("correction mode diffs under the user message and hides the block", async (
 	// The corrected word annotates like any text: menu, box, filing.
 	await diff.locator(".corr-ins").dblclick();
 	await expect(page.locator(".sel-menu")).toBeVisible();
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
+	await page.locator('.sel-menu button:has-text("Annoter")').click();
 	await expect(page.locator(".ann-pop")).toBeVisible({ timeout: 10_000 });
 	await page.keyboard.type("why grand?");
 	await page.keyboard.press("Enter");

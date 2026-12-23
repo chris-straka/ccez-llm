@@ -1,3 +1,4 @@
+import { formatText } from "./ui-format";
 /**
  * The dictionary manager's model: which pack each menu language reads,
  * the packs grouped like the language menus, and each pack's tile
@@ -149,9 +150,15 @@ export function dictOutdated(
 /** "7 of 49 downloaded · 419 MB" or "None downloaded yet". */
 export function dictSummary(
 	installed: readonly InstalledDictionary[],
-	total: number
+	total: number,
+	format = formatText
 ): string {
-	if (installed.length === 0) return "None downloaded yet";
+	if (installed.length === 0) return format("None downloaded yet");
 	const bytes = installed.reduce((n, d) => n + d.bytes, 0);
-	return `${installed.length} of ${total} downloaded · ${dictSize(bytes)}`;
+	return format(
+		"{0} of {1} downloaded · {2}",
+		installed.length,
+		total,
+		dictSize(bytes)
+	);
 }

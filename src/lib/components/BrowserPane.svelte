@@ -4,6 +4,7 @@ view laid over `.page`, which this component measures every frame and
 reports to the controller. While the page hides (the divider moving,
 something of the app's over it), its snapshot fills `.page`. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { onDestroy } from "svelte";
 	import type { BrowserPane } from "$lib/browser-pane.svelte";
 	import {
@@ -292,7 +293,7 @@ something of the app's over it), its snapshot fills `.page`. -->
 	class:dragging={dragged !== null}
 	style:width="{width}px"
 	bind:this={el}
-	aria-label="Browser"
+	aria-label={ui("Browser")}
 >
 	{#if !expanded}
 		<!-- A window splitter: a focusable separator (arrows move it). -->
@@ -301,7 +302,7 @@ something of the app's over it), its snapshot fills `.page`. -->
 			class="divider"
 			role="separator"
 			aria-orientation="vertical"
-			aria-label="Resize the browser"
+			aria-label={ui("Resize the browser")}
 			aria-valuenow={Math.round((width / Math.max(1, room)) * 100)}
 			tabindex="0"
 			onpointerdown={dividerDown}
@@ -329,7 +330,7 @@ something of the app's over it), its snapshot fills `.page`. -->
 					data-tab={t.id}
 					role="tab"
 					aria-selected={t.id === pane.active}
-					title={t.url === "about:blank" ? "New tab" : t.url}
+					title={t.url === "about:blank" ? ui("New tab") : t.url}
 					onpointerdown={(e) => tabDown(e, t.id)}
 					onpointermove={tabMove}
 					onpointerup={tabUp}
@@ -357,11 +358,13 @@ something of the app's over it), its snapshot fills `.page`. -->
 							>{@render icon("globe")}</span
 						>
 					{/if}
-					<span class="name">{tabLabel(t)}</span>
+					<span class="name"
+						>{t.url === "about:blank" ? ui("New tab") : tabLabel(t)}</span
+					>
 					<button
 						type="button"
 						class="x"
-						aria-label="Close tab"
+						aria-label={ui("Close tab")}
 						onclick={() => pane.closeTab(t.id)}>{@render icon("close")}</button
 					>
 				</div>
@@ -371,14 +374,14 @@ something of the app's over it), its snapshot fills `.page`. -->
 		<button
 			type="button"
 			class="plus"
-			aria-label="New tab"
+			aria-label={ui("New tab")}
 			onclick={() => pane.newTab()}>{@render icon("plus")}</button
 		>
 		<button
 			type="button"
 			class="tool"
-			aria-label={expanded ? "Show the chat" : "Expand the browser"}
-			title={expanded ? "Show the chat" : "Expand"}
+			aria-label={expanded ? ui("Show the chat") : ui("Expand the browser")}
+			title={expanded ? ui("Show the chat") : ui("Expand")}
 			onclick={() =>
 				// Too narrow for both: the chat comes back by closing the pane (its tabs stay).
 				fit.expanded ? pane.close() : pane.setExpanded(!pane.expanded)}
@@ -387,8 +390,8 @@ something of the app's over it), its snapshot fills `.page`. -->
 		<button
 			type="button"
 			class="tool"
-			aria-label="Close the browser"
-			title="Close"
+			aria-label={ui("Close the browser")}
+			title={ui("Close")}
 			onclick={() => pane.close()}>{@render icon("close")}</button
 		>
 	</div>
@@ -397,21 +400,21 @@ something of the app's over it), its snapshot fills `.page`. -->
 		<button
 			type="button"
 			class="tool"
-			aria-label="Back"
+			aria-label={ui("Back")}
 			disabled={!tab?.back}
 			onclick={() => pane.back()}>{@render icon("back")}</button
 		>
 		<button
 			type="button"
 			class="tool"
-			aria-label="Forward"
+			aria-label={ui("Forward")}
 			disabled={!tab?.forward}
 			onclick={() => pane.forward()}>{@render icon("forward")}</button
 		>
 		<button
 			type="button"
 			class="tool"
-			aria-label={tab?.loading ? "Stop" : "Reload"}
+			aria-label={tab?.loading ? ui("Stop") : ui("Reload")}
 			disabled={blank}
 			onclick={() => pane.reload()}
 			>{@render icon(tab?.loading ? "stop" : "reload")}</button
@@ -422,30 +425,30 @@ something of the app's over it), its snapshot fills `.page`. -->
 					bind:this={findInput}
 					type="search"
 					spellcheck="false"
-					aria-label="Find in page"
-					placeholder="Find in page"
+					aria-label={ui("Find in page")}
+					placeholder={ui("Find in page")}
 					bind:value={findText}
 					oninput={() => void findNext()}
 					onkeydown={findKey}
 				/>
-				{#if findMiss}<span class="miss">Not found</span>{/if}
+				{#if findMiss}<span class="miss">{ui("Not found")}</span>{/if}
 			</label>
 			<button
 				type="button"
 				class="tool"
-				aria-label="Previous match"
+				aria-label={ui("Previous match")}
 				onclick={() => void findNext(true)}>{@render icon("up")}</button
 			>
 			<button
 				type="button"
 				class="tool"
-				aria-label="Next match"
+				aria-label={ui("Next match")}
 				onclick={() => void findNext()}>{@render icon("down")}</button
 			>
 			<button
 				type="button"
 				class="tool"
-				aria-label="Close find"
+				aria-label={ui("Close find")}
 				onclick={() => {
 					finding = false;
 					findMiss = false;
@@ -456,7 +459,7 @@ something of the app's over it), its snapshot fills `.page`. -->
 			<label class="url" class:editing>
 				{#if !editing && url && !blank}
 					<span class="shown" aria-hidden="true">
-						{#if url.insecure}<span class="warn">Not secure</span>{/if}
+						{#if url.insecure}<span class="warn">{ui("Not secure")}</span>{/if}
 						<span class="host">{url.host}</span><span class="rest"
 							>{url.rest}</span
 						>
@@ -467,8 +470,8 @@ something of the app's over it), its snapshot fills `.page`. -->
 					type="text"
 					spellcheck="false"
 					autocomplete="off"
-					aria-label="Address"
-					placeholder={editing || blank ? "Search or address" : ""}
+					aria-label={ui("Address")}
+					placeholder={editing || blank ? ui("Search or address") : ""}
 					value={editing ? draft : ""}
 					oninput={(e) => (draft = e.currentTarget.value)}
 					onfocus={() => !editing && edit()}
@@ -479,8 +482,8 @@ something of the app's over it), its snapshot fills `.page`. -->
 			<button
 				type="button"
 				class="tool"
-				aria-label="Annotate the selection"
-				title="Annotate the selection ({annotateKey})"
+				aria-label={ui("Annotate the selection")}
+				title={ui("Annotate the selection ({0})", annotateKey)}
 				disabled={blank}
 				onclick={annotate}>{@render icon("annotate")}</button
 			>
@@ -499,11 +502,11 @@ something of the app's over it), its snapshot fills `.page`. -->
 	>
 		{#if tab?.failed}
 			<div class="failed">
-				<p>Couldn't open {url?.host || "this page"}</p>
+				<p>{ui("Couldn't open {0}", url?.host || ui("this page"))}</p>
 				<button
 					type="button"
 					class="again"
-					onclick={() => tab && pane.go(tab.url)}>Try again</button
+					onclick={() => tab && pane.go(tab.url)}>{ui("Try again")}</button
 				>
 			</div>
 		{:else if pane.still}

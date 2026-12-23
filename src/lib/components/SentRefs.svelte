@@ -8,6 +8,7 @@ popOpen toggles here, the draft and its focus live here. The
 `article` alignment rules stay global until the article itself
 extracts (it renders paged for now). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsgId } from "$lib/chat";
 	import type { AnnotationRef } from "$lib/annotation-block";
 	import { annotationCountLabel } from "$lib/annotations";
@@ -71,8 +72,8 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 		type="button"
 		class="ann-refs-pill"
 		aria-label={sentRefs.refs.length === 1
-			? "1 annotation"
-			: `${sentRefs.refs.length} annotations`}
+			? ui("1 annotation")
+			: ui("{0} annotations", sentRefs.refs.length)}
 		aria-expanded={popOpen === msgId}
 		onclick={() => (popOpen = popOpen === msgId ? null : msgId)}
 	>
@@ -87,11 +88,11 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 				<button
 					type="button"
 					class="ann-refs-clear"
-					title="Remove every baked annotation from this message"
-					aria-label="Clear all sent annotations"
+					title={ui("Remove every baked annotation from this message")}
+					aria-label={ui("Clear all sent annotations")}
 					onclick={() => actions.clearAll()}
 				>
-					Clear all
+					{ui("Clear all")}
 				</button>
 			</div>
 		{/if}
@@ -109,7 +110,7 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 					<button
 						type="button"
 						class="ann-refs-quote"
-						title="Jump to this annotation in the chat"
+						title={ui("Jump to this annotation in the chat")}
 						onclick={() => actions.quoteClick(ref.quote, ref.n)}
 					>
 						“{ref.quote}”
@@ -123,7 +124,10 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 							class="ann-refs-input"
 							bind:this={editBox}
 							bind:value={editDraft}
-							aria-label="Edit note {ref.n}. Enter saves, Escape cancels."
+							aria-label={ui(
+								"Edit note {0}. Enter saves, Escape cancels.",
+								ref.n
+							)}
 							onkeydown={(e) => {
 								if (e.key === "Enter" && !isImeKey(e)) {
 									e.preventDefault();
@@ -141,21 +145,21 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 						class="ann-refs-edit-btn"
 						onclick={() => actions.saveEdit()}
 					>
-						Save
+						{ui("Save")}
 					</button>
 					<button
 						type="button"
 						class="ann-refs-edit-btn"
 						onclick={() => actions.cancelEdit()}
 					>
-						Cancel
+						{ui("Cancel")}
 					</button>
 				{:else}
 					<button
 						type="button"
 						class="ann-refs-copy"
-						title="Copy annotation"
-						aria-label="Copy annotation {ref.n}"
+						title={ui("Copy annotation")}
+						aria-label={ui("Copy annotation {0}", ref.n)}
 						onclick={() => actions.copy(ref.quote, ref.comment)}
 					>
 						<ActionIcon kind="copy" />
@@ -168,8 +172,8 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 							type="button"
 							class="ann-refs-pencil"
 							data-refs-pencil={ref.n}
-							title="Edit note"
-							aria-label="Edit note {ref.n}"
+							title={ui("Edit note")}
+							aria-label={ui("Edit note {0}", ref.n)}
 							onclick={() => actions.startEdit(ref)}
 						>
 							<ActionIcon kind="pencil" />

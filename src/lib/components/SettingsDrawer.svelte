@@ -7,6 +7,7 @@ double-click to close, inert while shut), the fixed-width inner, and
 their surfaces. The panel node crosses as $bindable (page focus
 bookkeeping reads it). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { AppSettings } from "$lib/settings";
 	import type { VoiceLangFollow } from "$lib/voiceTiers";
 	import SettingsPanel from "./SettingsPanel.svelte";
@@ -60,7 +61,7 @@ bookkeeping reads it). -->
 	class:closed={!open}
 	bind:this={panelEl}
 	data-fade-scroll
-	aria-label="Settings"
+	aria-label={ui("Settings")}
 	inert={!open}
 	ondblclick={(e) => {
 		// Open space only: the tap must land on the panel's own

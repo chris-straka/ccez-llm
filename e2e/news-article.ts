@@ -103,5 +103,5 @@ export async function openFrenchNews(page: Page): Promise<void> {
 		.locator(".lang-list")
 		.getByRole("menuitem", { name: "French" })
 		.click();
-	await page.locator('.study-modes button[aria-label="News"]').click();
+	await page.locator('.study-modes button[aria-label="Actualités"]').click();
 }

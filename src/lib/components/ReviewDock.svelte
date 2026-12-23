@@ -6,6 +6,7 @@ markup and its surfaces (Svelte scoping binds the CSS to this
 markup). No inline editor lives here: the pencil opens the edit
 card, which rewords and re-asks at once. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		annotationCountLabel,
 		type Annotation,
@@ -51,16 +52,21 @@ answer. -->
 		type="button"
 		class="ann-pill"
 		bind:this={pillEl}
-		title="Review annotations"
+		title={ui("Review annotations")}
 		aria-label={items.length === 1
-			? "1 annotation"
-			: `${items.length} annotations`}
+			? ui("1 annotation")
+			: ui("{0} annotations", items.length)}
 		aria-expanded={open}
 		onclick={actions.toggle}
 	>
 		{annotationCountLabel(items.length)}
 	</button>
-	<div class="review" role="dialog" aria-label="Annotations" data-fade-scroll>
+	<div
+		class="review"
+		role="dialog"
+		aria-label={ui("Annotations")}
+		data-fade-scroll
+	>
 		{#each items as ann, i (ann.id)}
 			{@const n = (numberOf?.(ann) ?? i + 1) - 1}
 			<!-- Only the quote navigates: one jump per
@@ -75,11 +81,11 @@ answer. -->
 						class="review-quote"
 						class:annotated={ann.answer !== undefined}
 						title={ann.answer !== undefined
-							? "Annotated text — jump to it in the chat"
-							: "Jump to this annotation in the chat"}
+							? ui("Annotated text — jump to it in the chat")
+							: ui("Jump to this annotation in the chat")}
 						aria-label={ann.answer !== undefined
-							? `Annotated text ${n + 1}: ${ann.quote}`
-							: `Jump to annotation ${n + 1}`}
+							? ui("Annotated text {0}: {1}", n + 1, ann.quote)
+							: ui("Jump to annotation {0}", n + 1)}
 						onclick={() => actions.quote(ann)}
 					>
 						“{ann.quote}”
@@ -87,8 +93,8 @@ answer. -->
 					<button
 						type="button"
 						class="review-copy"
-						title="Copy annotation"
-						aria-label="Copy annotation {n + 1}"
+						title={ui("Copy annotation")}
+						aria-label={ui("Copy annotation {0}", n + 1)}
 						onclick={() => actions.copy(ann.quote, ann.comment)}
 					>
 						<ActionIcon kind="copy" />
@@ -96,8 +102,8 @@ answer. -->
 					<button
 						type="button"
 						class="review-del"
-						aria-label="Delete annotation {n + 1}"
-						title="Delete annotation"
+						aria-label={ui("Delete annotation {0}", n + 1)}
+						title={ui("Delete annotation")}
 						onclick={() => actions.remove(ann.id)}
 					>
 						<ActionIcon kind="close" />
@@ -113,8 +119,10 @@ answer. -->
 						<button
 							type="button"
 							class="review-pencil"
-							title="Edit this annotation's question (saving re-asks at once)"
-							aria-label="Edit annotation {n + 1}"
+							title={ui(
+								"Edit this annotation's question (saving re-asks at once)"
+							)}
+							aria-label={ui("Edit annotation {0}", n + 1)}
 							onclick={() => actions.editOrange(ann.id)}
 						>
 							<ActionIcon kind="pencil" />

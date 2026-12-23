@@ -3,6 +3,7 @@ their sources, and every library it ships (JavaScript and Rust, from
 the generated list) behind a filter. Opened from Settings; the page
 renders it and gives Escape to it first. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { onMount } from "svelte";
 	import {
 		APP_LICENSE,
@@ -48,18 +49,18 @@ renders it and gives Escape to it first. -->
 </script>
 
 <Modal
-	label="Licenses"
+	label={ui("Licenses")}
 	labelledby="licenses-heading"
 	veilClass="dict-veil"
 	cardClass="dict-modal"
 	onVeilClick={veilClick}
 >
 	<div class="lic-head">
-		<h2 id="licenses-heading">Licenses</h2>
+		<h2 id="licenses-heading">{ui("Licenses")}</h2>
 		<button
 			type="button"
 			class="lic-close"
-			aria-label="Close licenses"
+			aria-label={ui("Close licenses")}
 			onclick={onClose}
 		>
 			<ActionIcon kind="close" />
@@ -72,7 +73,7 @@ renders it and gives Escape to it first. -->
 	</section>
 
 	<section class="lic-group">
-		<h3>Data and fonts</h3>
+		<h3>{ui("Data and fonts")}</h3>
 		<ul class="lic-data">
 			{#each DATA_CREDITS as credit (credit.name)}
 				<li>
@@ -87,24 +88,24 @@ renders it and gives Escape to it first. -->
 
 	<section class="lic-group">
 		<div class="lic-libs-head">
-			<h3>Libraries</h3>
+			<h3>{ui("Libraries")}</h3>
 			<input
 				type="search"
 				class="lic-filter"
 				bind:value={query}
-				placeholder="Filter by name or license"
-				aria-label="Filter libraries"
+				placeholder={ui("Filter by name or license")}
+				aria-label={ui("Filter libraries")}
 				autocomplete="off"
 				spellcheck={false}
 			/>
 		</div>
 		{#if !libraries}
-			<p class="lic-muted">Loading…</p>
+			<p class="lic-muted">{ui("Loading…")}</p>
 		{/if}
 		{#each lists as list (list.label)}
 			<details class="lic-libs" open={query.trim() !== ""}>
 				<summary
-					>{list.label}
+					>{ui(list.label)}
 					<span class="lic-muted">{list.items.length}</span></summary
 				>
 				<ul class="lic-table">

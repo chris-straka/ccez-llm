@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { AppSettings } from "$lib/settings";
 	import { langNameForTag } from "$lib/languages";
 	import { tauriBackendAvailable } from "$lib/secrets";
@@ -82,8 +83,8 @@
 	/** macOS lists only premium and enhanced voices; the rest list all. */
 	const noVoicesNote = $derived(
 		androidUI || isWindowsShell || isLinuxShell
-			? `No ${voiceLangTag} voices installed.`
-			: `No premium or enhanced ${voiceLangTag} voices installed.`
+			? ui("No {0} voices installed.", voiceLangTag)
+			: ui("No premium or enhanced {0} voices installed.", voiceLangTag)
 	);
 	/** Linux and iOS have no voice settings page the app can open. */
 	const canOpenSetup = $derived(
@@ -107,7 +108,7 @@
 	when the name is unknown). */
 	function langTagLabel(tag: string): string {
 		const name = langNameForTag(tag);
-		return name === tag ? tag : `${name} · ${tag}`;
+		return name === tag ? tag : `${ui(name)} · ${tag}`;
 	}
 	/** Language picker options (desktop and Android share them):
 	follow-chat first, installed engine tags next, the current tag
@@ -141,7 +142,9 @@
 	);
 	/* No appended category: Apple's registry names already carry it
 	("Ava (Premium)"), and Siri's have none to repeat. */
-	const autoLabel = $derived(autoVoice ? `Auto - ${autoVoice.name}` : "Auto");
+	const autoLabel = $derived(
+		autoVoice ? ui("Auto - {0}", autoVoice.name) : ui("Auto")
+	);
 	// A picked voice never reads another language: when the tag moves on
 	// from the saved pick, fall back to Auto instead of a blank field.
 	$effect(() => {
@@ -208,7 +211,9 @@
 				const found = installed.length - before;
 				voiceRefreshNote =
 					found > 0
-						? `Found ${found} new voice${found === 1 ? "" : "s"}.`
+						? found === 1
+							? ui("Found 1 new voice.")
+							: ui("Found {0} new voices.", found)
 						: "Voice list is up to date.";
 			}
 		} finally {
@@ -243,10 +248,10 @@
 	<button
 		type="button"
 		class="voice-refresh"
-		title={refreshingVoices ? "Checking…" : "Check for new voices"}
+		title={refreshingVoices ? ui("Checking…") : ui("Check for new voices")}
 		aria-label={refreshingVoices
-			? "Checking for new voices"
-			: "Check for new voices"}
+			? ui("Checking for new voices")
+			: ui("Check for new voices")}
 		onclick={() => void loadVoices(true)}
 		disabled={refreshingVoices}
 	>
@@ -260,19 +265,19 @@ re-check the picker row would have had. -->
 	{#if note || canOpenSetup}
 		<div class="voice-add">
 			{#if note}
-				<span class="note" role="status">{note}</span>
+				<span class="note" role="status">{ui(note)}</span>
 				{@render refreshButton()}
 			{/if}
 			{#if canOpenSetup}
 				<button
 					type="button"
 					class="set-action"
-					title={setupTitle}
-					onclick={openVoiceSetup}>Add voices</button
+					title={ui(setupTitle)}
+					onclick={openVoiceSetup}>{ui("Add voices")}</button
 				>
 			{/if}
 			{#if voiceSetupError}
-				<span class="note" role="alert">Couldn't open settings.</span>
+				<span class="note" role="alert">{ui("Couldn't open settings.")}</span>
 			{/if}
 		</div>
 	{/if}
@@ -282,7 +287,8 @@ re-check the picker row would have had. -->
 	the language, then its voice. Phones stack each under its name. -->
 	{#if voiceLoadError}
 		<p class="note" role="alert">
-			Couldn't load the voice list: {voiceLoadError}
+			{ui("Couldn't load the voice list:")}
+			{ui(voiceLoadError)}
 		</p>
 		{@render addVoices("")}
 	{:else}
@@ -290,7 +296,7 @@ re-check the picker row would have had. -->
 		Every option names an installed voice (or the follow-chat
 		target), so no tag ever needs typing. -->
 		<SettingRow
-			name="Voice language"
+			name={ui("Voice language")}
 			layout={rowLayout}
 			class="voice-pick"
 			labelId="voice-lang-label{idSuffix}"
@@ -302,7 +308,11 @@ re-check the picker row would have had. -->
 					onchange={(e) => commitLangTag(e.currentTarget.value)}
 				>
 					{#each langOptions as option (option.value)}
-						<option value={option.value}>{option.label}</option>
+						<option value={option.value}
+							>{option.value === follow.tag
+								? ui("Follow chat language ({0})", ui(follow.name))
+								: option.label}</option
+						>
 					{/each}
 				</select>
 			</div>
@@ -311,7 +321,7 @@ re-check the picker row would have had. -->
 			<!-- A row, not a <label>: label clicks yank focus into
 			the select, which fights selecting this text. -->
 			<SettingRow
-				name="System voice ({voiceLangTag})"
+				name={ui("System voice ({0})", voiceLangTag)}
 				layout={rowLayout}
 				class="voice-pick"
 				labelId="system-voice-label{idSuffix}"
@@ -343,16 +353,17 @@ re-check the picker row would have had. -->
 		{/if}
 	{/if}
 	{#if voiceRefreshNote !== ""}
-		<p class="note" role="status">{voiceRefreshNote}</p>
+		<p class="note" role="status">{ui(voiceRefreshNote)}</p>
 	{/if}
 	<!-- The mic toggle lives with the other checkboxes in DefaultsPanel's
 	Messages group, not here under the voice pickers. -->
 {:else if inShell && voiceLoadError && !androidUI}
 	<p class="note" role="alert">
-		System voices are unavailable: {voiceLoadError}
+		{ui("System voices are unavailable:")}
+		{ui(voiceLoadError)}
 	</p>
 {:else if !inShell && !androidUI}
-	<p class="note voice-web">Web voices only in the browser preview.</p>
+	<p class="note voice-web">{ui("Web voices only in the browser preview.")}</p>
 {/if}
 
 <style>

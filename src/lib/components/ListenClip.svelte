@@ -6,6 +6,7 @@ steps sit under the text (`ListenSteps`). The transcript is the
 message body itself (annotatable like any reply); the translation and
 notes fold under it (`ListenGloss`). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		storyboardFrame,
 		type ClipState,
@@ -183,8 +184,8 @@ notes fold under it (`ListenGloss`). -->
 			<button
 				type="button"
 				class="screen"
-				aria-label="The clip's video"
-				title={playOn ? "Pause" : "Play"}
+				aria-label={ui("The clip's video")}
+				title={playOn ? ui("Pause") : ui("Play")}
 				disabled={audioStatus === "error"}
 				onclick={(e) => {
 					e.stopPropagation();
@@ -221,8 +222,8 @@ notes fold under it (`ListenGloss`). -->
 				type="button"
 				class="play"
 				class:on={playOn}
-				aria-label={playOn ? "Pause" : "Play clip"}
-				title="Play · Space over the video"
+				aria-label={playOn ? ui("Pause") : ui("Play clip")}
+				title={ui("Play · Space over the video")}
 				disabled={audioStatus === "error"}
 				onclick={(e) => {
 					e.stopPropagation();
@@ -250,8 +251,8 @@ notes fold under it (`ListenGloss`). -->
 			<button
 				type="button"
 				class="icon restart"
-				aria-label="Play from the start"
-				title="Play from the start"
+				aria-label={ui("Play from the start")}
+				title={ui("Play from the start")}
 				disabled={audioStatus === "error"}
 				onclick={(e) => {
 					e.stopPropagation();
@@ -268,7 +269,7 @@ notes fold under it (`ListenGloss`). -->
 				type="button"
 				class="slow"
 				class:on={here && playing?.slow}
-				title="Slow replay (S)"
+				title={ui("Slow replay (S)")}
 				disabled={audioStatus === "error"}
 				onclick={(e) => {
 					e.stopPropagation();
@@ -283,7 +284,7 @@ notes fold under it (`ListenGloss`). -->
 					max={span.end}
 					step="0.05"
 					value={at ?? span.start}
-					aria-label="Position in the clip"
+					aria-label={ui("Position in the clip")}
 					disabled={audioStatus !== "ready"}
 					style="--fill: {(((at ?? span.start) - span.start) /
 						Math.max(span.end - span.start, 0.01)) *
@@ -296,9 +297,9 @@ notes fold under it (`ListenGloss`). -->
 			<span class="where">
 				{clip.i + 1} / {session.clips.length}
 				{#if audioStatus === "loading"}
-					· <span class="busy">loading audio…</span>
+					· <span class="busy">{ui("loading audio…")}</span>
 				{:else if audioStatus === "error"}
-					· audio didn't load
+					{ui("· audio didn't load")}
 				{/if}
 			</span>
 			{#if screen}
@@ -308,8 +309,8 @@ notes fold under it (`ListenGloss`). -->
 					<button
 						type="button"
 						class="icon"
-						aria-label={volume === 0 ? "Unmute" : "Mute"}
-						title={`Volume ${Math.round(volume * 100)}%`}
+						aria-label={volume === 0 ? ui("Unmute") : ui("Mute")}
+						title={ui("Volume {0}%", Math.round(volume * 100))}
 						onclick={(e) => {
 							e.stopPropagation();
 							if (volume > 0) {
@@ -335,7 +336,7 @@ notes fold under it (`ListenGloss`). -->
 						max="2"
 						step="0.05"
 						value={volume}
-						aria-label="Volume"
+						aria-label={ui("Volume")}
 						style="--fill: {(volume / 2) * 100}%"
 						oninput={(e) => actions.setVolume(Number(e.currentTarget.value))}
 						onchange={(e) => e.currentTarget.blur()}
@@ -346,7 +347,7 @@ notes fold under it (`ListenGloss`). -->
 			<button
 				type="button"
 				class="source"
-				title="Open at {stamp} on YouTube"
+				title={ui("Open at {0} on YouTube", stamp)}
 				onclick={(e) => {
 					e.stopPropagation();
 					actions.openSource(source);
@@ -356,12 +357,12 @@ notes fold under it (`ListenGloss`). -->
 	</div>
 	{#if answered && !clip.skipped && (clip.ops?.length ?? 0) > 0}
 		<!-- A guess typed before guessing left the drill, marked. -->
-		<p class="guess" aria-label="Your guess, marked">
+		<p class="guess" aria-label={ui("Your guess, marked")}>
 			{#each clip.ops ?? [] as op, k (k)}
 				{#if op.kind === "ok"}
 					<span class="w ok">{op.guess}</span>
 				{:else if op.kind === "near"}
-					<span class="w near" title="Heard right; spelled {op.ref}"
+					<span class="w near" title={ui("Heard right; spelled {0}", op.ref)}
 						>{op.guess}</span
 					>
 				{:else if op.kind === "wrong"}
@@ -369,14 +370,16 @@ notes fold under it (`ListenGloss`). -->
 						><s>{op.guess}</s> <span class="fix">{op.ref}</span></span
 					>
 				{:else if op.kind === "missed"}
-					<span class="w missed" title="Missed">{op.ref}</span>
+					<span class="w missed" title={ui("Missed")}>{op.ref}</span>
 				{:else}
 					<span class="w extra"><s>{op.guess}</s></span>
 				{/if}
 			{/each}
 		</p>
 		<p class="verdict">
-			{heardWords === words ? "All of it" : `${heardWords} of ${words} words`}
+			{heardWords === words
+				? ui("All of it")
+				: ui("{0} of {1} words", heardWords, words)}
 		</p>
 	{/if}
 </div>

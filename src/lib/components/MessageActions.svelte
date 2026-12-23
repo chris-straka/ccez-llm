@@ -9,6 +9,7 @@ the row (paged main/article ancestors stay global); the shared
 .error look and .tdots pulse stay paged as globals for their other
 consumers (composer banner, sending indicator). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsg } from "$lib/chat";
 	import type { LocalAid } from "$lib/reading";
 	import {
@@ -96,7 +97,7 @@ cover an off state. -->
 	class="actions"
 	class:compact={folded}
 	role="group"
-	aria-label="Message actions"
+	aria-label={ui("Message actions")}
 	inert={previewing}
 	onmouseleave={actions.releaseRowFocus}
 	onpointerdown={actions.holdOpen}
@@ -112,7 +113,7 @@ cover an off state. -->
 		class="icon-btn"
 		class:folded
 		data-tip={foldTitle}
-		aria-label={folded ? "Unfold this message" : "Fold this message"}
+		aria-label={folded ? ui("Unfold this message") : ui("Fold this message")}
 		onclick={() => actions.toggleFold()}
 	>
 		<ActionIcon kind="fold" />
@@ -120,8 +121,8 @@ cover an off state. -->
 	<button
 		type="button"
 		class="icon-btn"
-		data-tip="Copy as plain text"
-		aria-label="Copy as plain text"
+		data-tip={ui("Copy as plain text")}
+		aria-label={ui("Copy as plain text")}
 		onclick={() => actions.copy()}
 	>
 		<ActionIcon kind="copy" />
@@ -131,8 +132,8 @@ cover an off state. -->
 		<button
 			type="button"
 			class="icon-btn"
-			data-tip="Branch from here"
-			aria-label="Branch from here"
+			data-tip={ui("Branch from here")}
+			aria-label={ui("Branch from here")}
 			onclick={() => actions.branch()}
 		>
 			<ActionIcon kind="branch" />
@@ -153,8 +154,8 @@ cover an off state. -->
 		type="button"
 		class="icon-btn"
 		class:active={speaking}
-		data-tip={speakable ? speakLabel : "No voice for this language"}
-		aria-label={speakable ? speakLabel : "No voice for this language"}
+		data-tip={speakable ? ui(speakLabel) : ui("No voice for this language")}
+		aria-label={speakable ? ui(speakLabel) : ui("No voice for this language")}
 		aria-pressed={speaking}
 		disabled={!speaking && !speakable}
 		onclick={() => {
@@ -170,8 +171,8 @@ cover an off state. -->
 		<button
 			type="button"
 			class="icon-btn"
-			data-tip="Branch from here"
-			aria-label="Branch from here"
+			data-tip={ui("Branch from here")}
+			aria-label={ui("Branch from here")}
 			onclick={() => actions.branch()}
 		>
 			<ActionIcon kind="branch" />
@@ -198,10 +199,10 @@ cover an off state. -->
 					<button
 						type="button"
 						class="aid-btn"
-						data-tip={MODEL_AIDS[aidId]?.revertTip ?? "Show original"}
+						data-tip={ui(MODEL_AIDS[aidId]?.revertTip ?? "Show original")}
 						onclick={() => actions.unpinModelAid()}
 					>
-						{MODEL_AIDS[aidId]?.revert ?? "show original"}
+						{MODEL_AIDS[aidId]?.revert ?? ui("show original")}
 					</button>
 				{:else}
 					{@const aid = MODEL_AIDS[aidId]}
@@ -209,7 +210,7 @@ cover an off state. -->
 						<button
 							type="button"
 							class="aid-btn"
-							data-tip={aid.title}
+							data-tip={ui(aid.title)}
 							disabled={aidVocalizing}
 							aria-busy={aidVocalizing}
 							onclick={() => actions.runModelAid(aidId)}
@@ -251,7 +252,7 @@ cover an off state. -->
 						<button
 							type="button"
 							class="aid-btn"
-							data-tip={LOCAL_AID_ADD_TITLE[localKind]}
+							data-tip={ui(LOCAL_AID_ADD_TITLE[localKind])}
 							onmouseenter={() => actions.peekAid(localKind)}
 							onmouseleave={() => actions.unpeekAid()}
 							onclick={() => actions.pinLocalAid(localKind)}
@@ -276,8 +277,8 @@ cover an off state. -->
 			<button
 				type="button"
 				class="icon-btn"
-				data-tip="Save edit"
-				aria-label="Save edit"
+				data-tip={ui("Save edit")}
+				aria-label={ui("Save edit")}
 				data-commit-edit
 				onclick={() => actions.commitEdit()}
 			>
@@ -287,8 +288,8 @@ cover an off state. -->
 			<button
 				type="button"
 				class="icon-btn"
-				data-tip="Edit"
-				aria-label="Edit this message"
+				data-tip={ui("Edit")}
+				aria-label={ui("Edit this message")}
 				onclick={() => actions.edit()}
 			>
 				<ActionIcon kind="pencil" />
@@ -297,8 +298,8 @@ cover an off state. -->
 		<button
 			type="button"
 			class="icon-btn"
-			data-tip="Rerun"
-			aria-label="Rerun"
+			data-tip={ui("Rerun")}
+			aria-label={ui("Rerun")}
 			onclick={() => actions.rerun()}
 		>
 			<ActionIcon kind="rerun" />
@@ -308,15 +309,15 @@ cover an off state. -->
 		<button
 			type="button"
 			class="icon-btn"
-			data-tip="Retry"
-			aria-label="Retry"
+			data-tip={ui("Retry")}
+			aria-label={ui("Retry")}
 			onclick={() => actions.retry()}
 		>
 			<ActionIcon kind="rerun" />
 		</button>
 	{/if}
 	{#if msg.error && !android}
-		<span class="error">{msg.error}</span>
+		<span class="error">{ui(msg.error)}</span>
 	{/if}
 	<!-- Last in the row, always mounted (hidden when idle) so it
 	never shoves the buttons around. -->
@@ -324,7 +325,7 @@ cover an off state. -->
 		class="speaking-dot"
 		class:on={speaking}
 		role="status"
-		aria-label="Speaking this message"
+		aria-label={ui("Speaking this message")}
 	></span>
 </div>
 

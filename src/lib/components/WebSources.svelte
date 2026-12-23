@@ -6,6 +6,7 @@ through the page's link handler). Only what DeepSeek returned
 (web-sources.ts); the icon is DeepSeek's `site_icon`, else the site's
 own /favicon.ico, else its first letter. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { slide } from "svelte/transition";
 	import type { WebPage, WebSources } from "$lib/web-sources";
 
@@ -32,11 +33,11 @@ own /favicon.ico, else its first letter. -->
 	const countLabel = $derived(
 		count === 0
 			? sources.searches.length === 1
-				? "1 search"
-				: `${sources.searches.length} searches`
+				? ui("1 search")
+				: ui("{0} searches", sources.searches.length)
 			: count === 1
-				? "1 source"
-				: `${count} sources`
+				? ui("1 source")
+				: ui("{0} sources", count)
 	);
 
 	/** Per address: 0 DeepSeek's icon, 1 the site's favicon, 2 a letter. */
@@ -96,7 +97,7 @@ own /favicon.ico, else its first letter. -->
 		class="sources-row"
 		aria-expanded={open}
 		aria-controls="sources-{id}"
-		title={open ? "Hide what it looked up" : "Show what it looked up"}
+		title={open ? ui("Hide what it looked up") : ui("Show what it looked up")}
 		onclick={(event) => {
 			// The row is its own control: a tap must not also open the
 			// message's action row.
@@ -120,7 +121,7 @@ own /favicon.ico, else its first letter. -->
 			transition:slide={{ duration: reduceMotion ? 0 : 180 }}
 		>
 			{#if sources.searches.length > 0}
-				<ul class="searches" aria-label="Searches">
+				<ul class="searches" aria-label={ui("Searches")}>
 					{#each sources.searches as search, i (i)}
 						<li>
 							<svg viewBox="0 0 16 16" aria-hidden="true" class="glass"
@@ -130,7 +131,7 @@ own /favicon.ico, else its first letter. -->
 							>
 							<span class="queries">
 								{#if search.queries.length === 0}
-									Searched by image
+									{ui("Searched by image")}
 								{:else}
 									{#each search.queries as query, q (q)}<span class="query"
 											>{query}</span

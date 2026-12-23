@@ -4,6 +4,7 @@ a click or tap elsewhere on the track does nothing (no jumps), and
 it never listens to the wheel, so scrolling past leaves it alone.
 Arrow keys step it when the thumb has focus. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		pressGrabsThumb,
 		sliderFraction,
@@ -110,7 +111,7 @@ Arrow keys step it when the thumb has focus. -->
 			type="button"
 			class="setting-reset"
 			title={resetTitle}
-			onclick={() => onChange(defaultValue)}>Reset</button
+			onclick={() => onChange(defaultValue)}>{ui("Reset")}</button
 		>
 	{/if}
 	<div

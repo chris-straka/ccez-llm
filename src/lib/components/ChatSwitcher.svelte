@@ -6,6 +6,7 @@ chat shows and the open flag; this component owns the card, the
 actions row, and their surfaces (Svelte scoping binds the CSS to
 this markup). The veil/box shell renders through `Modal.svelte`. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import Modal from "./Modal.svelte";
 
@@ -44,7 +45,7 @@ this markup). The veil/box shell renders through `Modal.svelte`. -->
 </script>
 
 <Modal
-	label="Switch chat"
+	label={ui("Switch chat")}
 	veilClass="chat-switcher"
 	cardClass="switcher-card"
 	onVeilClick={veilClick}
@@ -52,7 +53,7 @@ this markup). The veil/box shell renders through `Modal.svelte`. -->
 	<button
 		type="button"
 		class="switcher-arrow"
-		aria-label="Older chat"
+		aria-label={ui("Older chat")}
 		onclick={() => actions.step(-1)}>‹</button
 	>
 	<div class="switcher-mid">
@@ -66,7 +67,7 @@ this markup). The veil/box shell renders through `Modal.svelte`. -->
 	<button
 		type="button"
 		class="switcher-arrow"
-		aria-label="Newer chat"
+		aria-label={ui("Newer chat")}
 		onclick={() => actions.step(1)}>›</button
 	>
 	{#snippet below()}
@@ -74,8 +75,8 @@ this markup). The veil/box shell renders through `Modal.svelte`. -->
 			<button
 				type="button"
 				class="switcher-act"
-				title="New chat"
-				aria-label="New chat"
+				title={ui("New chat")}
+				aria-label={ui("New chat")}
 				onclick={() => {
 					actions.newChat();
 					actions.close();
@@ -84,15 +85,15 @@ this markup). The veil/box shell renders through `Modal.svelte`. -->
 			<button
 				type="button"
 				class="switcher-act"
-				title="Search chats"
-				aria-label="Search chats"
+				title={ui("Search chats")}
+				aria-label={ui("Search chats")}
 				onclick={() => actions.search()}><ActionIcon kind="search" /></button
 			>
 			<button
 				type="button"
 				class="switcher-act"
-				title="Delete chat"
-				aria-label="Delete chat"
+				title={ui("Delete chat")}
+				aria-label={ui("Delete chat")}
 				onclick={() => actions.deleteActive()}
 				><ActionIcon kind="delete" /></button
 			>

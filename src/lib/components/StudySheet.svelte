@@ -4,6 +4,7 @@ that dialog — see app.css). Plain text on purpose — the PDF is a study
 artifact, not a theme snapshot. Renders no wrapper: the section stays
 a direct `.app` child so the print rule keeps matching. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsg } from "$lib/chat";
 
 	interface Props {
@@ -17,12 +18,12 @@ a direct `.app` child so the print rule keeps matching. -->
 <section id="study-sheet-print" aria-hidden="true">
 	<h1>{title}</h1>
 	<p class="sheet-sub">
-		LLM study sheet — {messages.length} message{messages.length === 1
-			? ""
-			: "s"}.
+		{ui("LLM study sheet —")}
+		{messages.length}
+		{ui("message")}{messages.length === 1 ? "" : "s"}.
 	</p>
 	{#each messages as msg (msg.id)}
-		<h2>{msg.role === "user" ? "You" : "LLM"}</h2>
+		<h2>{msg.role === "user" ? ui("You") : "LLM"}</h2>
 		<p>{msg.content}</p>
 	{/each}
 </section>

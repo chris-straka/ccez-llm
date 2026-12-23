@@ -31,9 +31,9 @@ test("a session headline accepts notes and shows the same badge back in the grid
 		.toBe(MOCK_TITLE_IMG);
 	const menu = page.locator(".sel-menu");
 	await expect(
-		menu.getByRole("button", { name: "Copy selection" })
+		menu.getByRole("button", { name: "Copier la sélection" })
 	).toBeVisible();
-	await menu.getByRole("button", { name: "Annotate" }).click();
+	await menu.getByRole("button", { name: "Annoter" }).click();
 	const note = page.locator(".ann-pop textarea");
 	await expect(note).toBeVisible();
 	await page.keyboard.press("Escape");
@@ -50,7 +50,7 @@ test("a session headline accepts notes and shows the same badge back in the grid
 			page.evaluate(() => localStorage.getItem("ccez-llm-annotations-v1"))
 		)
 		.toContain('"quote":"sparrows learn"');
-	await stage.getByRole("button", { name: "Back to headlines" }).click();
+	await stage.getByRole("button", { name: "Retour aux titres" }).click();
 	await expect(
 		page.locator(".news-card").first().locator("[data-ann-badge]")
 	).toHaveAttribute("data-ann-badge", id!);

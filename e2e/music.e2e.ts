@@ -94,10 +94,10 @@ test("the music button makes the chat a player that loops a pasted link", async 
 	await seedChat(page, [], "fr");
 	await mockMusicShell(page);
 	await page.goto("/");
-	const music = page.getByRole("tab", { name: "Music" });
+	const music = page.getByRole("tab", { name: "Musique" });
 	await expect(music).toBeVisible({ timeout: 60_000 });
 	await music.click();
-	const box = page.getByRole("searchbox", { name: "Find a song" });
+	const box = page.getByRole("searchbox", { name: "Rechercher un morceau" });
 	await expect(box).toBeVisible();
 	await box.fill(LINK);
 	await box.press("Enter");
@@ -108,10 +108,9 @@ test("the music button makes the chat a player that loops a pasted link", async 
 	await expect(
 		player.getByRole("button", { name: "Pause" }).last()
 	).toBeVisible();
-	await expect(player.getByRole("button", { name: "Loop" })).toHaveAttribute(
-		"aria-pressed",
-		"true"
-	);
+	await expect(
+		player.getByRole("button", { name: "En boucle" })
+	).toHaveAttribute("aria-pressed", "true");
 	// The full player stands in for the top bar.
 	await expect(page.locator(".music-bar")).toHaveCount(0);
 	await expect
@@ -134,8 +133,8 @@ test("deleting the music chat stops its song and takes the bar away", async ({
 	await seedChat(page, [], "fr");
 	await mockMusicShell(page);
 	await page.goto("/");
-	await page.getByRole("tab", { name: "Music" }).click({ timeout: 60_000 });
-	const box = page.getByRole("searchbox", { name: "Find a song" });
+	await page.getByRole("tab", { name: "Musique" }).click({ timeout: 60_000 });
+	const box = page.getByRole("searchbox", { name: "Rechercher un morceau" });
 	await box.fill(LINK);
 	await box.press("Enter");
 	await expect(page.locator(".music .player .title")).toBeVisible();

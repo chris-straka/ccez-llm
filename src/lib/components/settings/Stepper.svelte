@@ -8,6 +8,7 @@ the ladder's ends; leaving the field or Escape keeps the old one):
 only for sizes that leave Settings itself alone, so a slip can't make
 it unreadable. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { canStep, stepLadder } from "$lib/settingSteps";
 	import SettingRow from "./SettingRow.svelte";
 
@@ -102,7 +103,7 @@ it unreadable. -->
 			type="button"
 			class="setting-reset"
 			title={resetTitle}
-			onclick={() => onChange(defaultValue)}>Reset</button
+			onclick={() => onChange(defaultValue)}>{ui("Reset")}</button
 		>
 	{/if}
 	<div class="stepper">
@@ -110,7 +111,7 @@ it unreadable. -->
 			type="button"
 			class="step-btn"
 			tabindex="-1"
-			aria-label="Decrease {label.toLowerCase()}"
+			aria-label={ui("Decrease {0}", label.toLowerCase())}
 			disabled={!canDown}
 			onclick={() => step(-1)}
 			><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" /></svg
@@ -177,7 +178,7 @@ it unreadable. -->
 			type="button"
 			class="step-btn"
 			tabindex="-1"
-			aria-label="Increase {label.toLowerCase()}"
+			aria-label={ui("Increase {0}", label.toLowerCase())}
 			disabled={!canUp}
 			onclick={() => step(1)}
 			><svg viewBox="0 0 16 16" aria-hidden="true"

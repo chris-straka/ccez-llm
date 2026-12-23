@@ -9,6 +9,7 @@ locale toggle, the reading chips, and their surfaces (Svelte
 scoping binds the CSS to this markup). Data lookups already live in
 `$lib/inspect` and `$lib/reading` (unit-pinned). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import {
 		decomposeTree,
@@ -77,7 +78,7 @@ scoping binds the CSS to this markup). Data lookups already live in
 </script>
 
 <Modal
-	label="Inspect character"
+	label={ui("Inspect character")}
 	labelledby="inspect-heading"
 	cardClass="inspect-modal"
 	fadeScroll
@@ -89,37 +90,37 @@ scoping binds the CSS to this markup). Data lookups already live in
 			<button
 				type="button"
 				class="inspect-back"
-				aria-label="Back to the previous character"
-				title="Back"
+				aria-label={ui("Back to the previous character")}
+				title={ui("Back")}
 				onclick={actions.back}>‹</button
 			>
 		{/if}
 		<h2 id="inspect-heading">
-			Inspect <span lang={HAN_OVERLAY_LANG_TAG[lang]}>{data.char}</span>
+			{ui("Inspect")} <span lang={HAN_OVERLAY_LANG_TAG[lang]}>{data.char}</span>
 		</h2>
 		<button
 			type="button"
-			aria-label="Close character inspect"
-			title="Close (Esc)"
+			aria-label={ui("Close character inspect")}
+			title={ui("Close (Esc)")}
 			onclick={actions.close}
 		>
 			<ActionIcon kind="close" />
 		</button>
 	</div>
 	{#if uncertain}
-		<div class="inspect-lang" role="group" aria-label="Reading language">
+		<div class="inspect-lang" role="group" aria-label={ui("Reading language")}>
 			<button
 				type="button"
 				aria-pressed={lang === "ja"}
-				aria-label="Show Japanese reading"
-				title="Show Japanese reading"
+				aria-label={ui("Show Japanese reading")}
+				title={ui("Show Japanese reading")}
 				onclick={() => (lang = "ja")}>日本語</button
 			>
 			<button
 				type="button"
 				aria-pressed={lang === "zh"}
-				aria-label="Show Chinese reading"
-				title="Show Chinese reading"
+				aria-label={ui("Show Chinese reading")}
+				title={ui("Show Chinese reading")}
 				onclick={() => (lang = "zh")}>中文</button
 			>
 		</div>
@@ -133,7 +134,7 @@ scoping binds the CSS to this markup). Data lookups already live in
 					viewBox="0 0 109 109"
 					class="inspect-svg"
 					role="img"
-					aria-label={`Stroke order for ${char}`}
+					aria-label={ui("Stroke order for {0}", char)}
 				>
 					{#each strokes as d, i (i)}
 						<path {d} class:painted={i < shown} />
@@ -155,8 +156,8 @@ scoping binds the CSS to this markup). Data lookups already live in
 				<div class="inspect-stepper">
 					<button
 						type="button"
-						aria-label="Previous stroke (h)"
-						title="Previous stroke (h)"
+						aria-label={ui("Previous stroke (h)")}
+						title={ui("Previous stroke (h)")}
 						disabled={stroke <= 1}
 						onpointerdown={() => actions.holdStart(-1)}
 						onpointerup={actions.holdStop}
@@ -168,8 +169,8 @@ scoping binds the CSS to this markup). Data lookups already live in
 					>
 					<button
 						type="button"
-						aria-label="Next stroke (l)"
-						title="Next stroke (l)"
+						aria-label={ui("Next stroke (l)")}
+						title={ui("Next stroke (l)")}
 						disabled={stroke >= total}
 						onpointerdown={() => actions.holdStart(1)}
 						onpointerup={actions.holdStop}
@@ -183,15 +184,15 @@ scoping binds the CSS to this markup). Data lookups already live in
 		<div class="inspect-facts">
 			{#if data.components.length > 0}
 				<p class="inspect-components">
-					<strong>Components:</strong>
+					<strong>{ui("Components:")}</strong>
 					{#each data.components as part, pi (pi)}
 						{#if pi > 0}<span aria-hidden="true"> + </span>{/if}
 						{#if isHanChar(part)}
 							<button
 								type="button"
 								class="inspect-part"
-								title="Inspect {part}"
-								aria-label="Inspect {part}"
+								title={ui("Inspect {0}", part)}
+								aria-label={ui("Inspect {0}", part)}
 								onclick={() => actions.open(part)}>{part}</button
 							>
 						{:else}
@@ -201,25 +202,27 @@ scoping binds the CSS to this markup). Data lookups already live in
 				</p>
 			{:else}
 				<p class="note">
-					Component breakdown unavailable offline for this character.
+					{ui("Component breakdown unavailable offline for this character.")}
 				</p>
 			{/if}
 			{#if data.strokeCount !== null}
-				<p><strong>Strokes:</strong> {data.strokeCount}</p>
+				<p><strong>{ui("Strokes:")}</strong> {data.strokeCount}</p>
 			{:else}
-				<p class="note">Stroke count unavailable offline for this character.</p>
+				<p class="note">
+					{ui("Stroke count unavailable offline for this character.")}
+				</p>
 			{/if}
 			{#if data.radical !== null && data.radicalRest !== null}
 				<p>
-					<strong>Radical:</strong>
+					<strong>{ui("Radical:")}</strong>
 					{data.radical} + {data.radicalRest}
 				</p>
 			{/if}
 			{#if data.definition !== null}
-				<p><strong>Definition:</strong> {data.definition}</p>
+				<p><strong>{ui("Definition:")}</strong> {data.definition}</p>
 			{:else}
 				<p class="note">
-					Unihan definition unavailable offline for this character.
+					{ui("Unihan definition unavailable offline for this character.")}
 				</p>
 			{/if}
 			<!-- Readings are chips that read themselves aloud: the
@@ -228,47 +231,47 @@ scoping binds the CSS to this markup). Data lookups already live in
 			{#if lang === "zh"}
 				{#if data.mandarin !== null}
 					<p class="inspect-readings">
-						<strong>Mandarin:</strong>
+						<strong>{ui("Mandarin:")}</strong>
 						<button
 							type="button"
 							class="inspect-reading"
 							lang="zh-Latn-pinyin"
-							title="Listen"
-							aria-label="Listen to {data.mandarin}"
+							title={ui("Listen")}
+							aria-label={ui("Listen to {0}", data.mandarin)}
 							onclick={() => actions.speak(data.char, "zh-CN")}
 							>{data.mandarin}</button
 						>
 					</p>
 				{:else}
 					<p class="note">
-						Mandarin reading unavailable offline for this character.
+						{ui("Mandarin reading unavailable offline for this character.")}
 					</p>
 				{/if}
 			{:else if readings.on.length > 0 || readings.kun.length > 0}
 				<p class="inspect-readings inspect-onkun">
 					{#if readings.on.length > 0}
-						<strong>On:</strong>
+						<strong>{ui("On:")}</strong>
 						{#each readings.on as chip (chip.romaji)}
 							<button
 								type="button"
 								class="inspect-reading"
 								lang="ja"
-								title="Listen ({chip.romaji})"
-								aria-label="Listen to {chip.kana}"
+								title={ui("Listen ({0})", chip.romaji)}
+								aria-label={ui("Listen to {0}", chip.kana)}
 								onclick={() => actions.speak(chip.kana, "ja-JP")}
 								>{chip.kana}</button
 							>
 						{/each}
 					{/if}
 					{#if readings.kun.length > 0}
-						<strong>Kun:</strong>
+						<strong>{ui("Kun:")}</strong>
 						{#each readings.kun as chip (chip.romaji)}
 							<button
 								type="button"
 								class="inspect-reading"
 								lang="ja"
-								title="Listen ({chip.romaji})"
-								aria-label="Listen to {chip.kana}"
+								title={ui("Listen ({0})", chip.romaji)}
+								aria-label={ui("Listen to {0}", chip.kana)}
 								onclick={() => actions.speak(chip.kana, "ja-JP")}
 								>{chip.kana}</button
 							>
@@ -277,7 +280,7 @@ scoping binds the CSS to this markup). Data lookups already live in
 				</p>
 			{:else}
 				<p class="note">
-					Japanese readings unavailable offline for this character.
+					{ui("Japanese readings unavailable offline for this character.")}
 				</p>
 			{/if}
 		</div>
@@ -285,7 +288,7 @@ scoping binds the CSS to this markup). Data lookups already live in
 	{#if decomp && decomp.children.length > 0}
 		<!-- Every part is a door: tapping one inspects it in place
 		(Back returns to this character). -->
-		<div class="inspect-decomp" aria-label="Character decomposition">
+		<div class="inspect-decomp" aria-label={ui("Character decomposition")}>
 			<span class="inspect-decomp-char root">{decomp.char}</span>
 			<span class="inspect-decomp-arrow" aria-hidden="true">→</span>
 			{#each decomp.children as child, ci (ci)}
@@ -293,8 +296,8 @@ scoping binds the CSS to this markup). Data lookups already live in
 					<button
 						type="button"
 						class="inspect-decomp-char"
-						title="Inspect {child.char}"
-						aria-label="Inspect {child.char}"
+						title={ui("Inspect {0}", child.char)}
+						aria-label={ui("Inspect {0}", child.char)}
 						onclick={() => actions.open(child.char)}>{child.char}</button
 					>
 					{#if child.children.length > 0}
@@ -304,8 +307,8 @@ scoping binds the CSS to this markup). Data lookups already live in
 								<button
 									type="button"
 									class="inspect-decomp-char sub"
-									title="Inspect {grand.char}"
-									aria-label="Inspect {grand.char}"
+									title={ui("Inspect {0}", grand.char)}
+									aria-label={ui("Inspect {0}", grand.char)}
 									onclick={() => actions.open(grand.char)}>{grand.char}</button
 								>{#if gi < child.children.length - 1}<span
 										class="inspect-decomp-plus"
@@ -326,7 +329,7 @@ scoping binds the CSS to this markup). Data lookups already live in
 		</div>
 	{:else}
 		<p class="note">
-			No decomposition in the vendored subset for this character.
+			{ui("No decomposition in the vendored subset for this character.")}
 		</p>
 	{/if}
 </Modal>

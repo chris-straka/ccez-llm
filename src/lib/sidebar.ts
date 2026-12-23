@@ -1,17 +1,19 @@
+import { formatText } from "./ui-format";
 import type { Chat } from "./chat";
 import { chatMatchesQuery } from "./chatSearch";
 
 /** Sidebar hover tip: message count plus the you/AI split
 (in-memory only — drafts live per-chat in storage, so counting
 them here would read localStorage on every row render). */
-export function sideTip(item: Chat): string {
+export function sideTip(item: Chat, format = formatText): string {
 	// Empty chats report nothing: a "0 messages" tip is pure noise
 	// (and pops on every keyboard-opened sidebar via the focus tip).
 	const n = item.messages.length;
 	if (n === 0) return "";
 	const you = item.messages.filter((m) => m.role === "user").length;
-	const msgs = n === 1 ? "1 message" : `${n} messages`;
-	return `${msgs} · you ${you} · AI ${n - you}`;
+	return n === 1
+		? format("1 message · you {0} · AI {1}", you, n - you)
+		: format("{0} messages · you {1} · AI {2}", n, you, n - you);
 }
 
 /** Markdown chrome that reads as noise in a one-line title. */
@@ -35,7 +37,10 @@ const TITLE_MAX = 80;
  * one line. A chat that opened with only an attachment
  * reads its first reply instead; an empty chat reads "New chat".
  */
-export function chatTitle(item: Pick<Chat, "messages" | "title">): string {
+export function chatTitle(
+	item: Pick<Chat, "messages" | "title">,
+	fallback = "New chat"
+): string {
 	if (item.title) return item.title;
 	const pick = (role: "user" | "assistant"): string =>
 		item.messages
@@ -43,7 +48,7 @@ export function chatTitle(item: Pick<Chat, "messages" | "title">): string {
 			.map((m) => plainTitleText(m.content))
 			.find((t) => t.length > 0) ?? "";
 	const text = pick("user") || pick("assistant");
-	if (!text) return "New chat";
+	if (!text) return fallback;
 	// Code points, not UTF-16 units: a cut through an emoji's surrogate
 	// pair would draw U+FFFD.
 	const chars = Array.from(text);
@@ -53,18 +58,22 @@ export function chatTitle(item: Pick<Chat, "messages" | "title">): string {
 	return `${(space > TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-export function chatLabel(createdAt: number): string {
+export function chatLabel(
+	createdAt: number,
+	locale?: string,
+	todayLabel = "Today"
+): string {
 	const date = new Date(createdAt);
 	const today = new Date();
 	const sameDay = date.toDateString() === today.toDateString();
 	// 2-digit hour keeps the list column aligned (01:30, never 1:30).
-	const time = date.toLocaleTimeString([], {
+	const time = date.toLocaleTimeString(locale, {
 		hour: "2-digit",
 		minute: "2-digit"
 	});
 	const day = sameDay
-		? "Today"
-		: date.toLocaleDateString([], { month: "short", day: "numeric" });
+		? todayLabel
+		: date.toLocaleDateString(locale, { month: "short", day: "numeric" });
 	return `${day} ${time}`;
 }
 

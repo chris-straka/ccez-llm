@@ -2,6 +2,7 @@
 big-word reader. Volumes are the only sliders (continuous, judged by
 ear); speed steps in 0.05× rungs. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		LISTEN_VOLUME_MAX,
 		VOICE_SPEED_DEFAULT,
@@ -44,10 +45,10 @@ ear); speed steps in 0.05× rungs. -->
 </script>
 
 <section id="settings-voice" aria-labelledby="voice-heading">
-	<h2 id="voice-heading">Voice</h2>
+	<h2 id="voice-heading">{ui("Voice")}</h2>
 	<VoicePanel bind:settings {androidUI} {followVoice} />
 	{#if onTestVoice}
-		<SettingRow name="Test voice">
+		<SettingRow name={ui("Test voice")}>
 			<button
 				type="button"
 				class="set-action voice-test"
@@ -55,45 +56,45 @@ ear); speed steps in 0.05× rungs. -->
 				onclick={onTestVoice}
 			>
 				<ActionIcon kind="speak" />
-				{voiceTesting ? "Stop" : "Play sample"}
+				{voiceTesting ? ui("Stop") : ui("Play sample")}
 			</button>
 		</SettingRow>
 	{/if}
 	<Stepper
-		label="Voice speed"
-		ariaLabel="Voice speed"
+		label={ui("Voice speed")}
+		ariaLabel={ui("Voice speed")}
 		value={settings.voiceSpeed ?? VOICE_SPEED_DEFAULT}
 		ladder={VOICE_SPEED_LADDER}
 		format={(v: number) => `${trimNumber(v)}×`}
 		defaultValue={VOICE_SPEED_DEFAULT}
-		resetTitle="Reset to normal speed"
+		resetTitle={ui("Reset to normal speed")}
 		onChange={(v: number) => (settings.voiceSpeed = v)}
 	/>
 	<Slider
-		label="Voice volume"
-		ariaLabel="Voice volume percent"
+		label={ui("Voice volume")}
+		ariaLabel={ui("Voice volume percent")}
 		value={settings.voiceVolume}
 		min={0}
 		max={1}
 		step={0.05}
 		format={percent}
 		defaultValue={1}
-		resetTitle="Reset to full volume"
+		resetTitle={ui("Reset to full volume")}
 		onChange={(v: number) => (settings.voiceVolume = v)}
 	/>
 	<!-- Drill audio level, here rather than beside the clip so a stray
 	click mid-drill never changes it. Up to 200%: dubbed tracks can run
 	quieter than the voice. -->
 	<Slider
-		label="Video volume"
-		ariaLabel="Video volume percent"
+		label={ui("Video volume")}
+		ariaLabel={ui("Video volume percent")}
 		value={settings.listenVolume}
 		min={0}
 		max={LISTEN_VOLUME_MAX}
 		step={0.05}
 		format={percent}
 		defaultValue={1}
-		resetTitle="Reset to full volume"
+		resetTitle={ui("Reset to full volume")}
 		onChange={(v: number) => (settings.listenVolume = v)}
 	/>
 	<!-- A checkbox like every other on/off (owner, 2026-12-11); how it
@@ -109,11 +110,15 @@ ear); speed steps in 0.05× rungs. -->
 						? lastReaderMode
 						: "off")}
 			/>
-			<span>Big-word reader</span>
+			<span>{ui("Big-word reader")}</span>
 		</label>
 		{#if settings.readerMode !== "off"}
 			<div class="reader-ways" transition:slide={{ duration: 180 }}>
-				<div class="segmented" role="radiogroup" aria-label="How it moves on">
+				<div
+					class="segmented"
+					role="radiogroup"
+					aria-label={ui("How it moves on")}
+				>
 					{#each [["follow", "Follows the voice"], ["tap", "Tap for next"]] as const as [mode, label] (mode)}
 						<button
 							type="button"
@@ -121,18 +126,22 @@ ear); speed steps in 0.05× rungs. -->
 							aria-checked={settings.readerMode === mode}
 							class:selected={settings.readerMode === mode}
 							onclick={() => (settings.readerMode = lastReaderMode = mode)}
-							>{label}</button
+							>{ui(label)}</button
 						>
 					{/each}
 				</div>
-				<div class="segmented" role="radiogroup" aria-label="Words at a time">
+				<div
+					class="segmented"
+					role="radiogroup"
+					aria-label={ui("Words at a time")}
+				>
 					{#each [[1, "1 word"], [2, "2"], [3, "3"], [0, "Auto"]] as const as [n, label] (n)}
 						<button
 							type="button"
 							role="radio"
 							aria-checked={settings.readerWords === n}
 							class:selected={settings.readerWords === n}
-							onclick={() => (settings.readerWords = n)}>{label}</button
+							onclick={() => (settings.readerWords = n)}>{ui(label)}</button
 						>
 					{/each}
 				</div>

@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		asProviderId,
 		getProviderDef,
@@ -245,7 +246,10 @@
 		const mb = downloadedMB(status.downloadedBytes);
 		return mb === null
 			? "Downloading the on-device model — it works offline after this once."
-			: `Downloading the on-device model — ${mb} so far. It works offline after this once.`;
+			: ui(
+					"Downloading the on-device model — {0} so far. It works offline after this once.",
+					mb
+				);
 	}
 	async function probeOnDevice(): Promise<void> {
 		clearDownloadTimer();
@@ -276,7 +280,7 @@
 			// A fallback config names itself so it never passes
 			// silently; the default needs no annotation.
 			const readyNote =
-				"On-device model ready — replies never leave this phone." +
+				ui("On-device model ready — replies never leave this phone.") +
 				(status.variant && status.variant !== "default"
 					? ` (${status.variant})`
 					: "");
@@ -377,11 +381,11 @@
 </script>
 
 <section id="settings-model" aria-labelledby="provider-heading">
-	<h2 id="provider-heading">Model provider</h2>
+	<h2 id="provider-heading">{ui("Model provider")}</h2>
 	<div
 		class="provider-row"
 		role="radiogroup"
-		aria-label="Active provider"
+		aria-label={ui("Active provider")}
 		bind:this={providerRow}
 	>
 		{#each listedProviders as def (def.id)}
@@ -392,20 +396,22 @@
 				class:selected={settings.activeProviderId === def.id}
 				onclick={() => switchProvider(def.id)}
 			>
-				{def.label}
+				{settings.customProviders.some((p) => p.id === def.id)
+					? def.label
+					: ui(def.label)}
 			</button>
 		{/each}
 	</div>
 	{#if activeCustom}
 		<p class="key-state">
-			Custom provider.
+			{ui("Custom provider.")}
 			<button type="button" class="set-action" onclick={removeCustomProvider}
-				>Remove {activeDef.label}</button
+				>{ui("Remove {0}", activeDef.label)}</button
 			>
 		</p>
 	{/if}
 	<details class="note provider-add">
-		<summary>Add a custom provider…</summary>
+		<summary>{ui("Add a custom provider…")}</summary>
 		<form
 			onsubmit={(e) => {
 				e.preventDefault();
@@ -413,19 +419,19 @@
 			}}
 		>
 			<label>
-				Name
+				{ui("Name")}
 				<input
 					type="text"
 					required
 					bind:value={customName}
 					oninput={() => (customError = "")}
-					placeholder="e.g. Kimi"
+					placeholder={ui("e.g. Kimi")}
 					autocomplete="off"
 					spellcheck="false"
 				/>
 			</label>
 			<label>
-				Base URL
+				{ui("Base URL")}
 				<input
 					type="url"
 					required
@@ -437,7 +443,7 @@
 				/>
 			</label>
 			<label>
-				Model
+				{ui("Model")}
 				<input
 					type="text"
 					required
@@ -448,8 +454,9 @@
 					spellcheck="false"
 				/>
 			</label>
-			{#if customError}<span class="hint" role="alert">{customError}</span>{/if}
-			<button type="submit" class="set-action">Add provider</button>
+			{#if customError}<span class="hint" role="alert">{ui(customError)}</span
+				>{/if}
+			<button type="submit" class="set-action">{ui("Add provider")}</button>
 		</form>
 	</details>
 
@@ -457,7 +464,7 @@
 		<!-- On-device ML Kit has no URL to point and no model to pick:
 			showing them reads as user configuration that does nothing. -->
 		<label>
-			Base URL
+			{ui("Base URL")}
 			<input
 				type="url"
 				bind:value={active.baseUrl}
@@ -466,7 +473,7 @@
 			/>
 		</label>
 		<label>
-			Model
+			{ui("Model")}
 			<span class="model-row">
 				<input
 					type="text"
@@ -478,36 +485,43 @@
 				<button
 					type="button"
 					class="set-action"
-					title="Fetch the model list from this base URL"
+					title={ui("Fetch the model list from this base URL")}
 					disabled={modelLoading || browserOnlyBlocked}
 					onclick={() => void refreshModels()}
 				>
-					{modelLoading ? "…" : "Refresh"}
+					{modelLoading ? "…" : ui("Refresh")}
 				</button>
 			</span>
 			<datalist id="model-list">
 				{#each active.models as id (id)}<option
 						value={id}
 						label={isFreeModel(settings.activeProviderId, id)
-							? "Free"
+							? ui("Free")
 							: undefined}
 					></option>{/each}
 			</datalist>
-			{#if activeModelFree}<span class="hint model-note">Free model</span>{/if}
+			{#if activeModelFree}<span class="hint model-note"
+					>{ui("Free model")}</span
+				>{/if}
 			{#if sendsBlocked}<span class="hint model-note" role="status"
-					>{activeDef.label} works in the Android app for now: its API refuses requests
-					from browsers and the desktop app.</span
+					>{ui(activeDef.label)}
+					{ui(
+						"works in the Android app for now: its API refuses requests from browsers and the desktop app."
+					)}</span
 				>{/if}
 			{#if modelNotice.banner.message}<span class="hint" role="alert"
-					>{modelNotice.banner.message}</span
+					>{ui(modelNotice.banner.message)}</span
 				>{/if}
 		</label>
 	{/if}
 	{#if activeDef.keyless}
-		<p class="key-state" role="status">No key needed — {activeDef.keyHint}.</p>
+		<p class="key-state" role="status">
+			{ui("No key needed —")}
+			{ui(activeDef.keyHint)}.
+		</p>
 		{#if isOnDeviceProvider(settings.activeProviderId)}
 			<p class="note" role="status">
-				{onDeviceProbing ? "Checking on-device model…" : onDeviceNote}
+				{onDeviceProbing ? ui("Checking on-device model…") : ui(onDeviceNote)}
 			</p>
 			{#if onDeviceFacts && !onDeviceProbing}
 				<p class="note">{onDeviceFacts}</p>
@@ -520,11 +534,11 @@
 				<button
 					type="button"
 					class="set-action"
-					title="Check the on-device model again"
+					title={ui("Check the on-device model again")}
 					disabled={onDeviceProbing}
 					onclick={() => void probeOnDevice()}
 				>
-					{onDeviceProbing ? "Checking…" : "Check again"}
+					{onDeviceProbing ? ui("Checking…") : ui("Check again")}
 				</button>
 			</p>
 			{#if onDeviceReason === "stale-aicore" && !onDeviceProbing}
@@ -535,20 +549,20 @@
 					<button
 						type="button"
 						class="set-action"
-						onclick={() => void openAICoreOnce()}>Update AI Core</button
+						onclick={() => void openAICoreOnce()}>{ui("Update AI Core")}</button
 					>
 					{#if aicoreOpenError}<span class="hint" role="alert"
-							>{aicoreOpenError}</span
+							>{ui(aicoreOpenError)}</span
 						>{/if}
 				</p>
 			{/if}
 		{/if}
 	{:else if showKeyField}
 		<label>
-			API key
+			{ui("API key")}
 			<!-- A custom provider's hint is the label again. -->
 			{#if activeDef.keyHint !== "API key"}<span class="hint"
-					>{activeDef.keyHint}</span
+					>{ui(activeDef.keyHint)}</span
 				>{/if}
 			<span class="model-row">
 				<input
@@ -575,19 +589,19 @@
 					onfocus={(e) => e.currentTarget.select()}
 				/>
 				<button type="button" class="set-action" onclick={() => void pasteKey()}
-					>Paste</button
+					>{ui("Paste")}</button
 				>
 			</span>
 		</label>
 	{:else}
 		<p class="key-state" role="status">
-			Key loaded: <code>{maskKey(active.apiKey)}</code>
+			{ui("Key loaded:")} <code>{maskKey(active.apiKey)}</code>
 			<button
 				type="button"
 				class="set-action"
 				onclick={() => (editingKey[settings.activeProviderId] = true)}
 			>
-				Replace
+				{ui("Replace")}
 			</button>
 		</p>
 	{/if}
@@ -598,11 +612,11 @@
 		one: same slot, no layout shove. -->
 		<p class="note">
 			{#if keyPasteError}
-				{keyPasteError}
+				{ui(keyPasteError)}
 			{:else if inShell}
-				Keys stay in this app's secured storage, never in a file.
+				{ui("Keys stay in this app's secured storage, never in a file.")}
 			{:else}
-				Keys stay on this machine, in this app's local storage.
+				{ui("Keys stay on this machine, in this app's local storage.")}
 			{/if}
 		</p>
 	{/if}

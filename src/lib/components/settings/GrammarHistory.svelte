@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui, uiLocale } from "$lib/ui.svelte";
 	import {
 		grammarHistory,
 		onGrammarChange,
@@ -13,10 +14,12 @@
 	let error = $state("");
 	const languages = $derived([...new Set(rows.map((r) => r.lang))]);
 	const entries = $derived(rows.filter((r) => r.lang === language));
-	const dates = new Intl.DateTimeFormat(undefined, {
-		day: "numeric",
-		month: "short"
-	});
+	const dates = $derived(
+		new Intl.DateTimeFormat(uiLocale(), {
+			day: "numeric",
+			month: "short"
+		})
+	);
 
 	function refresh() {
 		rows = grammarHistory();
@@ -44,43 +47,47 @@
 		if (event.currentTarget.open) refresh();
 	}}
 >
-	<summary>Practice history</summary>
+	<summary>{ui("Practice history")}</summary>
 	{#if open}
 		{#if !rows.length}
-			<p>No grammar history in the last 60 days.</p>
+			<p>{ui("No grammar history in the last 60 days.")}</p>
 		{:else}
 			<div class="tools">
-				<select aria-label="Practice language" bind:value={language}>
+				<select aria-label={ui("Practice language")} bind:value={language}>
 					{#each languages as code (code)}
-						<option value={code}>{replyLanguageFor(code)?.name ?? code}</option>
+						<option value={code}
+							>{ui(replyLanguageFor(code)?.name) ?? code}</option
+						>
 					{/each}
 				</select>
-				<span>Last 60 days</span>
+				<span>{ui("Last 60 days")}</span>
 			</div>
-			{#if error}<p role="alert">{error}</p>{/if}
+			{#if error}<p role="alert">{ui(error)}</p>{/if}
 			<ul>
 				{#each entries as row (row.lang + ":" + row.pattern)}
 					<li class:hidden-rule={row.hidden}>
 						<div>
 							<strong>{row.pattern}</strong>
 							<div class="evidence">
-								{#if row.hidden}<span>Hidden</span>
-								{:else if row.score === 0}<span>Out of rotation</span>
-								{:else if row.score > 1}<span>Higher priority</span>{/if}
+								{#if row.hidden}<span>{ui("Hidden")}</span>
+								{:else if row.score === 0}<span>{ui("Out of rotation")}</span>
+								{:else if row.score > 1}<span>{ui("Higher priority")}</span
+									>{/if}
 								{#if row.interest}<span
-										>Study interest · {dates.format(row.interest)}</span
+										>{ui("Study interest ·")} {dates.format(row.interest)}</span
 									>{/if}
 								{#if row.mistake}<span
-										>Correction · {dates.format(row.mistake)}</span
+										>{ui("Correction ·")} {dates.format(row.mistake)}</span
 									>{/if}
 								{#if row.correct}<span class="correct"
-										>Used correctly · {dates.format(row.correct)}</span
+										>{ui("Used correctly ·")} {dates.format(row.correct)}</span
 									>{/if}
 								{#if row.exposed}<span
-										>In a reply · {dates.format(row.exposed)}</span
+										>{ui("In a reply ·")} {dates.format(row.exposed)}</span
 									>{/if}
 								{#if !row.interest && (row.imported || (!row.mistake && !row.correct && row.at))}<span
-										>Imported · {dates.format(row.imported ?? row.at)}</span
+										>{ui("Imported ·")}
+										{dates.format(row.imported ?? row.at)}</span
 									>{/if}
 							</div>
 						</div>
@@ -88,9 +95,12 @@
 							<button
 								type="button"
 								class="set-action"
-								aria-label={(row.hidden ? "Restore " : "Hide ") + row.pattern}
+								aria-label={ui(
+									row.hidden ? "Restore {0}" : "Hide {0}",
+									row.pattern
+								)}
 								onclick={() => toggle(row)}
-								>{row.hidden ? "Restore" : "Hide"}</button
+								>{row.hidden ? ui("Restore") : ui("Hide")}</button
 							>
 						{/if}
 					</li>

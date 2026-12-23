@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { fade } from "svelte/transition";
 	import {
 		clearNotice,
@@ -44,7 +45,7 @@
 			flashCopyFailure();
 			return;
 		}
-		void navigator.clipboard.writeText(text).catch(() => {
+		void navigator.clipboard.writeText(ui(text)).catch(() => {
 			if (notices.toast.message === text) flashCopyFailure();
 		});
 	}
@@ -90,7 +91,7 @@
 			flashCopyFailure();
 			return;
 		}
-		void navigator.clipboard.writeText(text).catch(() => {
+		void navigator.clipboard.writeText(ui(text)).catch(() => {
 			flashCopyFailure();
 		});
 	}
@@ -112,26 +113,26 @@
 			type="button"
 			class="toast error"
 			title={errorToastAction && errorToastAction.seq === notices.errorToast.seq
-				? "Open"
-				: "Click to copy"}
+				? ui("Open")
+				: ui("Click to copy")}
 			aria-live="polite"
 			transition:fade={{ duration: 160 }}
 			onpointerenter={() => holdNotice(notices, "errorToast")}
 			onpointerleave={() => releaseNoticeLater(notices, "errorToast")}
-			onclick={errorToastTap}>{notices.errorToast.message}</button
+			onclick={errorToastTap}>{ui(notices.errorToast.message)}</button
 		>
 	{:else if notices.toast.message}
 		<button
 			type="button"
 			class="toast"
 			title={toastAction && toastAction.seq === notices.toast.seq
-				? "Open"
-				: "Click to copy"}
+				? ui("Open")
+				: ui("Click to copy")}
 			aria-live="polite"
 			transition:fade={{ duration: 160 }}
 			onpointerenter={() => holdNotice(notices, "toast")}
 			onpointerleave={() => releaseNoticeLater(notices, "toast")}
-			onclick={toastTap}>{notices.toast.message}</button
+			onclick={toastTap}>{ui(notices.toast.message)}</button
 		>
 	{/if}
 
@@ -141,13 +142,13 @@
 		<button
 			type="button"
 			class="voice-error"
-			title="Dismiss"
+			title={ui("Dismiss")}
 			transition:fade={{ duration: 160 }}
 			onpointerenter={() => holdNotice(notices, "voice")}
 			onpointerleave={() => releaseNoticeLater(notices, "voice")}
 			onclick={dismissVoiceError}
 		>
-			<span role="alert">{notices.voice.message}</span>
+			<span role="alert">{ui(notices.voice.message)}</span>
 		</button>
 	{/if}
 </div>

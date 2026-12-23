@@ -522,15 +522,22 @@ export const TYPEAHEAD_RESET_MS = 800;
 
 /**
  * Menu typeahead: the typed prefix (case and accent blind) against
- * English names first, then native names, in display order. Null
+ * display names first, then English and native names, in display order. Null
  * when nothing starts with it. Pure.
  */
 export function typeaheadMatch(
 	langs: ReplyLanguage[],
-	query: string
+	query: string,
+	displayName?: (lang: ReplyLanguage) => string
 ): number | null {
 	const q = foldForMatch(query.trim());
 	if (!q) return null;
+	if (displayName) {
+		const shown = langs.findIndex((l) =>
+			foldForMatch(displayName(l)).startsWith(q)
+		);
+		if (shown >= 0) return shown;
+	}
 	const byName = langs.findIndex((l) => foldForMatch(l.name).startsWith(q));
 	if (byName >= 0) return byName;
 	const byNative = langs.findIndex((l) => foldForMatch(l.native).startsWith(q));

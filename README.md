@@ -7,6 +7,13 @@ can sync over the owner’s private network.
 
 ## What it does
 
+- **The interface follows each chat.** Choose a reply language to switch
+  the menus, study tools, and settings. Clear it to return to English.
+  The app loads one bundled translation at a time. Switching languages
+  makes no translation request and leaves saved messages and titles alone.
+  The machine-assisted labels for historical languages are approximate.
+  English is the fallback for missing labels.
+
 - **Chat, minus the clutter.** Multiple chats in a sidebar with
   timestamp labels, branch-from-here, rerun, message fold/delete/edit,
   collapsible pastes, image + text attachments with token estimates,

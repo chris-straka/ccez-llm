@@ -6,6 +6,7 @@ surfaces (Svelte scoping binds the CSS to this markup). iOS keeps
 Annotate docked instead (see the composer dock): Apple's callout
 can't be suppressed, so a floating menu would double it. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { fade } from "svelte/transition";
 	import { shouldShowInspect } from "$lib/inspect";
 	import type { ChatMsgId } from "$lib/chat";
@@ -97,7 +98,7 @@ the dismiss keeps the 150ms app beat so it never pops. -->
 		type="button"
 		title={android
 			? undefined
-			: "Annotate (right-click files and sends at once)"}
+			: ui("Annotate (right-click files and sends at once)")}
 		onmousedown={actions.press}
 		onclick={actions.annotate}
 		oncontextmenu={(e) => {
@@ -105,27 +106,27 @@ the dismiss keeps the 150ms app beat so it never pops. -->
 			actions.annotateInstant();
 		}}
 		ontouchstart={actions.btnTouch}
-		ontouchend={actions.annotateTouch}>Annotate</button
+		ontouchend={actions.annotateTouch}>{ui("Annotate")}</button
 	>
 	<!-- Headlines have no message action row for Copy. -->
 	{#if android || menu.story}
 		<button
 			type="button"
-			aria-label="Copy selection"
+			aria-label={ui("Copy selection")}
 			onmousedown={actions.press}
 			onclick={actions.copy}
 			ontouchstart={actions.btnTouch}
-			ontouchend={actions.copyTouch}>Copy</button
+			ontouchend={actions.copyTouch}>{ui("Copy")}</button
 		>
 	{/if}
 	{#if !android && shouldShowInspect(menu.quote, inspectEnabled)}
 		<button
 			type="button"
-			aria-label="Inspect character"
+			aria-label={ui("Inspect character")}
 			onmousedown={actions.press}
 			ontouchstart={actions.btnTouch}
 			ontouchend={actions.inspectTouch}
-			onclick={actions.inspect}>Inspect</button
+			onclick={actions.inspect}>{ui("Inspect")}</button
 		>
 	{/if}
 </div>

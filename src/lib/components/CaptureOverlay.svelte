@@ -5,6 +5,7 @@ the card markup. Enter files (IME composition excluded — learners
 type CJK here), Esc dismisses through the page ladder, which also
 returns focus. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	/** Page-owned overlay behaviors. */
 	export interface CaptureOverlayActions {
 		confirm: (text: string) => void;
@@ -28,16 +29,18 @@ returns focus. -->
 	});
 </script>
 
-<div class="capture-overlay" role="dialog" aria-label="Weak capture">
+<div class="capture-overlay" role="dialog" aria-label={ui("Weak capture")}>
 	<p class="capture-note">
-		Weak capture ({Math.round(confidence * 100)}%) — check the text, then file
-		it to chat.
+		{ui(
+			"Weak capture ({0}%) — check the text, then file it to chat.",
+			Math.round(confidence * 100)
+		)}
 	</p>
 	<input
 		class="capture-edit"
 		bind:this={input}
 		bind:value={draft}
-		aria-label="Recognized text"
+		aria-label={ui("Recognized text")}
 		autocomplete="off"
 		spellcheck="false"
 		onkeydown={(event) => {
@@ -48,12 +51,12 @@ returns focus. -->
 		<button
 			type="button"
 			class="capture-send"
-			onclick={() => actions.confirm(draft)}>File to chat</button
+			onclick={() => actions.confirm(draft)}>{ui("File to chat")}</button
 		>
 		<button
 			type="button"
 			class="capture-cancel"
-			onclick={() => actions.dismiss()}>Cancel</button
+			onclick={() => actions.dismiss()}>{ui("Cancel")}</button
 		>
 	</div>
 </div>

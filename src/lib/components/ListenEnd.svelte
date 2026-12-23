@@ -1,6 +1,7 @@
 <!-- End of a drilled video: what was heard, and the clips missed most,
 ready to replay. No score beyond that. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { DrillSummary, ListenSession } from "$lib/listen";
 
 	interface Props {
@@ -18,13 +19,20 @@ ready to replay. No score beyond that. -->
 
 <div class="end">
 	<p class="lead">
-		End of the video. You heard {summary.got} of {summary.total} words{summary.perfect >
-		0
-			? `, ${summary.perfect} ${summary.perfect === 1 ? "clip" : "clips"} all of it`
+		{ui(
+			"End of the video. You heard {0} of {1} words",
+			summary.got,
+			summary.total
+		)}{summary.perfect > 0
+			? ui(
+					", {0} {1} all of it",
+					summary.perfect,
+					ui(summary.perfect === 1 ? "clip" : "clips")
+				)
 			: ""}.
 	</p>
 	{#if summary.missed.length > 0}
-		<p class="label">Missed most</p>
+		<p class="label">{ui("Missed most")}</p>
 		<ul>
 			{#each summary.missed as i (i)}
 				{@const clip = session.clips[i]}
@@ -33,7 +41,7 @@ ready to replay. No score beyond that. -->
 						type="button"
 						class="replay"
 						class:on={playing?.i === i}
-						aria-label={`Replay clip ${i + 1}`}
+						aria-label={ui("Replay clip {0}", i + 1)}
 						onclick={(e) => {
 							e.stopPropagation();
 							actions.play(i, false);
@@ -48,7 +56,7 @@ ready to replay. No score beyond that. -->
 					<button
 						type="button"
 						class="slow"
-						aria-label={`Replay clip ${i + 1} slowly`}
+						aria-label={ui("Replay clip {0} slowly", i + 1)}
 						onclick={(e) => {
 							e.stopPropagation();
 							actions.play(i, true);
@@ -65,7 +73,7 @@ ready to replay. No score beyond that. -->
 		onclick={(e) => {
 			e.stopPropagation();
 			actions.another();
-		}}>Another video</button
+		}}>{ui("Another video")}</button
 	>
 </div>
 

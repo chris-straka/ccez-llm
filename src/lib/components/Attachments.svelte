@@ -8,6 +8,7 @@ to this markup). The inline error line stays paged: it renders in the
 page's shared `.error` look, while the strip renders (possibly empty)
 whenever the tray area is active. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import {
 		formatTokenCount,
 		isPastedTextAttachment,
@@ -65,33 +66,35 @@ whenever the tray area is active. -->
 						<img src={att.dataUrl} alt="" draggable="false" />
 					</span>
 				{:else if !pasted}
-					<span class="file-kind" aria-hidden="true">FILE</span>
+					<span class="file-kind" aria-hidden="true">{ui("FILE")}</span>
 				{/if}
 				{#if pasted}
 					<!-- The whole paste scrolls in the thumbnail's seat. -->
 					<textarea
 						class="paste-body"
 						readonly
-						aria-label="Pasted text preview"
+						aria-label={ui("Pasted text preview")}
 						value={pastedBody}
 						onpointerdown={(event) => event.stopPropagation()}></textarea>
-					<span class="file-kind" aria-hidden="true">PASTE</span>
-					<span class="tok" title="{att.tokens} tokens"
-						>{pastedBody.length} chars</span
+					<span class="file-kind" aria-hidden="true">{ui("PASTE")}</span>
+					<span class="tok" title={ui("{0} tokens", att.tokens)}
+						>{pastedBody.length} {ui("chars")}</span
 					>
 				{:else}
-					<span class="name" title="{att.name} · ~{att.tokens} tokens"
+					<span
+						class="name"
+						title={ui("{0} · ~{1} tokens", att.name, att.tokens)}
 						>{att.name}</span
 					>
-					<span class="tok" title="{att.tokens} tokens"
+					<span class="tok" title={ui("{0} tokens", att.tokens)}
 						>{formatTokenCount(att.tokens)}</span
 					>
 				{/if}
 				<button
 					type="button"
 					class="card-btn"
-					aria-label="Copy attachment"
-					title="Copy attachment"
+					aria-label={ui("Copy attachment")}
+					title={ui("Copy attachment")}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={() => actions.copy(att)}
 				>
@@ -101,8 +104,8 @@ whenever the tray area is active. -->
 					<button
 						type="button"
 						class="ocr-btn"
-						aria-label="Recognize text in image"
-						title="Recognize text in image"
+						aria-label={ui("Recognize text in image")}
+						title={ui("Recognize text in image")}
 						disabled={busyId === att.id}
 						onmousedown={(e) => e.preventDefault()}
 						onclick={() => actions.recognize(att)}
@@ -113,8 +116,8 @@ whenever the tray area is active. -->
 				<button
 					type="button"
 					class="card-btn"
-					aria-label="Remove attachment"
-					title="Remove attachment"
+					aria-label={ui("Remove attachment")}
+					title={ui("Remove attachment")}
 					onmousedown={(e) => e.preventDefault()}
 					onclick={() => actions.remove(att.id)}
 				>

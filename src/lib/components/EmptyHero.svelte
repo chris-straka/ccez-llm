@@ -1,6 +1,7 @@
 <!-- On a fresh chat the language menus sit below the greeting. They
 move to the top of the thread when News or Listen opens. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { Snippet } from "svelte";
 	import { fade } from "svelte/transition";
 	import { music } from "$lib/music.svelte";
@@ -58,16 +59,17 @@ move to the top of the thread when News or Listen opens. -->
 	{#if !newsMode}
 		<h1
 			class="hero"
+			dir="auto"
 			in:fade={{
 				duration: 220,
 				delay: reduceMotion ? 0 : 120
 			}}
 		>
-			What can I do for you?
+			{ui("What can I do for you?")}
 		</h1>
 	{/if}
 	{#if mock}
-		<p class="mock-note"><strong>Mock provider active.</strong></p>
+		<p class="mock-note"><strong>{ui("Mock provider active.")}</strong></p>
 	{/if}
 	{@render children()}
 </div>

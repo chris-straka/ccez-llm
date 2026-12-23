@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui, followLanguage, uiLocale } from "$lib/ui.svelte";
 	import { flushSync, onMount, tick, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { autoFoldPlan } from "$lib/autoFold";
@@ -2583,7 +2584,9 @@
 		}
 		if (event.key.length === 1 && /\p{L}/u.test(event.key)) {
 			langTypeBuffer = typeaheadBuffer(langTypeBuffer, event.key, Date.now());
-			const hit = typeaheadMatch(order, langTypeBuffer.query);
+			const hit = typeaheadMatch(order, langTypeBuffer.query, (lang) =>
+				ui(lang.name)
+			);
 			if (hit !== null) langTyped = order[hit]?.code ?? null;
 			return true;
 		}
@@ -2909,6 +2912,7 @@
 		chatState.chats.find((c) => c.id === chatState.activeChatId)?.replyLang ??
 			null
 	);
+	$effect.pre(() => followLanguage(activeReplyCode));
 	const activeReplyLang = $derived(
 		activeReplyCode ? replyLanguageFor(activeReplyCode) : null
 	);
@@ -3221,6 +3225,10 @@
 	 */
 	let iosUI = $state(false);
 
+	function localizedChatLabel(createdAt: number): string {
+		return chatLabel(createdAt, uiLocale(), ui("Today"));
+	}
+
 	/**
 	 * Touch copy drops key-chord parentheticals: no Option key, no
 	 * hover, no right-click on a phone (it backs out of the app).
@@ -3328,7 +3336,7 @@
 	function searchChatTitle(chatId: string): string {
 		const target = chatState.chats.find((c) => c.id === chatId);
 		if (!target) return "";
-		return `${chatTitle(target)} · ${chatLabel(target.createdAt)}`;
+		return `${chatTitle(target, ui("New chat"))} · ${localizedChatLabel(target.createdAt)}`;
 	}
 
 	function scheduleSearchIndex(): void {
@@ -4259,7 +4267,7 @@
 		persistSettings();
 		// Pinch zoom toasts once on release (see the touchend below),
 		// not per step — a held pinch would strobe the toast.
-		if (!quiet) flashToast(`Text size ${Math.round(next * 100)}%`);
+		if (!quiet) flashToast(ui("Text size {0}%", Math.round(next * 100)));
 	}
 	/** Chat-column width in 2rem steps (desktop only — phones fix it
 	at 46rem). Shift siblings of the text-size chords, above. */
@@ -4268,12 +4276,12 @@
 		const current = settings.chatWidth ?? CHAT_WIDTH_DEFAULT;
 		const next = stepChatWidth(current, delta);
 		if (next === current) {
-			flashToast(`Chat width ${current} rem (limit)`);
+			flashToast(ui("Chat width {0} rem (limit)", current));
 			return;
 		}
 		settings.chatWidth = next;
 		persistSettings();
-		flashToast(`Chat width ${next} rem`);
+		flashToast(ui("Chat width {0} rem", next));
 	}
 	/** Prompt-only text size in 10% steps (50–2000%): ⌘[ / ⌘]
 	 * resizes the composer without touching message text. */
@@ -4281,12 +4289,14 @@
 		const current = settings.promptScale ?? 1;
 		const next = stepFontScale(current, delta);
 		if (next === current) {
-			flashToast(`Prompt text size ${Math.round(current * 100)}% (limit)`);
+			flashToast(
+				ui("Prompt text size {0}% (limit)", Math.round(current * 100))
+			);
 			return;
 		}
 		settings.promptScale = next;
 		persistSettings();
-		flashToast(`Prompt text size ${Math.round(next * 100)}%`);
+		flashToast(ui("Prompt text size {0}%", Math.round(next * 100)));
 	}
 	/** Prompt-only width in 2rem steps (desktop only — phones fill
 	 * the viewport): ⇧⌘[ / ⇧⌘] widens the composer, never the
@@ -4302,12 +4312,12 @@
 		const current = Math.min(stored, cap);
 		const next = stepPromptWidth(stored, cap, delta);
 		if (next === current) {
-			flashToast(`Prompt width ${current} rem (limit)`);
+			flashToast(ui("Prompt width {0} rem (limit)", current));
 			return;
 		}
 		settings.promptWidth = next;
 		persistSettings();
-		flashToast(`Prompt width ${next} rem`);
+		flashToast(ui("Prompt width {0} rem", next));
 	}
 
 	/** Pointer-down spot for click-off-to-close (select-drags must not count). */
@@ -9895,7 +9905,7 @@
 			pasteFolds: next.pasteFolds
 		});
 		rerunFrom(index);
-		flashToast(`Restarted at ${level}`, () => {
+		flashToast(ui("Restarted at {0}", level), () => {
 			const chatNow = chatState.chats.find((c) => c.id === chatId);
 			if (!chatNow) return;
 			if (isSending(chatState, chatId)) void stopReply(chatId);
@@ -12476,7 +12486,9 @@
 						// Pinch zoom toasts once on release with the
 						// landed size (steps stay quiet mid-gesture).
 						if (pinchStepped)
-							flashToast(`Text size ${Math.round(settings.fontScale * 100)}%`);
+							flashToast(
+								ui("Text size {0}%", Math.round(settings.fontScale * 100))
+							);
 						pinchFont = false;
 						pinchMoved = false;
 						pinchStepped = false;
@@ -16004,10 +16016,12 @@
 		android={androidUI}
 		shell={tauriBackendAvailable()}
 		newTitle={tip(
-			isMac ? "New chat (⌘N or ⇧⌘N)" : "New chat (Ctrl+N or Ctrl+Shift+N)",
-			"New chat"
+			isMac
+				? ui("New chat (⌘N or ⇧⌘N)")
+				: ui("New chat (Ctrl+N or Ctrl+Shift+N)"),
+			ui("New chat")
 		)}
-		labelFor={chatLabel}
+		labelFor={localizedChatLabel}
 		bind:search={sideSearch}
 		bind:searchEl={sideSearchEl}
 		renamingId={renamingChatId}
@@ -16051,7 +16065,7 @@
 				dropChat(id);
 				requestAnimationFrame(() => focusSideChat(sideIdx));
 			},
-			tipFor: sideTip,
+			tipFor: (item: Chat) => sideTip(item, ui),
 			newChat: doNewChat,
 			openSettings: openSettingsPanel
 		}}
@@ -16090,7 +16104,7 @@
 		Double-click zooms. -->
 		<header
 			role="toolbar"
-			aria-label="App"
+			aria-label={ui("App")}
 			tabindex="-1"
 			onmousedown={dragWindow}
 			ondblclick={zoomWindow}
@@ -16186,13 +16200,13 @@
 			{activeReplyCode}
 			foldTitle={tip(
 				isMac
-					? "Fold this message (F or Option-click)"
-					: "Fold this message (F or Alt-click)",
-				"Fold this message"
+					? ui("Fold this message (F or Option-click)")
+					: ui("Fold this message (F or Alt-click)"),
+				ui("Fold this message")
 			)}
 			deleteTitle={tip(
-				isMac ? "Delete this message (⌘D)" : "Delete this message",
-				"Delete this message"
+				isMac ? ui("Delete this message (⌘D)") : ui("Delete this message"),
+				ui("Delete this message")
 			)}
 			aidPreferred={preferredLocalAid(activeReplyCode)}
 			washId={pillWashId(annPop, annPopClosing) ??
@@ -16355,7 +16369,7 @@
 
 		{#if (providerKeys.missing || (providerKeys.locked && !settingsOpen)) && !androidUI}
 			<p class="error-banner" role="alert">
-				Set an API key first —
+				{ui("Set an API key first —")}
 				<button
 					type="button"
 					class="link"
@@ -16365,7 +16379,7 @@
 						pulseCursor();
 					}}
 				>
-					open Settings</button
+					{ui("open Settings")}</button
 				>.
 			</p>
 		{/if}
@@ -16376,7 +16390,7 @@
 				class:composer-idle={promptIdle}
 				role="alert"
 			>
-				{notices.inline.message}
+				{ui(notices.inline.message)}
 			</p>
 		{/if}
 
@@ -16723,8 +16737,11 @@
 		the shared modal shell. The page owns chat state and the open
 		flag; ChatSwitcher owns the card, actions, and surfaces. -->
 		<ChatSwitcher
-			title={chatTitle(activeChat(chatState) ?? { messages: [] })}
-			position={`${chatLabel(activeChat(chatState)?.createdAt ?? Date.now())} ·\u00a0${
+			title={chatTitle(
+				activeChat(chatState) ?? { messages: [] },
+				ui("New chat")
+			)}
+			position={`${localizedChatLabel(activeChat(chatState)?.createdAt ?? Date.now())} ·\u00a0${
 				chatState.chats.findIndex((c) => c.id === chatState.activeChatId) + 1
 			}\u00a0/\u00a0${chatState.chats.length}`}
 			openedAt={switcherOpenedAt}
@@ -16766,7 +16783,10 @@
 			mac={isMac}
 			bind:query={shortcutQuery}
 			bind:inputEl={shortcutInputEl}
-			closeTitle={tip(isMac ? "Close (⇧⌘/)" : "Close (Ctrl+Shift+/)", "Close")}
+			closeTitle={tip(
+				isMac ? ui("Close (⇧⌘/)") : ui("Close (Ctrl+Shift+/)"),
+				ui("Close")
+			)}
 			onClose={() => (shortcutsOpen = false)}
 		/>
 	{/if}

@@ -8,6 +8,7 @@ carries no Svelte scope hash). The `article.user` alignment rules
 stay global too until the article itself extracts (the article
 renders paged for now). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { Attachment, AttachTagModel } from "$lib/attachments";
 	import {
 		FILE_MARKER,
@@ -64,15 +65,15 @@ renders paged for now). -->
 								{/if}
 								<span class="sent-foot">
 									<span class="sent-name">{m.name}</span>
-									<span class="sent-tok" title="{m.tokens} tokens"
+									<span class="sent-tok" title={ui("{0} tokens", m.tokens)}
 										>{formatTokenCount(m.tokens)}</span
 									>
 									{#if att}
 										<button
 											type="button"
 											class="sent-icobtn"
-											aria-label="Copy attachment"
-											title="Copy attachment"
+											aria-label={ui("Copy attachment")}
+											title={ui("Copy attachment")}
 											onclick={(e) => {
 												e.stopPropagation();
 												actions.copy(att);
@@ -81,8 +82,8 @@ renders paged for now). -->
 										<button
 											type="button"
 											class="sent-icobtn"
-											aria-label="Close preview"
-											title="Close preview"
+											aria-label={ui("Close preview")}
+											title={ui("Close preview")}
 											onclick={() => actions.toggle(m.id)}
 											><ActionIcon kind="close" /></button
 										>
@@ -119,15 +120,15 @@ renders paged for now). -->
 								{/if}
 								<span class="sent-foot">
 									<span class="sent-name">{m.name}</span>
-									<span class="sent-tok" title="{m.tokens} tokens"
+									<span class="sent-tok" title={ui("{0} tokens", m.tokens)}
 										>{formatTokenCount(m.tokens)}</span
 									>
 									{#if att}
 										<button
 											type="button"
 											class="sent-icobtn"
-											aria-label="Copy attachment"
-											title="Copy attachment"
+											aria-label={ui("Copy attachment")}
+											title={ui("Copy attachment")}
 											onclick={(e) => {
 												e.stopPropagation();
 												actions.copy(att);
@@ -147,8 +148,8 @@ renders paged for now). -->
 										<button
 											type="button"
 											class="sent-icobtn"
-											aria-label="Close preview"
-											title="Close preview"
+											aria-label={ui("Close preview")}
+											title={ui("Close preview")}
 											onclick={() => actions.toggle(m.id)}
 											><ActionIcon kind="close" /></button
 										>

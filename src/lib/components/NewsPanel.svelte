@@ -6,6 +6,7 @@ chat as the staged article, and the session choices show under
 it. Session start buttons are emoji-only by the owner's call;
 everything else is theme tokens, never raw hex. -->
 <script lang="ts">
+	import { ui, languageInText } from "$lib/ui.svelte";
 	import { fly, fade } from "svelte/transition";
 	import { on } from "svelte/events";
 	import type { AnnotationId, AnnotationMark } from "$lib/annotations";
@@ -109,17 +110,23 @@ everything else is theme tokens, never raw hex. -->
 	);
 	/** Chip name; translated desks say so, matching their dashed rim. */
 	const chipLabel = (region: NewsRegion): string =>
-		region.translate ? `${region.label}, translated` : region.label;
+		region.translate
+			? ui("{0}, translated", ui(region.label))
+			: ui(region.label);
 	/** Plain status words under the chips; one line, always there,
 	 * so nothing below it moves when the words change. */
 	const status = $derived.by(() => {
-		const from = activeRegion?.label ?? "";
-		if (panel.status === "loading") return "Getting today's headlines…";
+		const from = ui(activeRegion?.label ?? "");
+		if (panel.status === "loading") return ui("Getting today's headlines…");
 		if (panel.status === "translating")
-			return `Translating ${from} headlines into ${panel.langName}…`;
+			return ui(
+				"Translating {0} headlines into {1}…",
+				from,
+				languageInText(panel.langName)
+			);
 		if (panel.status === "ready" && activeRegion?.translate)
-			return `Translated from ${from} headlines`;
-		if (panel.status === "ready") return `Top stories · ${from}`;
+			return ui("Translated from {0} headlines", from);
+		if (panel.status === "ready") return ui("Top stories · {0}", from);
 		return "";
 	});
 	/** A pending headline translates once its card is near the screen. */
@@ -202,7 +209,7 @@ everything else is theme tokens, never raw hex. -->
 	class="news-panel"
 	class:is-staged={stagedStory !== null}
 	role="region"
-	aria-label="{panel.langName} news"
+	aria-label={ui("{0} news", languageInText(panel.langName))}
 	onpointerdown={() => clearTimeout(titleClick)}
 	onmouseover={(e) => {
 		if (onBadgeHover)
@@ -219,7 +226,7 @@ everything else is theme tokens, never raw hex. -->
 >
 	<div class="news-bar">
 		{#if panel.regions.length > 1 && panel.status !== "unsupported" && panel.status !== "needs-shell" && panel.status !== "needs-login"}
-			<div class="news-chips" role="group" aria-label="News region">
+			<div class="news-chips" role="group" aria-label={ui("News region")}>
 				{#each panel.regions as region, i (region.gl)}
 					{#if i > 0 && !!region.icon !== !!panel.regions[i - 1]?.icon}
 						<span class="news-sep" aria-hidden="true"></span>
@@ -246,8 +253,8 @@ everything else is theme tokens, never raw hex. -->
 		<button
 			type="button"
 			class="news-x"
-			aria-label="Close news"
-			title="Close news"
+			aria-label={ui("Close news")}
+			title={ui("Close news")}
 			onclick={() => actions.close()}
 		>
 			✕
@@ -256,7 +263,9 @@ everything else is theme tokens, never raw hex. -->
 	<p class="news-meta">
 		{#key panel.code}
 			<span class="news-lang" in:fly={{ y: 6, duration: motionMs(220) }}
-				>{lang ? `${lang.native} ${lang.badge}` : panel.langName}</span
+				>{lang
+					? `${lang.native} ${lang.badge}`
+					: languageInText(panel.langName)}</span
 			>
 		{/key}
 		{#if status}
@@ -300,8 +309,8 @@ everything else is theme tokens, never raw hex. -->
 					<button
 						type="button"
 						class="stage-x"
-						aria-label="Back to headlines"
-						title="Back to headlines"
+						aria-label={ui("Back to headlines")}
+						title={ui("Back to headlines")}
 						disabled={busy !== null}
 						onclick={() => actions.unpick()}>✕</button
 					>
@@ -311,38 +320,39 @@ everything else is theme tokens, never raw hex. -->
 					in:fly={{ y: 10, duration: motionMs(260), delay: motionMs(220) }}
 				>
 					<div class="opt-row">
-						<span class="opt-label" id="news-kind">Session</span>
+						<span class="opt-label" id="news-kind">{ui("Session")}</span>
 						<div class="seg" role="group" aria-labelledby="news-kind">
 							<button
 								type="button"
 								class="seg-opt"
 								class:on={staged.kind === "talk"}
 								aria-pressed={staged.kind === "talk"}
-								title="Two locals discuss the story; join in any time"
-								onclick={() => actions.kind("talk")}>Conversation</button
+								title={ui("Two locals discuss the story; join in any time")}
+								onclick={() => actions.kind("talk")}
+								>{ui("Conversation")}</button
 							>
 							<button
 								type="button"
 								class="seg-opt"
 								class:on={staged.kind === "read"}
 								aria-pressed={staged.kind === "read"}
-								title="A summary at your level and length"
-								onclick={() => actions.kind("read")}>Summary</button
+								title={ui("A summary at your level and length")}
+								onclick={() => actions.kind("read")}>{ui("Summary")}</button
 							>
 						</div>
 					</div>
 					<div class="opt-row">
 						<span class="opt-label" aria-hidden="true"
-							>Level · {staged.level} {levelTag}</span
+							>{ui("Level ·")} {staged.level} {ui(levelTag)}</span
 						>
-						<div class="seg" role="group" aria-label="Level">
+						<div class="seg" role="group" aria-label={ui("Level")}>
 							{#each CEFR_LEVELS as level (level.level)}
 								<button
 									type="button"
 									class="seg-opt"
 									class:on={staged.level === level.level}
 									aria-pressed={staged.level === level.level}
-									title={level.tag}
+									title={ui(level.tag)}
 									onclick={() => actions.level(level.level)}
 								>
 									{level.level}
@@ -352,19 +362,22 @@ everything else is theme tokens, never raw hex. -->
 					</div>
 					<div class="opt-row">
 						<span class="opt-label" aria-hidden="true"
-							>Length · about {words} words</span
+							>{ui("Length · about {0} words", words)}</span
 						>
-						<div class="seg" role="group" aria-label="Length">
+						<div class="seg" role="group" aria-label={ui("Length")}>
 							{#each SUMMARY_SIZES as size (size.size)}
 								<button
 									type="button"
 									class="seg-opt"
 									class:on={staged.size === size.size}
 									aria-pressed={staged.size === size.size}
-									title="About {sessionWords(staged.kind, size.size)} words"
+									title={ui(
+										"About {0} words",
+										sessionWords(staged.kind, size.size)
+									)}
 									onclick={() => actions.size(size.size)}
 								>
-									{size.label}
+									{ui(size.label)}
 								</button>
 							{/each}
 						</div>
@@ -376,9 +389,11 @@ everything else is theme tokens, never raw hex. -->
 						onclick={() => actions.launch()}
 					>
 						{#if busy !== null}
-							<span class="news-dots">Starting</span>
+							<span class="news-dots">{ui("Starting")}</span>
 						{:else}
-							{staged.kind === "talk" ? "Start conversation" : "Start summary"}
+							{staged.kind === "talk"
+								? ui("Start conversation")
+								: ui("Start summary")}
 						{/if}
 					</button>
 					<!-- Only a pending fetch or a failure speaks here: a ready
@@ -386,16 +401,16 @@ everything else is theme tokens, never raw hex. -->
 					{#if staged.article === "error" || (staged.article === "loading" && busy === null)}
 						<p class="stage-note" aria-live="polite">
 							{#if staged.article === "error"}
-								<span role="alert">{staged.error}</span>
+								<span role="alert">{ui(staged.error)}</span>
 								<button
 									type="button"
 									class="news-retry"
 									onclick={() => actions.retry()}
 								>
-									Retry
+									{ui("Retry")}
 								</button>
 							{:else}
-								<span class="news-dots">Reading the article</span>
+								<span class="news-dots">{ui("Reading the article")}</span>
 							{/if}
 						</p>
 					{/if}
@@ -403,7 +418,11 @@ everything else is theme tokens, never raw hex. -->
 			</div>
 		</div>
 	{:else if panel.status === "loading"}
-		<ul class="news-cards" aria-busy="true" aria-label="Loading headlines">
+		<ul
+			class="news-cards"
+			aria-busy="true"
+			aria-label={ui("Loading headlines")}
+		>
 			{#each Array.from({ length: SKELETONS }, (_, i) => i) as i (i)}
 				<li
 					class="news-card skel-card"
@@ -449,7 +468,7 @@ everything else is theme tokens, never raw hex. -->
 							type="button"
 							class="news-pick"
 							disabled={waiting}
-							aria-label={waiting ? "Headline translating" : story.title}
+							aria-label={waiting ? ui("Headline translating") : story.title}
 							onclick={(e) => openStory(e.currentTarget.parentElement, story)}
 						>
 							<span class="news-thumb">
@@ -500,27 +519,32 @@ everything else is theme tokens, never raw hex. -->
 			{/each}
 		</ul>
 	{:else if panel.status === "error"}
-		<p class="news-note" role="alert">{panel.error}</p>
+		<p class="news-note" role="alert">{ui(panel.error)}</p>
 		<button type="button" class="news-retry" onclick={() => actions.retry()}
-			>Retry</button
+			>{ui("Retry")}</button
 		>
 	{:else if panel.status === "unsupported"}
-		<p class="news-note">Google News has no {panel.langName} edition yet.</p>
+		<p class="news-note">
+			{ui(
+				"Google News has no {0} edition yet.",
+				languageInText(panel.langName)
+			)}
+		</p>
 	{:else if panel.status === "needs-login"}
 		<!-- Out of the app to Cloudflare's login, which sends it back. -->
 		<button
 			type="button"
 			class="news-retry"
-			onclick={() => location.assign("/api/login")}>Log in</button
+			onclick={() => location.assign("/api/login")}>{ui("Log in")}</button
 		>
 	{:else if panel.status === "needs-shell"}
 		<p class="news-note">
-			News needs the app shell — the browser preview can't reach it.
+			{ui("News needs the app shell — the browser preview can't reach it.")}
 		</p>
 	{:else}
-		<p class="news-note">No stories right now.</p>
+		<p class="news-note">{ui("No stories right now.")}</p>
 		<button type="button" class="news-retry" onclick={() => actions.retry()}
-			>Retry</button
+			>{ui("Retry")}</button
 		>
 	{/if}
 </div>

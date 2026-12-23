@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import { licensesView } from "$lib/overlays.svelte";
 	import { activeProviderSettings, type AppSettings } from "$lib/settings";
 	import { getProviderDef, providerKeyMissing } from "$lib/providers/registry";
@@ -254,8 +255,8 @@
 	data-tauri-drag-region
 	role="button"
 	tabindex="0"
-	aria-label="Close settings"
-	title="Close settings"
+	aria-label={ui("Close settings")}
+	title={ui("Close settings")}
 	onmousedown={dragHead}
 	onclick={closeFromHead}
 	ondblclick={expandFromHead}
@@ -266,12 +267,16 @@
 		}
 	}}
 ></div>
-<nav class="settings-nav" bind:this={navEl} aria-label="Settings sections">
+<nav
+	class="settings-nav"
+	bind:this={navEl}
+	aria-label={ui("Settings sections")}
+>
 	{#if windowed}
 		<button
 			type="button"
 			class="settings-close"
-			aria-label="Close settings"
+			aria-label={ui("Close settings")}
 			onclick={onClose}
 			><svg viewBox="0 0 16 16" aria-hidden="true"
 				><path d="M4 4l8 8M12 4l-8 8" /></svg
@@ -283,7 +288,7 @@
 			type="button"
 			class:current={current === id}
 			aria-current={current === id ? "true" : undefined}
-			onclick={() => jump(id)}>{label}</button
+			onclick={() => jump(id)}>{ui(label)}</button
 		>
 	{/each}
 </nav>
@@ -302,28 +307,30 @@
 <div class="keys-updates" id="settings-updates">
 	<section aria-labelledby="keys-heading">
 		<h2 id="keys-heading">
-			{androidUI ? "Touch gestures" : "Keyboard shortcuts"}
+			{androidUI ? ui("Touch gestures") : ui("Keyboard shortcuts")}
 		</h2>
 		<button type="button" class="row-go" onclick={onShortcuts}>
-			<span class="vh">{androidUI ? "Show all gestures" : "Shortcuts"}</span>
+			<span class="vh"
+				>{androidUI ? ui("Show all gestures") : ui("Shortcuts")}</span
+			>
 		</button>
 	</section>
 	<UpdatesPanel {androidUI} {onToast} />
 	<section aria-labelledby="licenses-heading">
-		<h2 id="licenses-heading">Licenses</h2>
+		<h2 id="licenses-heading">{ui("Licenses")}</h2>
 		<button
 			type="button"
 			class="row-go"
 			onclick={() => (licensesView.open = true)}
 		>
-			<span class="vh">Licenses</span>
+			<span class="vh">{ui("Licenses")}</span>
 		</button>
 	</section>
 </div>
 {#if showStamp}
 	<p class="build-stamp">
 		{appVersion
-			? `v${appVersion} · build ${buildStamp}`
-			: `build ${buildStamp}`}
+			? `v${appVersion} · ${ui("build {0}", buildStamp)}`
+			: ui("build {0}", buildStamp)}
 	</p>
 {/if}

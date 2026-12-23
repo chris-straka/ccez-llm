@@ -8,6 +8,7 @@ MessageActions) untouched, so each child's contract still checks at
 both ends. The in-place editor crosses as a `use:` action (mounts
 where the text sat, like the composer's promptEl pattern). -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { Snippet } from "svelte";
 	import type { ChatMsg, ChatMsgId } from "$lib/chat";
 	import {
@@ -354,7 +355,7 @@ where the text sat, like the composer's promptEl pattern). -->
 				a line's end. -->
 				<span class="launch-meta" use:endDots={metaKey}>
 					<span class="meta-item"
-						>{launch.kind === "talk" ? "Conversation" : "Summary"}<span
+						>{launch.kind === "talk" ? ui("Conversation") : ui("Summary")}<span
 							class="sep"
 							aria-hidden="true">·</span
 						></span
@@ -371,11 +372,11 @@ where the text sat, like the composer's promptEl pattern). -->
 									class="launch-level"
 									aria-haspopup="menu"
 									aria-expanded={levelOpen}
-									title="Change the level: the session restarts from here"
+									title={ui("Change the level: the session restarts from here")}
 									onclick={(e) => {
 										e.stopPropagation();
 										levelOpen = !levelOpen;
-									}}>{shownLevel} {cefrTag(shownLevel)} ▾</button
+									}}>{shownLevel} {ui(cefrTag(shownLevel))} ▾</button
 								>
 								{#if levelOpen}
 									<span
@@ -394,14 +395,14 @@ where the text sat, like the composer's promptEl pattern). -->
 													e.stopPropagation();
 													levelOpen = false;
 													if (l.level !== shownLevel) news.setLevel(l.level);
-												}}><b>{l.level}</b> {l.tag}</button
+												}}><b>{l.level}</b> {ui(l.tag)}</button
 											>
 										{/each}
 									</span>
 								{/if}
 							</span>
 						{:else}
-							<span>{shownLevel} {cefrTag(shownLevel)}</span>
+							<span>{shownLevel} {ui(cefrTag(shownLevel))}</span>
 						{/if}
 						{#if launch.size || launch.source}<span
 								class="sep"
@@ -410,9 +411,9 @@ where the text sat, like the composer's promptEl pattern). -->
 					</span>
 					{#if launch.size}
 						<span class="meta-item"
-							>{SUMMARY_SIZES.find((sz) => sz.size === launch.size)?.label ??
-								""}{#if launch.source}<span class="sep" aria-hidden="true"
-									>·</span
+							>{ui(
+								SUMMARY_SIZES.find((sz) => sz.size === launch.size)?.label
+							)}{#if launch.source}<span class="sep" aria-hidden="true">·</span
 								>{/if}</span
 						>
 					{/if}

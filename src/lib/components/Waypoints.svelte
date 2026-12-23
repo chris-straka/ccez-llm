@@ -6,6 +6,7 @@ composer trigger and keyboard nav), the wrap node (keyboard nav and
 nearness read it), the points, and jump; this component owns the
 nav markup and its surfaces. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { fade } from "svelte/transition";
 	import { waypointLabel, type ChatMsg } from "$lib/chat";
@@ -46,7 +47,7 @@ nav markup and its surfaces. -->
 </script>
 
 {#if points.length > 3 && !settingsOpen && !previewing}
-	<nav aria-label="Waypoints">
+	<nav aria-label={ui("Waypoints")}>
 		{#if open}
 			<!-- Sheet backdrop: a press outside the sheet (which is
 			outside .wp-wrap) also trips the pinned-menu closer. -->
@@ -54,7 +55,7 @@ nav markup and its surfaces. -->
 				type="button"
 				class="wp-veil"
 				tabindex={-1}
-				aria-label="Close message list"
+				aria-label={ui("Close message list")}
 				transition:fade={{ duration: 150 }}
 				onclick={actions.close}
 			></button>
@@ -85,8 +86,8 @@ nav markup and its surfaces. -->
 				type="button"
 				class="wp-btn"
 				data-fade-scroll
-				title="Jump to a message"
-				aria-label="Jump to a message"
+				title={ui("Jump to a message")}
+				aria-label={ui("Jump to a message")}
 				aria-haspopup="true"
 				aria-expanded={open}
 				onclick={actions.toggle}
@@ -99,7 +100,7 @@ nav markup and its surfaces. -->
 				class="wp-menu"
 				role="menu"
 				tabindex={-1}
-				aria-label="Waypoints"
+				aria-label={ui("Waypoints")}
 				data-fade-scroll
 				ontouchstart={(e) => (touchY = e.touches[0]?.clientY ?? null)}
 				ontouchend={(e) => {
@@ -117,10 +118,10 @@ nav markup and its surfaces. -->
 				}}
 			>
 				<div class="wp-sheet-head">
-					<span>Jump to a message</span>
+					<span>{ui("Jump to a message")}</span>
 					<button
 						type="button"
-						aria-label="Close message list"
+						aria-label={ui("Close message list")}
 						onclick={actions.close}><ActionIcon kind="close" /></button
 					>
 				</div>
@@ -138,7 +139,8 @@ nav markup and its surfaces. -->
 							data-role={target?.role ?? "user"}
 							aria-hidden="true"
 						></span>
-						{waypointLabel(target?.content ?? "") || `Message ${index + 1}`}
+						{waypointLabel(target?.content ?? "") ||
+							ui("Message {0}", index + 1)}
 					</button>
 				{/each}
 			</div>
@@ -172,7 +174,7 @@ nav markup and its surfaces. -->
 	/* Waypoint jump menu: a hamburger floating at the viewport's
 	middle-right, revealing the message list on hover, focus, or
 	pinned click. No strip — the bar is gone. */
-	nav[aria-label="Waypoints"] {
+	nav {
 		position: fixed;
 		right: 1.75rem;
 		top: 50%;
@@ -383,7 +385,7 @@ nav markup and its surfaces. -->
 				opacity 0.18s ease,
 				visibility 0s linear 0.18s;
 		}
-		nav[aria-label="Waypoints"] {
+		nav {
 			top: auto;
 			right: 0;
 			left: 0;

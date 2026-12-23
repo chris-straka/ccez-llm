@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { AppSettings } from "$lib/settings";
 	import {
 		DICT_LANGS,
@@ -34,21 +35,22 @@
 <!-- Packs download per language on first use. With up to 49 of them
 the list lives in the manager (a wide sheet); Settings keeps the
 switch, a one-line summary and the way in. -->
-<SettingRow name="Dictionaries" layout="stacked" class="dicts">
+<SettingRow name={ui("Dictionaries")} layout="stacked" class="dicts">
 	<label class="check">
 		<input type="checkbox" bind:checked={settings.wordCardDictionaries} />
-		<span>Download dictionaries automatically</span>
+		<span>{ui("Download dictionaries automatically")}</span>
 	</label>
 	<div class="dict-row">
 		<span class="dict-sum"
-			>{dictSummary(installed, DICT_LANGS.size)}{downloading > 0
-				? ` · ${downloading} downloading`
+			>{dictSummary(installed, DICT_LANGS.size, ui)}{downloading > 0
+				? ui(" · {0} downloading", downloading)
 				: ""}</span
 		>
 		<button
 			type="button"
 			class="set-action"
-			onclick={() => (dictManager.open = true)}>Manage dictionaries</button
+			onclick={() => (dictManager.open = true)}
+			>{ui("Manage dictionaries")}</button
 		>
 	</div>
 </SettingRow>

@@ -5,6 +5,7 @@ swipes or arrows step sentences, swipe down or the close button
 leaves. The page owns the session and speech; this component owns
 the overlay, the fit, and the gestures. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { fade } from "svelte/transition";
 	import {
@@ -67,7 +68,7 @@ the overlay, the fit, and the gestures. -->
 	class="reader"
 	role="dialog"
 	aria-modal="true"
-	aria-label="Reader"
+	aria-label={ui("Reader")}
 	tabindex="-1"
 	onpointerdown={onPointerDown}
 	onpointerup={onPointerUp}
@@ -76,8 +77,8 @@ the overlay, the fit, and the gestures. -->
 	<button
 		type="button"
 		class="reader-close"
-		aria-label="Close reader"
-		title="Close (Esc)"
+		aria-label={ui("Close reader")}
+		title={ui("Close (Esc)")}
 		onpointerdown={(e) => e.stopPropagation()}
 		onpointerup={(e) => e.stopPropagation()}
 		onclick={onClose}><ActionIcon kind="close" /></button
@@ -102,11 +103,11 @@ the overlay, the fit, and the gestures. -->
 	{/if}
 	<p class="reader-state" aria-live="polite">
 		{#if reader.done}
-			Done · tap to close
+			{ui("Done · tap to close")}
 		{:else if reader.paused}
-			Paused · tap to continue
+			{ui("Paused · tap to continue")}
 		{:else if reader.mode === "tap"}
-			Tap for the next part
+			{ui("Tap for the next part")}
 		{/if}
 	</p>
 </div>

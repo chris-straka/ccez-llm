@@ -6,6 +6,7 @@ sheet dropping under its pill. The page owns the open menu, the
 sheet anchor, the active code, and every behavior; this component
 owns the row markup and its surfaces. -->
 <script lang="ts">
+	import { ui } from "$lib/ui.svelte";
 	import type { Snippet } from "svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import {
@@ -68,7 +69,7 @@ owns the row markup and its surfaces. -->
 
 <div
 	class="lang-menus"
-	aria-label="Reply language"
+	aria-label={ui("Reply language")}
 	inert={previewing}
 	bind:this={root}
 >
@@ -86,10 +87,10 @@ owns the row markup and its surfaces. -->
 							aria-haspopup="menu"
 							class:current={!!selected}
 							aria-expanded={openId === menu.id}
-							title="Reply language · {menu.label}"
+							title={ui("Reply language · {0}", ui(menu.label))}
 							onclick={(e) => actions.toggle(menu.id, e.currentTarget)}
 						>
-							{selected?.name ?? menu.label}
+							{ui(selected?.name ?? menu.label)}
 							<ActionIcon kind="fold" />
 						</button>
 						{#if openId === menu.id}
@@ -123,14 +124,14 @@ owns the row markup and its surfaces. -->
 											class:typed={highlightCode === lang.code}
 											data-lang={lang.code}
 											title={quickKey && tauriBackendAvailable()
-												? `${lang.name} (${quickKey})`
-												: lang.name}
+												? `${ui(lang.name)} (${quickKey})`
+												: ui(lang.name)}
 											onclick={() => actions.pick(lang)}
 											onpointerenter={() => actions.hover?.(lang)}
 											onfocus={() => actions.hover?.(lang)}
 										>
 											<span class="badge" aria-hidden="true">{lang.badge}</span>
-											{lang.name}
+											{ui(lang.name)}
 											{#if activeCode === lang.code}
 												<ActionIcon kind="check" />
 											{/if}
@@ -273,8 +274,8 @@ owns the row markup and its surfaces. -->
 		flex: auto;
 	}
 	:global(.app[data-android]) .lang-menu {
-		flex: 1;
-		min-width: max-content;
+		flex: 1 1 auto;
+		min-width: 0;
 	}
 	:global(.app[data-android]) .lang-menu > button,
 	:global(.app[data-android]) .lang-menus :global(.study-modes button) {

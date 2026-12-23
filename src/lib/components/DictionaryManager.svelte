@@ -7,6 +7,7 @@ can be fetched ahead of reading or removed, and all of them removed
 at once behind a confirm. Opened from Settings → Dictionaries; the
 page renders it and gives Escape to it first. -->
 <script lang="ts">
+	import { ui, languageInText } from "$lib/ui.svelte";
 	import { onMount } from "svelte";
 	import type { AppSettings } from "$lib/settings";
 	import {
@@ -73,7 +74,11 @@ page renders it and gives Escape to it first. -->
 				have: g.langs.filter((l) => installed.some((d) => d.lang === l.lang))
 					.length,
 				tiles: g.langs
-					.filter((l) => dictMatches(l, query))
+					.filter(
+						(l) =>
+							dictMatches(l, query) ||
+							dictMatches({ ...l, name: ui(l.name) }, query)
+					)
 					.map((l) => dictTile(l, installed, dictDownloads, catalog))
 			}))
 			.filter((g) => g.tiles.length > 0)
@@ -109,7 +114,7 @@ page renders it and gives Escape to it first. -->
 </script>
 
 <Modal
-	label="Dictionaries"
+	label={ui("Dictionaries")}
 	labelledby="dict-heading"
 	veilClass="dict-veil"
 	cardClass="dict-modal"
@@ -117,23 +122,23 @@ page renders it and gives Escape to it first. -->
 >
 	<div class="dm-head">
 		<div class="dm-title">
-			<h2 id="dict-heading">Dictionaries</h2>
-			<p class="dm-sum">{dictSummary(installed, DICT_LANGS.size)}</p>
+			<h2 id="dict-heading">{ui("Dictionaries")}</h2>
+			<p class="dm-sum">{dictSummary(installed, DICT_LANGS.size, ui)}</p>
 		</div>
 		<input
 			type="search"
 			class="dm-filter"
 			bind:this={filterEl}
 			bind:value={query}
-			placeholder="Filter languages"
-			aria-label="Filter languages"
+			placeholder={ui("Filter languages")}
+			aria-label={ui("Filter languages")}
 			autocomplete="off"
 			spellcheck={false}
 		/>
 		<button
 			type="button"
 			class="dm-close"
-			aria-label="Close dictionaries"
+			aria-label={ui("Close dictionaries")}
 			onclick={onClose}
 		>
 			<ActionIcon kind="close" />
@@ -143,41 +148,41 @@ page renders it and gives Escape to it first. -->
 		<div class="dm-updates">
 			<span
 				>{outdated.length === 1
-					? "1 dictionary has an update."
-					: `${outdated.length} dictionaries have updates.`}</span
+					? ui("1 dictionary has an update.")
+					: ui("{0} dictionaries have updates.", outdated.length)}</span
 			>
 			<button
 				type="button"
 				class="dm-btn"
 				onclick={() => outdated.forEach((lang) => download(lang))}
-				>Update all</button
+				>{ui("Update all")}</button
 			>
 		</div>
 	{/if}
 	<p class="dm-note">
-		A language downloads by itself the first time you look up a word in it,
-		unless you removed it here. Download one ahead and its word cards are
-		complete from the first word.
+		{ui(
+			"A language downloads by itself the first time you look up a word in it, unless you removed it here. Download one ahead and its word cards are complete from the first word."
+		)}
 	</p>
 
 	{#each shown as group (group.label)}
-		<section class="dm-group" aria-label={group.label}>
+		<section class="dm-group" aria-label={ui(group.label)}>
 			<h3>
-				{group.label}
+				{ui(group.label)}
 				<span class="dm-count">{group.have} of {group.total}</span>
 			</h3>
 			<ul class="dm-grid">
 				{#each group.tiles as tile (tile.lang)}
 					<li class="dm-tile s-{tile.state}">
 						<span class="dm-names">
-							<span class="dm-name">{tile.name}</span>
+							<span class="dm-name">{ui(tile.name)}</span>
 							{#if tile.native}
 								<span class="dm-native" lang={tile.lang}>{tile.native}</span>
 							{/if}
 						</span>
 						<span class="dm-size" class:failed={failed.includes(tile.lang)}
 							>{failed.includes(tile.lang)
-								? "Failed, try again"
+								? ui("Failed, try again")
 								: tile.size}</span
 						>
 						{#if tile.state === "installed" || tile.state === "outdated"}
@@ -185,15 +190,21 @@ page renders it and gives Escape to it first. -->
 								<button
 									type="button"
 									class="dm-update"
-									aria-label="Update {tile.name} dictionary"
-									onclick={() => download(tile.lang)}>Update</button
+									aria-label={ui(
+										"Update {0} dictionary",
+										languageInText(tile.name)
+									)}
+									onclick={() => download(tile.lang)}>{ui("Update")}</button
 								>
 							{/if}
 							<button
 								type="button"
 								class="dm-act"
-								aria-label="Remove {tile.name} dictionary"
-								title="Remove"
+								aria-label={ui(
+									"Remove {0} dictionary",
+									languageInText(tile.name)
+								)}
+								title={ui("Remove")}
 								onclick={() => void remove([tile.lang])}
 							>
 								<ActionIcon kind="delete" />
@@ -202,8 +213,11 @@ page renders it and gives Escape to it first. -->
 							<button
 								type="button"
 								class="dm-act"
-								aria-label="Download {tile.name} dictionary"
-								title="Download"
+								aria-label={ui(
+									"Download {0} dictionary",
+									languageInText(tile.name)
+								)}
+								title={ui("Download")}
 								onclick={() => download(tile.lang)}
 							>
 								<ActionIcon kind="export" />
@@ -214,7 +228,7 @@ page renders it and gives Escape to it first. -->
 								class="dm-bar"
 								style:--p={tile.progress ?? 0}
 								role="progressbar"
-								aria-label="Downloading {tile.name}"
+								aria-label={ui("Downloading {0}", languageInText(tile.name))}
 								aria-valuenow={Math.round((tile.progress ?? 0) * 100)}
 								aria-valuemin={0}
 								aria-valuemax={100}
@@ -225,29 +239,29 @@ page renders it and gives Escape to it first. -->
 			</ul>
 		</section>
 	{:else}
-		<p class="dm-empty">No language matches “{query}”.</p>
+		<p class="dm-empty">{ui("No language matches “{0}”.", query)}</p>
 	{/each}
 
-	<p class="dm-credits">Dictionaries from {credits}.</p>
+	<p class="dm-credits">{ui("Dictionaries from")} {credits}.</p>
 
 	{#if installed.length > 1}
 		<div class="dm-foot">
 			{#if confirmAll}
-				<span>Remove all {installed.length} dictionaries?</span>
+				<span>{ui("Remove all {0} dictionaries?", installed.length)}</span>
 				<button
 					type="button"
 					class="dm-btn danger"
 					onclick={() => void remove(installed.map((d) => d.lang))}
-					>Remove all</button
+					>{ui("Remove all")}</button
 				>
 				<button
 					type="button"
 					class="dm-btn"
-					onclick={() => (confirmAll = false)}>Cancel</button
+					onclick={() => (confirmAll = false)}>{ui("Cancel")}</button
 				>
 			{:else}
 				<button type="button" class="dm-btn" onclick={() => (confirmAll = true)}
-					>Remove all…</button
+					>{ui("Remove all…")}</button
 				>
 			{/if}
 		</div>
