@@ -63,27 +63,6 @@ export function fitDimensions(
 	};
 }
 
-/** Downscale an image to a data URL via canvas. Callers pass a loaded
- * HTMLImageElement (or any canvas-drawImage source with width/height). */
-export function downscaleImage(
-	source: { width: number; height: number },
-	draw: (canvas: HTMLCanvasElement, width: number, height: number) => void,
-	mime = "image/jpeg"
-): Promise<{ dataUrl: string; width: number; height: number }> {
-	const { width, height } = fitDimensions(source.width, source.height);
-	const canvas = document.createElement("canvas");
-	canvas.width = width;
-	canvas.height = height;
-	draw(canvas, width, height);
-	// Promise interface (not async): canvas work is synchronous, but every
-	// caller already awaits this, so the signature stays put.
-	return Promise.resolve({
-		dataUrl: canvas.toDataURL(mime, 0.85),
-		width,
-		height
-	});
-}
-
 export function newId(): string {
 	return crypto.randomUUID();
 }

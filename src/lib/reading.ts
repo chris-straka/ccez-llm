@@ -187,18 +187,6 @@ export function detectScript(text: string): DetectedScript | null {
 	return detectScripts(text)[0] ?? null;
 }
 
-export const SCRIPT_LABEL: Record<DetectedScript, string> = {
-	zh: "中文",
-	ja: "日本語",
-	ar: "العربية"
-};
-
-export const AID_LABEL: Record<DetectedScript, string> = {
-	zh: "pinyin",
-	ja: "furigana",
-	ar: "tashkeel"
-};
-
 const WORD_BREAK =
 	/[\s，。！？、；：「」『』（）［］【】《》〈〉…—–·,.!?;:"'()[\]{}<>・、。؟؛،«»‹›„“”‘’\n\r\t]/;
 
@@ -508,11 +496,6 @@ export function scriptRunKey(ch: string): string {
  */
 export function hasPinyinTones(text: string): boolean {
 	return /[ǎǍǐǏǒǑǔǓěĚǖǘǚǜǕǗǙǛ]/.test(text);
-}
-
-export interface SpeakResult {
-	spoken: boolean;
-	lang: string;
 }
 
 // --- Gurmukhi → Devanagari (Punjabi speech fallback) ---

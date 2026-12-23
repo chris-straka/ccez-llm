@@ -92,16 +92,15 @@ describe("reply pill data", () => {
 		expect(replyLanguageFor("cs")?.cleared).toBe("Vymazáno");
 		expect(replyLanguageFor("ja")?.native).toBe("日本語");
 	});
-	it("draws every marker and badge as a color emoji", () => {
+	it("draws every language badge as a color emoji", () => {
 		// Text-default pictographs (🏛) render as a black glyph on
 		// Linux and Android without the emoji variation selector.
 		const textDefault =
 			/(?=\p{Extended_Pictographic})\P{Emoji_Presentation}(?!\uFE0F)/u;
-		const all = [
-			...LANGUAGE_MENUS.map((m) => m.marker),
-			...LANGUAGE_MENUS.flatMap((m) => m.languages.map((l) => l.badge))
-		];
-		for (const s of all) expect(s, s).not.toMatch(textDefault);
+		for (const menu of LANGUAGE_MENUS) {
+			for (const { badge } of menu.languages)
+				expect(badge, badge).not.toMatch(textDefault);
+		}
 	});
 	it("toasts the switch as endonym plus marker", () => {
 		expect(switchToastFor(replyLanguageFor("cs")!)).toBe("Čeština 🇨🇿");

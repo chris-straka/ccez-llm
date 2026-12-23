@@ -21,18 +21,6 @@ export interface LaunchQueueLike {
 	setConsumer(callback: (params: LaunchParamsLike) => void): void;
 }
 
-/** True when File Handling launches can arrive in this runtime. */
-export function launchHandlingAvailable(): boolean {
-	try {
-		return (
-			typeof window !== "undefined" &&
-			typeof window.launchQueue?.setConsumer === "function"
-		);
-	} catch {
-		return false;
-	}
-}
-
 /**
  * Route File Handling launches into `onFiles`. Returns false (and
  * calls nothing) where launchQueue is missing. Unreadable handles

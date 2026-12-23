@@ -198,7 +198,6 @@ export const AFRICAN_LANGUAGES: ReplyLanguage[] = [
 
 export interface LanguageMenu {
 	id: "europe" | "asia" | "africa" | "classics";
-	marker: string;
 	label: string;
 	languages: ReplyLanguage[];
 }
@@ -239,15 +238,13 @@ export function langMenuAnchorFor(opts: {
 export const LANGUAGE_MENUS: LanguageMenu[] = [
 	{
 		id: "europe",
-		marker: "🌍",
 		label: "Europe",
 		languages: EUROPEAN_LANGUAGES
 	},
-	{ id: "asia", marker: "🌏", label: "Asia", languages: ASIAN_LANGUAGES },
-	{ id: "africa", marker: "🐘", label: "Africa", languages: AFRICAN_LANGUAGES },
+	{ id: "asia", label: "Asia", languages: ASIAN_LANGUAGES },
+	{ id: "africa", label: "Africa", languages: AFRICAN_LANGUAGES },
 	{
 		id: "classics",
-		marker: "🏛\uFE0F",
 		label: "Classics",
 		languages: CLASSICAL_LANGUAGES
 	}

@@ -8,9 +8,6 @@
 
 import { annRefsFor } from "./annotation-block";
 
-/** Info string of the correction fence (matched case-insensitively). */
-export const CORRECTION_FENCE = "correction";
-
 /**
  * Split the ```correction block out of model output. Closed fences
  * leave the body; an unclosed fence (mid-stream) hides the rest like

@@ -54,8 +54,3 @@ export async function fetchStrokePaths(ch: string): Promise<string[] | null> {
 	strokeCache.set(ch, paths);
 	return paths;
 }
-
-/** Test hook: clear the fetch cache. */
-export function clearStrokeCache(): void {
-	strokeCache.clear();
-}

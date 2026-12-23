@@ -47,11 +47,6 @@ export function badgeHover(
 	}, HOVER_WASH_CLEAR_MS);
 }
 
-/** Drop a pending clear (component teardown keeps no stale null). */
-export function disarmHoverClear(): void {
-	disarm();
-}
-
 /** Reset shared hover state. Tests only — production flows always
 enter through badgeHover, which owns the transitions. */
 export function resetHoverWashForTest(): void {

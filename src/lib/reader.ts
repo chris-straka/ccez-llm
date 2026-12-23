@@ -10,8 +10,6 @@
  * session steps, keys, and the font fit. Pure and unit-tested.
  */
 
-export type ReaderMode = "off" | "follow" | "tap";
-
 export interface ReaderPhrase {
 	text: string;
 	/** The sentence it belongs to (the faded line under the phrase). */

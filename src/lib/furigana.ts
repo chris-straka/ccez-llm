@@ -1,5 +1,5 @@
 import { escapeHtml, sanitize } from "./render";
-import { pinyinRuby, plainParagraphs } from "./pinyin";
+import { plainParagraphs } from "./pinyin";
 import { classifyAidLine, codeAwareLines, type LocalAid } from "./reading";
 import type { JaToken } from "./furigana.worker";
 
@@ -172,7 +172,7 @@ export async function furiganaHtml(
 	// plainParagraphs turns them into paragraph breaks like markdown.
 	// Only kana (Japanese) lines convert — readings the tokenizer
 	// invents for Chinese Han characters are wrong readings, so
-	// Han-only lines pass through escaped, exactly like the dual path.
+	// Han-only lines pass through escaped.
 	const lines = codeAwareLines(text);
 	const converted = await Promise.all(
 		lines.map(({ line, code }) => {
@@ -181,30 +181,6 @@ export async function furiganaHtml(
 			if (code || classifyAidLine(line, preferred) !== "furigana")
 				return Promise.resolve(escapeHtml(line));
 			return fragment(line);
-		})
-	);
-	return sanitize(plainParagraphs(converted.join("\n"), text));
-}
-
-/**
- * Dual-aid rendering for mixed messages: each line converts under the
- * aid that owns it (kana lines furigana, Han-only lines pinyin, the
- * rest plain), so both aids pin at once and neither touches the other's
- * parts. Same paragraph shape as the single-aid paths.
- */
-export async function dualAidHtml(
-	text: string,
-	preferred: LocalAid | null = null
-): Promise<string> {
-	const lines = codeAwareLines(text);
-	const converted = await Promise.all(
-		lines.map(({ line, code }) => {
-			if (!line.trim()) return Promise.resolve("");
-			if (code) return Promise.resolve(escapeHtml(line));
-			const kind = classifyAidLine(line, preferred);
-			if (kind === "furigana") return fragment(line);
-			if (kind === "pinyin") return Promise.resolve(pinyinRuby(line));
-			return Promise.resolve(escapeHtml(line));
 		})
 	);
 	return sanitize(plainParagraphs(converted.join("\n"), text));

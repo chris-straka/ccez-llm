@@ -142,8 +142,6 @@
 	/* No appended category: Apple's registry names already carry it
 	("Ava (Premium)"), and Siri's have none to repeat. */
 	const autoLabel = $derived(autoVoice ? `Auto - ${autoVoice.name}` : "Auto");
-	/* Study-fonts and lesson-audio sections were removed (lesson-audio
-	froze the app): no per-script state lives here anymore. */
 	// A picked voice never reads another language: when the tag moves on
 	// from the saved pick, fall back to Auto instead of a blank field.
 	$effect(() => {

@@ -1,8 +1,6 @@
 /**
- * Study-session media APIs (media bucket): Screen Wake Lock during
- * read-aloud/TTS, MediaRecorder waveform + voice-activity auto-stop
- * for dictation, background-reply Notifications + Badging, and
- * vibrate ticks on send/annotate.
+ * Screen wake lock for read-aloud, background reply notifications,
+ * badges, and haptic feedback.
  *
  * Every runtime touch is feature-detected with a clean fallback
  * (plain browser preview, jsdom, unsupported devices): probes return
@@ -85,70 +83,6 @@ export function releaseStudyWakeLock(handle: WakeLockRelease | null): void {
 		// Teardown must never throw from UI paths.
 	}
 }
-
-function mediaDevicesGetUserMedia(): unknown {
-	try {
-		if (typeof navigator === "undefined") return null;
-		// Bound: an unbound extracted method loses its `this` for any
-		// future caller (getUserMedia requires its MediaDevices).
-		const devices = navigator.mediaDevices;
-		return devices?.getUserMedia?.bind(devices) ?? null;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * True when voice-activity detection can run here: an AudioContext
- * (or webkit prefix) for levels plus getUserMedia for the mic. Pure
- * over injected values; defaults probe the live runtime.
- */
-export function vadSupported(input?: {
-	audioContext?: unknown;
-	getUserMedia?: unknown;
-}): boolean {
-	const audioContext =
-		input?.audioContext ??
-		globalOf("AudioContext") ??
-		globalOf("webkitAudioContext");
-	const getUserMedia = input?.getUserMedia ?? mediaDevicesGetUserMedia();
-	return (
-		typeof audioContext === "function" && typeof getUserMedia === "function"
-	);
-}
-
-/**
- * Which dictation capture to use: live voice-activity auto-stop
- * where analyzable, a fixed-length MediaRecorder pass where VAD is
- * unavailable, or nothing where capture itself is missing. Pure.
- */
-export type DictationCaptureMode = "vad" | "fixed" | "none";
-
-/** Tunables for the dictation voice-activity state machine. */
-export interface VadOptions {
-	/** RMS at/above which speech is considered started. */
-	startThreshold: number;
-	/** RMS below which the end-hangover starts counting. */
-	endThreshold: number;
-	/** Silence below endThreshold that ends the utterance. */
-	endHangoverMs: number;
-}
-
-/** Defaults: sensitive start, forgiving end (pauses must not cut speech). */
-export const DEFAULT_VAD_OPTIONS: VadOptions = {
-	startThreshold: 0.02,
-	endThreshold: 0.015,
-	endHangoverMs: 900
-};
-
-export type VadPhase = "idle" | "speech";
-
-export interface VadState {
-	phase: VadPhase;
-	belowSince: number | null;
-}
-
-export type VadEvent = "speech-start" | "speech-end";
 
 /**
  * Fixed notification id for the reply ping: every finished reply

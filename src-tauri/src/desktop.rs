@@ -149,7 +149,8 @@ pub fn parse_link(url: &str) -> Option<DeepLink> {
 }
 
 /// Navigation-only view of [`parse_link`] (text links are `None`).
-pub fn parse_deep_link(url: &str) -> Option<DeepLinkPayload> {
+#[cfg(test)]
+fn parse_deep_link(url: &str) -> Option<DeepLinkPayload> {
     match parse_link(url)? {
         DeepLink::Nav(payload) => Some(payload),
         DeepLink::Text { .. } => None,
@@ -219,6 +220,7 @@ fn clean_link_id(id: &str) -> Option<String> {
 /// Windows send-text chord (send_selection.rs): the copied selection
 /// wins; with nothing copied, the clipboard text the user already had
 /// goes instead. Cleaned and capped like every external share.
+#[cfg(any(target_os = "windows", test))]
 pub fn pick_sent_text(copied: Option<String>, clipboard: Option<String>) -> Option<String> {
     copied
         .as_deref()

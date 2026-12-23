@@ -572,29 +572,6 @@ export function speakNativeMulti(
 }
 
 /**
- * One-shot word readback (hover / Option-click); no progress events needed.
- * Deliberately leaves in-flight message listeners alone: the bridge
- * serializes audio anyway, and the interrupted message clears its own UI
- * through its cancel event. Never throws.
- */
-export function speakNativeWord(
-	word: string,
-	lang: string,
-	onError?: (message: string) => void,
-	voiceId: string | null = null
-): void {
-	invoke<number>("tts_speak", {
-		text: word,
-		lang,
-		voice: voiceId,
-		rate: currentSpeechRate(),
-		volume: currentSpeechVolume()
-	}).catch((error: unknown) => {
-		onError?.(error instanceof Error ? error.message : String(error));
-	});
-}
-
-/**
  * Load a language's voice ahead of its first readback (opening a
  * chat), so the first annotation read aloud starts at once. Silent and
  * fire-and-forget. Never throws.
