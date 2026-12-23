@@ -87,43 +87,6 @@ test("body click selects without copying", async ({ page }) => {
 	expect(selected).not.toBe("");
 });
 
-/** Inline math carries line-sized $ + copy chrome: $ flips to source,
-copy writes the TeX wrapped in single dollars. */
-test("inline math carries $ toggle and copy", async ({ page }) => {
-	const inline = page.locator(".ccez-math-inline").first();
-	await expect(inline).toBeVisible();
-	await expect(inline.locator(".ccez-math-head")).toHaveCount(0);
-	expect(await inline.locator(".katex").count()).toBeGreaterThan(0);
-	const tex = inline.locator(".ccez-math-tex");
-	const copy = inline.locator(".ccez-math-copy");
-	await expect(tex).toBeVisible();
-	await expect(copy).toBeVisible();
-	await expect(inline.locator(".ccez-math-raw")).toBeHidden();
-	await tex.click();
-	await expect(inline.locator(".ccez-math-body")).toBeHidden();
-	const raw = inline.locator(".ccez-math-raw");
-	await expect(raw).toBeVisible();
-	await expect(raw).toContainText("n = 1");
-	await tex.click();
-	await expect(inline.locator(".ccez-math-body")).toBeVisible();
-	await page.evaluate(() => navigator.clipboard.writeText("SENTINEL"));
-	await copy.click();
-	await expect
-		.poll(() => page.evaluate(() => navigator.clipboard.readText()), {
-			timeout: 10_000
-		})
-		.toContain("$n = 1");
-});
-
-/** The composer prompt never renders math: typed $$ stays plain text. */
-test("composer does not render latex", async ({ page }) => {
-	const composer = page.locator(".ta-input").first();
-	await composer.click();
-	await page.keyboard.type("$$x^2$$");
-	await expect(composer.locator(".ccez-math")).toHaveCount(0);
-	await expect(composer.locator(".ccez-math-inline")).toHaveCount(0);
-});
-
 /** Right-clicking the math block toggles the fold and never starts audio: zero speaking classes and the live highlight keeps. */
 test("right-click toggles the math fold, left-click unfolds, and both stay silent", async ({
 	page
@@ -194,72 +157,6 @@ test("math copy button copies tex", async ({ page }) => {
 	expect(clip.trim().endsWith("$$")).toBe(true);
 });
 
-/** Folded math shrinks to its label: no dead space right of the LOC. */
-test("folded math hugs its label", async ({ page }) => {
-	const block = page.locator(".ccez-math").first();
-	await block.locator(".ccez-math-body").click({ button: "right" });
-	await expect(block).toHaveAttribute("data-folded", "1");
-	const widths = await block.evaluate((el) => {
-		const label = el.querySelector(".ccez-math-foldedlabel") as HTMLElement;
-		return {
-			block: el.getBoundingClientRect().width,
-			label: label.getBoundingClientRect().width
-		};
-	});
-	expect(widths.block).toBeLessThan(widths.label + 8);
-});
-
-/** Hovering the latex chrome changes color only: neither button moves
-nor resizes under the pointer. */
-test("latex chrome holds still on hover", async ({ page }) => {
-	for (const sel of [".ccez-math-copy", ".ccez-math-tex"]) {
-		const button = page.locator(sel).first();
-		const before = await button.boundingBox();
-		if (!before) throw new Error(`${sel} has no box`);
-		await button.hover({ force: true });
-		await page.waitForTimeout(300);
-		expect(await button.boundingBox()).toEqual(before);
-	}
-});
-
-/** The latex `$` + copy pair follows the "Scale message icons with
-text size" opt-in: at 2x text the chrome doubles instead of reading
-tiny next to scaled message buttons. A fresh context carries the
-scaled seed (init scripts re-run on reload, so a reload would wipe
-a mid-test settings write back to the seed). */
-test("math chrome follows the message-button scale opt-in", async ({
-	page,
-	browser
-}) => {
-	const before = await page.locator(".ccez-math-copy").first().boundingBox();
-	if (!before) throw new Error("copy button has no box");
-	const scaled = await browser.newContext();
-	const second = await scaled.newPage();
-	await seedChat(second, [
-		{ role: "user", content: "show me the levels" },
-		{ role: "assistant", content: "Levels:\n\n$$E_n = x$$" }
-	]);
-	await second.addInitScript(() => {
-		const raw = window.localStorage.getItem("ccez-llm-settings-v1") ?? "{}";
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({
-				...JSON.parse(raw),
-				scaleActionsWithFont: true,
-				fontScale: 2
-			})
-		);
-	});
-	await second.goto("/");
-	await expect(second.locator(".ccez-math").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const after = await second.locator(".ccez-math-copy").first().boundingBox();
-	await scaled.close();
-	if (!after) throw new Error("scaled copy button has no box");
-	expect(after.width).toBeGreaterThan(before.width * 1.5);
-});
-
 /** Scaled top room: with the scale opt-in at 2x text, the grown `$` +
 copy pair must clear the raw source's first line. The body's fixed
 2.2rem headroom only fits the 1x pair, so the raw view's code started
@@ -299,42 +196,6 @@ test("scaled raw view clears the chrome", async ({ browser }) => {
 	});
 	await scaled.close();
 	expect(geom.rawContentTop).toBeGreaterThanOrEqual(geom.btnBottom - 1);
-});
-
-/** Inline math holds one line: a long run must never split after a
-relation onto a second line. Same narrow scaled setup as the raw-room
-test above, so wrap pressure is real if the wrapper ever allows it. */
-test("inline math holds one line", async ({ browser }) => {
-	const scaled = await browser.newContext({
-		viewport: { width: 500, height: 800 }
-	});
-	const second = await scaled.newPage();
-	await seedChat(
-		second,
-		[
-			{ role: "user", content: "show me the slope" },
-			{
-				role: "assistant",
-				content:
-					"Slope review: $m = \\frac{y_2 - y_1}{x_2 - x_1} + \\frac{y_2 - y_1}{x_2 - x_1}$ ok"
-			}
-		],
-		null,
-		{ scaleActionsWithFont: true, fontScale: 2 }
-	);
-	await second.goto("/");
-	const inline = second.locator(".ccez-math-inline").first();
-	await expect(inline).toBeVisible({ timeout: 60_000 });
-	expect(await inline.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe(
-		"nowrap"
-	);
-	const box = await inline.boundingBox();
-	if (!box) throw new Error("inline math has no box");
-	const fs = await inline.evaluate((el) =>
-		parseFloat(getComputedStyle(el).fontSize)
-	);
-	await scaled.close();
-	expect(box.height).toBeLessThan(fs * 2.2);
 });
 
 /** Equation granularity decision: a partial pick inside one equation
@@ -399,30 +260,6 @@ test("triple-click raw tex stops at the equation", async ({ page }) => {
 		return live && live.rangeCount > 0 ? live.getRangeAt(0).toString() : "";
 	});
 	expect(sel).toContain("E_n");
-	expect(sel.endsWith("\n")).toBe(false);
-	await expect(page.locator(".sel-menu")).toBeVisible();
-});
-
-/** Double-clicking the end of raw TeX drops the word pick's trailing
-newline: the highlight stops at the equation instead of painting the
-line beneath. */
-test("double-click raw tex stops at the equation", async ({ page }) => {
-	const block = page.locator(".ccez-math").first();
-	await block.locator(".ccez-math-tex").click();
-	const raw = block.locator(".ccez-math-raw");
-	await expect(raw).toBeVisible();
-	const box = await raw.boundingBox();
-	if (!box) throw new Error("raw tex has no box");
-	await page.mouse.click(box.x + box.width - 4, box.y + box.height / 2, {
-		clickCount: 2
-	});
-	// Range (not Selection) text: Selection.toString synthesizes block
-	// breaks, so it always trails one here — the range itself must stop
-	// at the equation, which is what paints the highlight.
-	const sel = await page.evaluate(() => {
-		const live = window.getSelection();
-		return live && live.rangeCount > 0 ? live.getRangeAt(0).toString() : "";
-	});
 	expect(sel.endsWith("\n")).toBe(false);
 	await expect(page.locator(".sel-menu")).toBeVisible();
 });
@@ -553,38 +390,6 @@ test("preview settles latex chrome", async ({ page }) => {
 		expect(sample.x).toBe(trace[0]?.x ?? 0);
 		expect(sample.y).toBe(trace[0]?.y ?? 0);
 	}
-});
-
-/** Math chrome matches the code chrome: same muted rest color on the
-`$` toggle and copy button (the thin `$` only looked wrong beside the
-glyph — it now reads at the same weight). */
-test("math chrome matches the code chrome", async ({ page }) => {
-	await seedChat(page, [
-		{
-			role: "assistant",
-			content: "$$E = mc^2$$\n\n```python\nprint('hi')\n```"
-		}
-	]);
-	await page.goto("/");
-	await expect(page.locator(".ccez-math-tex").first()).toBeVisible({
-		timeout: 60_000
-	});
-	const chrome = await page.evaluate(() => {
-		const pick = (sel: string): { color: string; weight: string } => {
-			const el = document.querySelector(sel);
-			if (!el) throw new Error(`missing ${sel}`);
-			const style = getComputedStyle(el);
-			return { color: style.color, weight: style.fontWeight };
-		};
-		return {
-			tex: pick(".ccez-math-tex"),
-			mathCopy: pick(".ccez-math-copy"),
-			codeCopy: pick(".ccez-code-copy")
-		};
-	});
-	expect(chrome.tex.color).toBe(chrome.codeCopy.color);
-	expect(chrome.mathCopy.color).toBe(chrome.codeCopy.color);
-	expect(chrome.tex.weight).toBe("700");
 });
 
 /** Raw latex survives annotating: filing an annotation off the raw

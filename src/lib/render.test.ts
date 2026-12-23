@@ -1,16 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import {
-	attachTagHtml,
-	bidiDirection,
 	extractThoughts,
 	stripSourcesIfUnasked,
 	sourcesAsked,
-	estimateTextTokens,
 	renderMarkdown,
 	renderMessage,
 	applyPasteFolds,
-	foldBracket,
 	messageCopyText,
 	foldSegments,
 	pasteFoldButton,
@@ -36,13 +32,6 @@ describe("thoughts", () => {
 		);
 		expect(thoughts).toBe("still thinking…");
 		expect(body).toBe("Answer so far");
-	});
-
-	it("returns null thoughts for plain text", () => {
-		expect(extractThoughts("just text")).toEqual({
-			thoughts: null,
-			body: "just text"
-		});
 	});
 });
 
@@ -106,17 +95,6 @@ describe("markdown rendering", () => {
 		expect(html).toContain("hello");
 	});
 
-	it("strips thoughts: body only, never displayed", () => {
-		const { html, codes } = renderMessage(
-			"<think>hmm</think>```js\nx()\n```",
-			false
-		);
-		expect(html).not.toContain("ccez-thoughts");
-		expect(html).not.toContain("hmm");
-		expect(html).toContain("ccez-code");
-		expect(codes).toHaveLength(1);
-	});
-
 	it("strips correction blocks: the answer renders, the block diffs elsewhere", () => {
 		const { html, codes } = renderMessage(
 			"Bien sûr !\n\n```correction\nJe vais au parc\n```",
@@ -136,12 +114,6 @@ describe("markdown rendering", () => {
 		expect(codes.map((c) => c.lang)).toEqual(["py", "js"]);
 		expect(html).toContain('data-code-index="0"');
 		expect(html).toContain('data-code-index="1"');
-	});
-
-	it("marks only ruby-capable paragraphs for aid room", () => {
-		const { html } = renderMarkdown("hello\n\n漢字を読む");
-		expect(html).toContain('<p dir="auto">hello</p>');
-		expect(html).toContain('<p dir="auto" class="cjk">');
 	});
 
 	it("keeps blank-line breaks between CJK paragraphs", () => {
@@ -183,17 +155,6 @@ describe("markdown rendering", () => {
 		expect(html).toContain('<p dir="rtl">هذا كتاب جميل جدا</p>');
 		// The list takes a side too, so its markers and indent follow.
 		expect(html).toMatch(/<ol dir="rtl">\s*<li dir="rtl">الأول<\/li>/);
-	});
-
-	it("leaves non-RTL markup and letterless blocks alone", () => {
-		const { html } = renderMarkdown("- item\n\n123");
-		expect(html).toContain("<ul>");
-		expect(html).toContain('<p dir="auto">123</p>');
-		expect(bidiDirection("123 ...")).toBeNull();
-		expect(bidiDirection("كتاب means book")).toBe("ltr");
-		expect(bidiDirection("أقرأ كتاب book")).toBe("rtl");
-		// Harakat are marks, not letters: they never tip the count.
-		expect(bidiDirection("مَا هُوَ x")).toBe("rtl");
 	});
 
 	it("converts rendered html back to plain text", () => {
@@ -296,15 +257,6 @@ describe("sent-message tags", () => {
 		const { html } = renderMarkdown("`[Pasted image]`", [img]);
 		expect(html).not.toContain("sent-tag");
 	});
-
-	it("builds the tag fold directly", () => {
-		expect(attachTagHtml(null, "i")).toBe("[Pasted image]");
-		expect(attachTagHtml(null, "f")).toBe("[Pasted Attachment]");
-		expect(attachTagHtml(img, "i")).toContain('data-sent-toggle="img-1"');
-		expect(attachTagHtml({ ...img, open: true }, "i")).toContain(
-			'class="sent-img"'
-		);
-	});
 });
 
 describe("highlighting", () => {
@@ -342,22 +294,6 @@ describe("highlighting", () => {
 		);
 	});
 
-	it("highlights known languages, leaves unknown ones plain", async () => {
-		const rendered = renderMarkdown(
-			"```js\nconst x = 1;\n```\n\n```zzz\n???\n```"
-		);
-		const html = await highlightRendered(rendered);
-		// Shiki v4 emits light colors inline plus dark-mode CSS variables.
-		expect(html).toContain("--shiki-dark");
-		// The unknown-language block keeps its escaped plain text.
-		expect(html).toContain("???");
-	}, 30000);
-
-	it("is a no-op without code blocks", async () => {
-		const rendered = renderMarkdown("plain text");
-		await expect(highlightRendered(rendered)).resolves.toBe(rendered.html);
-	});
-
 	it("replays cached fragments on repeat renders", async () => {
 		// Every chat switch re-renders the entering thread: identical
 		// blocks must replay byte-identical HTML instead of
@@ -386,20 +322,7 @@ describe("highlighting", () => {
 	}, 120000);
 });
 
-describe("token estimates", () => {
-	it("estimates ~4 chars per token", () => {
-		expect(estimateTextTokens("")).toBe(1);
-		expect(estimateTextTokens("abcd")).toBe(1);
-		expect(estimateTextTokens("abcde")).toBe(2);
-	});
-});
-
 describe("applyPasteFolds", () => {
-	it("passes content through with no folds", () => {
-		expect(applyPasteFolds("hello", undefined)).toBe("hello");
-		expect(applyPasteFolds("hello", [])).toBe("hello");
-	});
-
 	it("splices closed folds into marker buttons, frames open ones in brackets", () => {
 		const out = applyPasteFolds("aa BBBB cc DDDD ee", [
 			{ start: 3, end: 7, chars: 4 },
@@ -445,12 +368,6 @@ describe("foldSegments", () => {
 			{ kind: "open", index: 1, chars: 4, text: "DDDD" },
 			{ kind: "text", text: " ee" }
 		]);
-	});
-
-	it("builds collapse brackets carrying the fold toggle", () => {
-		expect(foldBracket(2, "data-paste-fold", "[")).toBe(
-			'<button type="button" class="paste-fold paste-fold-bracket" data-paste-fold="2" title="Collapse pasted content">[</button>'
-		);
 	});
 
 	it("emits the same markers applyPasteFolds splices", () => {

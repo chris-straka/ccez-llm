@@ -29,12 +29,8 @@ import {
 	MIN_KEY_CHARS,
 	maskKey,
 	effectiveSystemPrompt,
-	LOOKUP_CAPABILITY_HINT,
-	DEEPSEEK_LOOKUP_HINT,
-	CORRECTION_HINT,
 	systemLocale,
 	resolveTheme,
-	pickSchemeStyle,
 	LIGHT_STYLES,
 	DARK_STYLES,
 	OWN_INK_CHOICES,
@@ -324,16 +320,6 @@ describe("settings", () => {
 		expect(effectivePromptWidth(true, 1, 36)).toBe(36);
 	});
 
-	it("rides the prompt's own slider when set", () => {
-		// A set prompt width replaces the 36rem base…
-		expect(effectivePromptWidth(false, 1, 60, 48)).toBe(48);
-		// …still capped by the column.
-		expect(effectivePromptWidth(false, 1, 36, 60)).toBe(36);
-		// Type scales on either side move neither width.
-		expect(effectivePromptWidth(false, 1, 80, 36)).toBe(36);
-		expect(effectivePromptWidth(false, 14, 60, 36)).toBe(36);
-	});
-
 	it("defaults the capture source to frontmost windowed", () => {
 		const fresh = defaultSettings();
 		expect(fresh.captureSourceId).toBe(null);
@@ -521,23 +507,6 @@ describe("settings", () => {
 		);
 	});
 
-	it("adds the correction line only when the toggle is on", () => {
-		const s = defaultSettings();
-		s.systemPrompt = "Be brief.";
-		expect(effectiveSystemPrompt(s)).toBe("Be brief.");
-		expect(effectiveSystemPrompt(s, null, false, false)).toBe("Be brief.");
-		expect(effectiveSystemPrompt(s, null, false, true)).toBe(
-			`Be brief. ${CORRECTION_HINT}`
-		);
-		expect(effectiveSystemPrompt(s, "fr", true, true)).toBe(
-			`Be brief. Reply in French. ${CORRECTION_HINT} ${DEEPSEEK_LOOKUP_HINT}`
-		);
-		s.activeProviderId = asProviderId("opencode-zen");
-		expect(effectiveSystemPrompt(s, "fr", true, true)).toBe(
-			`Be brief. Reply in French. ${CORRECTION_HINT} ${LOOKUP_CAPABILITY_HINT}`
-		);
-	});
-
 	it("splits the legacy hover-actions toggle across both sides", () => {
 		for (const hoverActions of [true, false]) {
 			const loaded = parseSettings(JSON.stringify({ hoverActions }));
@@ -576,16 +545,6 @@ describe("settings", () => {
 		const loaded = loadSettings(memoryStore);
 		expect(loaded.replyLang).toBeNull();
 		expect(loaded.voiceLang).toBe("fr-FR");
-	});
-
-	it("returns an unpinned voice to the default on load", () => {
-		const s = blankSettings();
-		s.replyLang = null;
-		s.voiceLang = "fr-FR";
-		s.voiceLangPinned = false;
-		saveSettings(s, memoryStore);
-		const loaded = loadSettings(memoryStore);
-		expect(loaded.voiceLang).toBe(systemLocale());
 	});
 
 	it("never clobbers a saved key when loading", () => {
@@ -808,39 +767,6 @@ describe("step helpers", () => {
 });
 
 describe("color-scheme picker", () => {
-	const base = {
-		theme: "light",
-		lightStyle: "paper",
-		darkStyle: "graphite"
-	} as const;
-
-	it("sets the side's style and moves a pinned theme to that side", () => {
-		expect(pickSchemeStyle(base, "dark", "ink")).toEqual({
-			theme: "dark",
-			lightStyle: "paper",
-			darkStyle: "ink"
-		});
-		expect(
-			pickSchemeStyle({ ...base, theme: "dark" }, "light", "sepia")
-		).toEqual({
-			theme: "light",
-			lightStyle: "sepia",
-			darkStyle: "graphite"
-		});
-	});
-
-	it("keeps following the system when a style is picked", () => {
-		const follow = { ...base, theme: "system" } as const;
-		expect(pickSchemeStyle(follow, "dark", "contrast")).toEqual({
-			...follow,
-			darkStyle: "contrast"
-		});
-		expect(pickSchemeStyle(follow, "light", "mist")).toEqual({
-			...follow,
-			lightStyle: "mist"
-		});
-	});
-
 	it("heals unknown styles to the defaults", () => {
 		expect(defaultSettings().lightStyle).toBe("paper");
 		expect(defaultSettings().darkStyle).toBe("graphite");

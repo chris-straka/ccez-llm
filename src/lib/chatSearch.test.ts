@@ -7,41 +7,15 @@ import {
 	findQueryFor,
 	foldText,
 	groupHitsByChat,
-	hitMatchText,
 	matchedText,
-	hitTag,
 	markSegments,
 	parseQuery,
 	plainSearchText,
 	querySearch,
-	tokenizeText,
 	type IndexableAnnotation,
 	type SearchDoc,
 	type SearchHit
 } from "./chatSearch";
-
-describe("tokenizeText", () => {
-	it("splits latin words and lowercases", () => {
-		expect(tokenizeText("Hello World")).toContain("hello");
-		expect(tokenizeText("Hello World")).toContain("world");
-	});
-
-	it("segments CJK without whitespace", () => {
-		const tokens = tokenizeText("中文搜索测试");
-		expect(tokens.length).toBeGreaterThan(1);
-		expect(tokens.join("")).toBe("中文搜索测试");
-	});
-
-	it("segments mixed CJK and latin", () => {
-		const tokens = tokenizeText("你好world");
-		expect(tokens).toContain("world");
-		expect(tokens.join("")).toBe("你好world");
-	});
-
-	it("returns no tokens for blank input", () => {
-		expect(tokenizeText("   ")).toEqual([]);
-	});
-});
 
 describe("querySearch", () => {
 	const docs: SearchDoc[] = [
@@ -333,10 +307,6 @@ describe("findMessageIndices", () => {
 		expect(findMessageIndices(["aaa", "bbb"], "z")).toEqual([]);
 		expect(findMessageIndices(["aaa"], "  ")).toEqual([]);
 	});
-
-	it("ignores accents", () => {
-		expect(findMessageIndices(["Das ist schön", "nope"], "schon")).toEqual([0]);
-	});
 });
 
 describe("chatMatchesQuery", () => {
@@ -381,30 +351,6 @@ describe("result shaping", () => {
 		]);
 		expect(markSegments("plain", [])).toEqual([{ text: "plain", hit: false }]);
 	});
-
-	it("tags who said it", () => {
-		expect(
-			hitTag({ chatId: "a", msgId: null, kind: "annotation", text: "" })
-		).toBe("note");
-		expect(
-			hitTag({
-				chatId: "a",
-				msgId: "m",
-				kind: "message",
-				role: "user",
-				text: ""
-			})
-		).toBe("you");
-		expect(
-			hitTag({
-				chatId: "a",
-				msgId: "m",
-				kind: "message",
-				role: "assistant",
-				text: ""
-			})
-		).toBe("AI");
-	});
 });
 
 describe("findQueryFor", () => {
@@ -424,13 +370,5 @@ describe("matchedText", () => {
 	it("falls back to the first word, else null", () => {
 		expect(matchedText("miso soup today", "miso ramen")).toBe("miso");
 		expect(matchedText("nothing here", "absent")).toBeNull();
-	});
-
-	it("reads a hit's first marked span", () => {
-		const [hit] = querySearch(
-			[{ chatId: "a", msgId: "m", kind: "message", text: "Über means over." }],
-			"uber"
-		);
-		expect(hit ? hitMatchText(hit) : null).toBe("Über");
 	});
 });

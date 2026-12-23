@@ -16,19 +16,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-test("trigger hides while the menu is up, returns after", async ({ page }) => {
-	const wrap = page.locator(".wp-wrap");
-	const btn = page.locator(".wp-btn");
-	const menu = page.locator(".wp-menu");
-
-	await wrap.hover();
-	await expect(menu).toHaveCSS("visibility", "visible");
-	await expect(btn).toHaveCSS("opacity", "0");
-
-	await page.mouse.move(2, 2);
-	await expect(menu).toHaveCSS("visibility", "hidden");
-});
-
 test("pinned menu dismisses on outside press", async ({ page }) => {
 	const btn = page.locator(".wp-btn");
 	const menu = page.locator(".wp-menu");

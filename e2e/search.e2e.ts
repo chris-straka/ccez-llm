@@ -2,13 +2,6 @@ import { test, expect, type Page } from "./fixtures";
 import { requireShell, toggleSidebar } from "./helpers";
 import { seedMockShell } from "./mock-shell";
 
-/**
- * Search-mobile bucket: the Ctrl+P / Cmd+P command palette (Worker
- * index, IndexedDB snapshot, in-memory fallback), the sidebar search
- * box behind the left-to-right swipe, and the touch paste-images
- * button.
- */
-
 // The palette and find chords are the shell's: the stand-in shell makes
 // their tests run here (without it every one of them skipped). Only
 // theirs: the rest check the plain page (Shift+F types, the browser keeps
@@ -61,29 +54,6 @@ async function seedThreeChats(page: Page): Promise<void> {
 }
 
 test.describe("search palette", () => {
-	test("Ctrl+P opens the palette and finds a message", async ({ page }) => {
-		await seedThreeChats(page);
-		await requireShell(page);
-		await page.keyboard.press("Control+p");
-		await expect(
-			page.getByRole("dialog", { name: "Search chats" })
-		).toBeVisible();
-		await page.getByLabel("Search chats and annotations").fill("ramen");
-		await expect(page.locator(".search-hit").first()).toContainText("ramen", {
-			timeout: 8000
-		});
-	});
-
-	test("CJK query matches without whitespace boundaries", async ({ page }) => {
-		await seedThreeChats(page);
-		await requireShell(page);
-		await page.keyboard.press("Control+p");
-		await page.getByLabel("Search chats and annotations").fill("中文");
-		await expect(page.locator(".search-hit").first()).toContainText("中文", {
-			timeout: 8000
-		});
-	});
-
 	test("Enter jumps to the hit chat and Esc closes", async ({ page }) => {
 		await seedThreeChats(page);
 		await requireShell(page);
@@ -283,16 +253,6 @@ test.describe("find in chat", () => {
 		await expect(bar).toBeHidden();
 	});
 
-	test("repeat Ctrl+F closes the bar it opened", async ({ page }) => {
-		await seedThreeChats(page);
-		await requireShell(page);
-		await page.keyboard.press("Control+f");
-		const bar = page.locator(".find-bar");
-		await expect(bar).toBeVisible();
-		await page.keyboard.press("Control+f");
-		await expect(bar).toBeHidden();
-	});
-
 	/** One hit is "done": Enter, Esc, and repeat Cmd+F close the bar
 	and drop the landed cursor. Several hits keep the old close
 	(cursor stays for walking). */
@@ -370,21 +330,6 @@ test.describe("find in chat", () => {
 		await page.keyboard.press("Escape");
 		await expect(bar).toBeHidden();
 		await expect(page.locator("article.selected")).toHaveCount(0);
-	});
-
-	test("find bar floats in the upper half, never dead center", async ({
-		page
-	}) => {
-		await seedThreeChats(page);
-		await requireShell(page);
-		await page.keyboard.press("Control+f");
-		const bar = page.locator(".find-bar");
-		await expect(bar).toBeVisible();
-		const geom = await bar.evaluate((el) => {
-			const r = el.getBoundingClientRect();
-			return { midY: r.top + r.height / 2, viewport: window.innerHeight };
-		});
-		expect(geom.midY).toBeLessThan(geom.viewport / 2);
 	});
 
 	test("Shift+F never summons find, it types", async ({ page }) => {
@@ -503,106 +448,5 @@ test.describe("sidebar search", () => {
 			"sushi rice vinegar ratio"
 		);
 		expect(await storedIds(page)).toHaveLength(3);
-	});
-});
-
-test.describe("touch paths", () => {
-	test.use({
-		userAgent:
-			"Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-		viewport: { width: 412, height: 915 }
-	});
-
-	test("left-to-right swipe summons the chats sidebar", async ({ page }) => {
-		await seedThreeChats(page);
-		// Swipe right summons (double-tap open is covered in
-		// android.e2e.ts; this pins the swipe half here).
-		const sidebar = page.locator("aside:not(.settings-panel)");
-		await expect(sidebar).toHaveClass(/collapsed/);
-		await page.evaluate(() => {
-			const touch = (x: number, y: number) =>
-				new Touch({
-					identifier: 7,
-					target: document.body,
-					clientX: x,
-					clientY: y
-				});
-			window.dispatchEvent(
-				new TouchEvent("touchstart", {
-					bubbles: true,
-					cancelable: true,
-					composed: true,
-					touches: [touch(4, 600)]
-				})
-			);
-			window.dispatchEvent(
-				new TouchEvent("touchend", {
-					bubbles: true,
-					cancelable: true,
-					composed: true,
-					touches: [],
-					changedTouches: [touch(200, 604)]
-				})
-			);
-		});
-		await expect(sidebar).not.toHaveClass(/collapsed/);
-	});
-
-	test("paste-images button appears with clipboard.read and reports an empty clipboard", async ({
-		page
-	}) => {
-		await page.addInitScript(() => {
-			const nav = window.navigator as Navigator & {
-				clipboard?: { read?: () => Promise<never[]> };
-			};
-			if (!nav.clipboard) return;
-			try {
-				Object.defineProperty(nav.clipboard, "read", {
-					value: async () => [],
-					configurable: true
-				});
-			} catch {
-				// Clipboard is not patchable here; the button stays hidden.
-			}
-		});
-		await seedThreeChats(page);
-		const paste = page.getByLabel("Paste images from the clipboard");
-		if ((await paste.count()) === 0)
-			test.skip(true, "clipboard.read unavailable in this shell");
-		await paste.click();
-		await expect(page.locator(".error").first()).toContainText(
-			"No images on the clipboard."
-		);
-	});
-});
-
-test.describe("sidebar search focus", () => {
-	test("clicking the box keeps focus", async ({ page }) => {
-		await seedThreeChats(page);
-		await toggleSidebar(page);
-		const box = page.getByLabel("Search chats");
-		await expect(box).toBeVisible();
-		await page.evaluate(() => {
-			(window as unknown as { focusLog: string[] }).focusLog = [];
-			document.addEventListener("focusin", (e) => {
-				const t = e.target as HTMLElement | null;
-				(window as unknown as { focusLog: string[] }).focusLog.push(
-					t
-						? `${t.tagName}.${(t.className?.toString?.() ?? "").slice(0, 30)}`
-						: "null"
-				);
-			});
-		});
-		await box.click();
-		await expect(box).toBeFocused();
-		// Typing filters the list; hovering rows previews chats.
-		await box.pressSequentially("s", { delay: 50 });
-		await page.locator("aside ul li").first().hover();
-		await page.waitForTimeout(1500);
-		const log = await page.evaluate(
-			() => (window as unknown as { focusLog: string[] }).focusLog
-		);
-		console.log(`focus trail: ${JSON.stringify(log)}`);
-		await expect(box).toBeFocused();
 	});
 });

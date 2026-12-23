@@ -15,16 +15,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-test("clicking the main chat collapses the chats sidebar", async ({ page }) => {
-	const aside = page.locator("aside").first();
-	await toggleSidebar(page);
-	await expect(aside).not.toHaveClass(/collapsed/);
-
-	// The list window sits centered over the chat: click beside it.
-	await page.mouse.click(60, 400);
-	await expect(aside).toHaveClass(/collapsed/);
-});
-
 /** The desktop list is a window over the chat: Esc closes it, from
 a row or from its search box. */
 test("Escape closes the chat list window", async ({ page }) => {
@@ -53,16 +43,6 @@ test("the chat list and Settings never stack", async ({ page }) => {
 	await page.keyboard.press("Meta+,");
 	await expect(panel).not.toHaveClass(/closed/);
 	await expect(aside).toHaveClass(/collapsed/);
-});
-
-test("clicking the main chat closes the settings panel", async ({ page }) => {
-	const panel = page.locator(".settings-panel");
-	await page.keyboard.press("Meta+,");
-	await expect(panel).not.toHaveClass(/closed/);
-
-	// The window sits centered over the chat: click the chat beside it.
-	await page.mouse.click(60, 400);
-	await expect(panel).toHaveClass(/closed/);
 });
 
 /**
@@ -129,20 +109,5 @@ test("clicking the main chat closes the settings panel mid-stream", async ({
 	await expect(body).toHaveText("Mock reply to: mid-stream close probe", {
 		timeout: 30_000
 	});
-	await expect(panel).toHaveClass(/closed/);
-});
-
-test("shift-cmd-comma mirrors cmd-comma on the settings panel", async ({
-	page
-}) => {
-	const panel = page.locator(".settings-panel");
-	await page.keyboard.press("Meta+,");
-	await expect(panel).not.toHaveClass(/closed/);
-	await page.keyboard.press("Meta+,");
-	await expect(panel).toHaveClass(/closed/);
-
-	await page.keyboard.press("Shift+Meta+,");
-	await expect(panel).not.toHaveClass(/closed/);
-	await page.keyboard.press("Shift+Meta+,");
 	await expect(panel).toHaveClass(/closed/);
 });

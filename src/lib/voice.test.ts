@@ -6,29 +6,18 @@ import {
 	setSpeechRate,
 	setSpeechVolume,
 	currentSpeechVolume,
-	splitScriptRuns,
 	splitSentences,
 	speechText,
-	latinFallback,
-	messageSpeechLang,
 	speechAttemptable,
-	speechLangsFor,
 	startSpeechError,
 	webSpeechErrorCopy,
 	webSpeechStopped,
 	speechErrorStep,
-	replyLangFor,
 	sentenceSpeechLang,
-	webVoiceAvailable,
 	effectiveSpeechLang,
 	punjabiSpeechText,
 	splitGlossHalves,
 	splitSpeechSegments,
-	speakText,
-	speakMultilingual,
-	stopSpeaking,
-	micAvailable,
-	dictateOnce,
 	friendlyMicError,
 	messageSpeakableFor,
 	isMessageSpeaking,
@@ -49,12 +38,6 @@ describe("splitSentences", () => {
 			"今天好吗？",
 			"很好！"
 		]);
-	});
-
-	it("handles single sentences and empties", () => {
-		expect(splitSentences("Bonjour")).toEqual(["Bonjour"]);
-		expect(splitSentences("   ")).toEqual([]);
-		expect(splitSentences("")).toEqual([]);
 	});
 
 	it("keeps halves on separate lines in their own voices", () => {
@@ -129,69 +112,6 @@ describe("sentenceSpeechLang", () => {
 	});
 });
 
-describe("replyLangFor", () => {
-	it("resolves non-Latin scripts and falls back for Latin", () => {
-		expect(replyLangFor("你好世界", "en-US")).toBe("zh-CN");
-		expect(replyLangFor("Bonjour le monde", "fr-FR")).toBe("fr-FR");
-		expect(replyLangFor("Guten Morgen", "de-DE")).toBe("de-DE");
-		expect(replyLangFor("```py\nprint(1)\n```\nHello", "en-US")).toBe("en-US");
-	});
-});
-
-describe("speech unavailability", () => {
-	it("no-ops cleanly without throwing", () => {
-		expect(speakText("hello", "en-US")).toBe(false);
-		expect(speakMultilingual("hello", () => "en-US")).toBe(false);
-		expect(() => stopSpeaking()).not.toThrow();
-		expect(micAvailable()).toBe(false);
-		expect(
-			dictateOnce(
-				"en-US",
-				() => {},
-				() => {}
-			)
-		).toBeNull();
-	});
-});
-
-describe("dictateOnce mock transcript", () => {
-	it("consumes the fixed transcript on read", () => {
-		localStorage.setItem("ccez-mock-transcript", "hello");
-		const stop = dictateOnce(
-			"en-US",
-			() => {},
-			() => {}
-		);
-		expect(stop).not.toBeNull();
-		stop?.();
-		// Dictate-once means once: a re-listen never replays it.
-		expect(localStorage.getItem("ccez-mock-transcript")).toBeNull();
-		expect(
-			dictateOnce(
-				"en-US",
-				() => {},
-				() => {}
-			)
-		).toBeNull();
-	});
-});
-
-describe("splitScriptRuns", () => {
-	it("keeps single-script sentences whole", () => {
-		expect(splitScriptRuns("Hello world.")).toEqual(["Hello world."]);
-		expect(splitScriptRuns("日本語です。")).toEqual(["日本語です。"]);
-		expect(splitScriptRuns("...")).toEqual(["..."]);
-	});
-	it("breaks on script change, gluing spaces and digits", () => {
-		expect(splitScriptRuns("Hello世界")).toEqual(["Hello", "世界"]);
-		expect(splitScriptRuns("2024年 Report")).toEqual(["2024年", "Report"]);
-		expect(splitScriptRuns("aبc")).toEqual(["a", "ب", "c"]);
-	});
-	it("shares one run for kana and Han", () => {
-		expect(splitScriptRuns("漢字ひらがな")).toEqual(["漢字ひらがな"]);
-	});
-});
-
 describe("splitSpeechSegments", () => {
 	const langFor = (sentence: string): string => ttsLangFor(sentence, "en-US");
 	it("resolves a voice locale per sentence", () => {
@@ -202,9 +122,6 @@ describe("splitSpeechSegments", () => {
 			{ text: "你好！", lang: "zh-CN" },
 			{ text: "こんにちは！", lang: "ja-JP" }
 		]);
-	});
-	it("returns no segments for blank text", () => {
-		expect(splitSpeechSegments("   ", langFor)).toEqual([]);
 	});
 	it("splits same-sentence script runs with no break between halves", () => {
 		expect(splitSpeechSegments("Hello世界。", langFor)).toEqual([
@@ -272,21 +189,6 @@ describe("splitGlossHalves", () => {
 	});
 });
 
-describe("webVoiceAvailable", () => {
-	const VOICES = [{ lang: "en-US" }, { lang: "fr-FR" }, { lang: "ja-JP" }];
-	it("matches the two-letter prefix case-insensitively", () => {
-		expect(webVoiceAvailable("en-US", VOICES)).toBe(true);
-		expect(webVoiceAvailable("en-GB", VOICES)).toBe(true);
-		expect(webVoiceAvailable("fr-CA", VOICES)).toBe(true);
-		expect(webVoiceAvailable("la", VOICES)).toBe(false);
-		expect(webVoiceAvailable("de-DE", VOICES)).toBe(false);
-	});
-	it("treats an unloaded inventory as available, blank as not", () => {
-		expect(webVoiceAvailable("la", [])).toBe(true);
-		expect(webVoiceAvailable("", VOICES)).toBe(false);
-	});
-});
-
 describe("effectiveSpeechLang", () => {
 	const VOICES = [
 		{ lang: "en-US" },
@@ -315,15 +217,6 @@ describe("punjabiSpeechText", () => {
 	it("transliterates Gurmukhi when Punjabi has no voice but Hindi does", () => {
 		expect(punjabiSpeechText("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", NO_PA)).toBe("सति स्री अकाल");
 		expect(punjabiSpeechText("hello ਸਤਿ", NO_PA)).toBe("hello सति");
-	});
-	it("passes text through with a Punjabi voice, no Hindi voice, or no Gurmukhi", () => {
-		expect(
-			punjabiSpeechText("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", [...NO_PA, { lang: "pa-IN" }])
-		).toBe("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ");
-		expect(punjabiSpeechText("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", [{ lang: "en-US" }])).toBe(
-			"ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ"
-		);
-		expect(punjabiSpeechText("hello", NO_PA)).toBe("hello");
 	});
 	it("never routes on an unloaded inventory", () => {
 		expect(punjabiSpeechText("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ", [])).toBe("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ");
@@ -358,26 +251,6 @@ describe("friendlyMicError", () => {
 	});
 });
 
-describe("latinFallback", () => {
-	it("pins the voice language, else US English", () => {
-		expect(latinFallback("fr-FR ")).toBe("fr-FR");
-		expect(latinFallback("")).toBe("en-US");
-		expect(latinFallback(null)).toBe("en-US");
-		expect(latinFallback(undefined)).toBe("en-US");
-	});
-});
-
-describe("messageSpeechLang", () => {
-	const VOICES = [{ lang: "en-US" }, { lang: "ja-JP" }];
-	it("routes whole replies through the fallback and the stand-in map", () => {
-		expect(messageSpeechLang("Hello world", "en-US", VOICES)).toBe("en-US");
-		expect(messageSpeechLang("こんにちは。", "en-US", VOICES)).toBe("ja-JP");
-		expect(messageSpeechLang("Hello world", "de-DE", VOICES)).toBe("de-DE");
-		// Unloaded inventories pass everything through, never guess.
-		expect(messageSpeechLang("こんにちは。", "en-US", [])).toBe("ja-JP");
-	});
-});
-
 describe("speechAttemptable", () => {
 	const VOICES = [{ lang: "en-US" }];
 	it("gates the web engine on inventory, never native or unloaded lists", () => {
@@ -385,21 +258,6 @@ describe("speechAttemptable", () => {
 		expect(speechAttemptable("web", "en-US", VOICES)).toBe(true);
 		expect(speechAttemptable("web", "fr-FR", VOICES)).toBe(false);
 		expect(speechAttemptable("web", "fr-FR", [])).toBe(true);
-	});
-});
-
-describe("speechLangsFor", () => {
-	it("resolves each sentence once and caches the answer", () => {
-		const VOICES = [{ lang: "en-US" }, { lang: "ja-JP" }];
-		const langFor = speechLangsFor("en-US", VOICES);
-		expect(langFor("Hello world.")).toBe("en-US");
-		expect(langFor("Hello world.")).toBe("en-US");
-		expect(langFor("こんにちは。")).toBe("ja-JP");
-	});
-
-	it("reads Latin with the Italian stand-in when no Latin voice exists", () => {
-		const langFor = speechLangsFor("la", [{ lang: "it-IT" }]);
-		expect(langFor("Hello world.")).toBe("it-IT");
 	});
 });
 

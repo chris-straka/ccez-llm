@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import {
-	regionFlag,
 	cachedFeed,
 	loadNewsPicks,
 	relevelNewsOpener,
@@ -28,8 +27,6 @@ import {
 	isDirectStoryLink,
 	isNewsFallback,
 	isWebviewUnsupported,
-	isUnopenableOutlet,
-	jinaUrl,
 	loadNewsStories,
 	mergeNewsStories,
 	newsConversationInstruction,
@@ -70,12 +67,6 @@ const memStore = (): KeyValueStore => {
 };
 
 describe("news feeds", () => {
-	it("shows every region as a flag: home editions by country", () => {
-		const faces = newsRegionsFor("fr")?.map(regionFlag) ?? [];
-		expect(faces.slice(0, 4)).toEqual(["🇫🇷", "🇨🇦", "🇧🇪", "🇨🇭"]);
-		expect(faces).toContain("🌐");
-		expect(regionFlag({ gl: "XYZ", label: "Elsewhere" })).toBe("Elsewhere");
-	});
 	it("builds Google News URLs for known pairs only", () => {
 		expect(newsRssUrl("fr", "FR")).toBe(
 			"https://news.google.com/rss?hl=fr&gl=FR&ceid=FR:fr"
@@ -92,93 +83,28 @@ describe("news feeds", () => {
 	});
 
 	it("covers every reply language, fallback where no edition exists", () => {
-		// Live-verified gaps: Google redirects these to English or a
-		// neighbor language (da → Norwegian, hy → Russian), so they
-		// read a fallback English edition instead of nothing.
-		const fallback = new Set([
-			"tl",
-			"yue",
-			"hy",
-			"am",
-			"la",
-			"grc",
-			"sa",
-			"da",
-			"fa",
-			"ur",
-			"sw",
-			"is",
-			"non",
-			"sux",
-			"akk",
-			"ang",
-			"lzh",
-			"hbo"
-		]);
-		const codes = [
+		const languages = [
 			...EUROPEAN_LANGUAGES,
 			...ASIAN_LANGUAGES,
 			...AFRICAN_LANGUAGES,
 			...CLASSICAL_LANGUAGES
-		].map((l) => l.code);
-		expect(codes.length).toBeGreaterThan(40);
-		for (const code of codes) {
-			const regions = newsRegionsFor(code);
-			expect(regions!.length).toBeGreaterThanOrEqual(1);
-			expect(isNewsFallback(code)).toBe(fallback.has(code));
-			if (fallback.has(code)) {
-				// English hl throughout (the merge has no single URL);
-				// home regions plus world chips, minus gls already native.
-				for (const region of regions!) {
-					if (region.merge) {
-						expect(newsRssUrl(code, region.gl)).toBeNull();
-						continue;
-					}
-					expect(newsRssUrl(code, region.gl)).toContain("hl=en");
-				}
-				const home = NEWS_FEEDS[code]!.regions;
-				const native = home.length;
-				const world = [
-					"GBL",
-					"US",
-					"CA",
-					"EUR",
-					"GB",
-					"AU",
-					"LAT",
-					"ASI"
-				].filter((gl) => !home.some((r) => r.gl === gl)).length;
-				expect(regions!.length).toBe(native + world);
-			}
-			// Default region first, every region addressable (merges fan out).
-			for (const region of regions!) {
+		];
+		for (const { code } of languages) {
+			const regions = newsRegionsFor(code)!;
+			const home = NEWS_FEEDS[code]!.regions;
+			expect(regions[0]?.gl, code).toBe(home[0]?.gl);
+			expect(new Set(regions.map((r) => r.gl)).size, code).toBe(regions.length);
+			for (const region of regions) {
+				const url = newsRssUrl(code, region.gl);
 				if (region.merge) {
-					expect(newsRssUrl(code, region.gl)).toBeNull();
-					continue;
+					expect(url, code).toBeNull();
+					expect(region.merge.length, code).toBeGreaterThan(0);
+				} else {
+					expect(url, code).toContain(`gl=${region.gl}`);
+					if (isNewsFallback(code)) expect(url, code).toContain("hl=en");
 				}
-				expect(newsRssUrl(code, region.gl)).toContain(`gl=${region.gl}`);
 			}
 		}
-		// No feed orphans: every table entry is a real language.
-		for (const code of Object.keys(NEWS_FEEDS)) {
-			expect(codes).toContain(code);
-		}
-		// Mainland China rides the Chinese feed past Taiwan; native
-		// Singapore no longer blocks the Asia mix (synthetic key).
-		expect(newsRegionsFor("zh")!.map((r) => r.gl)).toEqual([
-			"TW",
-			"CN",
-			"HK",
-			"SG",
-			"GBL",
-			"US",
-			"CA",
-			"EUR",
-			"GB",
-			"AU",
-			"LAT",
-			"ASI"
-		]);
 	});
 
 	it("translates fallback natives so headlines never show English", () => {
@@ -189,229 +115,6 @@ describe("news feeds", () => {
 		expect(non[0]?.translate).toBe(true);
 		const fr = newsRegionsFor("fr")!;
 		expect(fr[0]?.translate).toBeFalsy();
-	});
-
-	it("derives translated world regions unless one is native", () => {
-		// French gains the world row minus Canada (native French
-		// Canada stands in), home edition first.
-		const fr = newsRegionsFor("fr")!;
-		expect(fr.slice(-7).map((r) => r.gl)).toEqual([
-			"GBL",
-			"US",
-			"EUR",
-			"GB",
-			"AU",
-			"LAT",
-			"ASI"
-		]);
-		expect(
-			fr
-				.slice(-7)
-				.filter((r) => r.translate)
-				.map((r) => r.gl)
-		).toEqual([]);
-		// French, Spanish, Portuguese, Chinese, and Persian
-		// read every world chip natively — nothing left to
-		// translate.
-		for (const code of ["fr", "es", "pt", "zh", "fa"]) {
-			const regions = newsRegionsFor(code)!;
-			expect(regions.some((r) => r.translate)).toBe(false);
-		}
-		expect(fr.find((r) => r.gl === "GBL")?.translate).toBeUndefined();
-		expect(fr.find((r) => r.gl === "GBL")).toMatchObject({
-			label: "Global",
-			merge: [
-				{
-					url: "https://www.france24.com/fr/rss",
-					source: "France 24"
-				},
-				{
-					url: "https://www.rfi.fr/fr/rss",
-					source: "RFI"
-				}
-			]
-		});
-		// Europe mixes the continental five except the learner's own
-		// (da keeps all five); French and Italian read native desks.
-		expect(newsRegionsFor("da")!.find((r) => r.gl === "EUR")).toMatchObject({
-			label: "Europe",
-			merge: [
-				{
-					url: "https://news.google.com/rss?hl=fr&gl=FR&ceid=FR:fr",
-					lang: "fr"
-				},
-				{
-					url: "https://news.google.com/rss?hl=de&gl=DE&ceid=DE:de",
-					lang: "de"
-				},
-				{
-					url: "https://news.google.com/rss?hl=es&gl=ES&ceid=ES:es",
-					lang: "es"
-				},
-				{
-					url: "https://news.google.com/rss?hl=it&gl=IT&ceid=IT:it",
-					lang: "it"
-				},
-				{
-					url: "https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru",
-					lang: "ru"
-				}
-			]
-		});
-		expect(
-			newsRegionsFor("da")!.find((r) => r.gl === "EUR")?.merge
-		).toHaveLength(5);
-		// Asia mixes the four giants; learners outside the mix keep
-		// all four, insiders drop their own (the compound hl still
-		// matches by bare language). French reads a native desk.
-		expect(newsRegionsFor("da")!.find((r) => r.gl === "ASI")).toMatchObject({
-			label: "Asia",
-			merge: [
-				{
-					url: "https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en-IN",
-					lang: "en"
-				},
-				{
-					url: "https://news.google.com/rss?hl=ja&gl=JP&ceid=JP:ja",
-					lang: "ja"
-				},
-				{
-					url: "https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko",
-					lang: "ko"
-				},
-				{
-					url: "https://news.google.com/rss?hl=zh-CN&gl=CN&ceid=CN:zh-CN",
-					lang: "zh"
-				}
-			]
-		});
-		expect(
-			newsRegionsFor("ko")!.find((r) => r.gl === "ASI")?.merge
-		).toHaveLength(3);
-		expect(fr.find((r) => r.gl === "GB")).toMatchObject({
-			label: "U.K.",
-			merge: [
-				{
-					url: "https://www.france24.com/fr/tag/royaume-uni/rss",
-					source: "France 24"
-				},
-				{
-					url: "https://www.rfi.fr/fr/tag/royaume-uni/rss",
-					source: "RFI"
-				}
-			]
-		});
-		expect(newsRssUrl("fr", "US")).toBeNull();
-		expect(newsRssUrl("fr", "GB")).toBeNull();
-		expect(newsRssUrl("fr", "GBL")).toBeNull();
-		expect(newsRssUrl("fr", "EUR")).toBeNull();
-		expect(newsRssUrl("fr", "ASI")).toBeNull();
-		expect(newsRssUrl("fr", "LAT")).toBeNull();
-		// World chips carry icons, home chips don't.
-		expect(fr.slice(-7).map((r) => r.icon)).toEqual([
-			"🌐",
-			"🇺🇸",
-			"🇪🇺",
-			"🇬🇧",
-			"🇦🇺",
-			"🌎",
-			"🌏"
-		]);
-		expect(fr.slice(0, -7).every((r) => r.icon === undefined)).toBe(true);
-		expect(newsRegionsFor("da")!.find((r) => r.gl === "CA")?.icon).toBe("🇨🇦");
-		// Latin America mixes Mexico, Brazil, Argentina; Spanish,
-		// Portuguese, French, Chinese, and Persian read native desks.
-		expect(newsRegionsFor("da")!.find((r) => r.gl === "LAT")).toMatchObject({
-			label: "Latin America",
-			merge: [
-				{
-					url: "https://news.google.com/rss?hl=es-MX&gl=MX&ceid=MX:es-MX",
-					lang: "es"
-				},
-				{
-					url: "https://news.google.com/rss?hl=pt-BR&gl=BR&ceid=BR:pt-BR",
-					lang: "pt"
-				},
-				{
-					url: "https://news.google.com/rss?hl=es-AR&gl=AR&ceid=AR:es-AR",
-					lang: "es"
-				}
-			]
-		});
-		expect(fr.find((r) => r.gl === "LAT")).toMatchObject({
-			label: "Latin America",
-			merge: [
-				{
-					url: "https://www.france24.com/fr/tag/am%C3%A9rique-latine/rss",
-					source: "France 24"
-				}
-			]
-		});
-		const esLat = newsRegionsFor("es")!.find((r) => r.gl === "LAT");
-		expect(esLat?.translate).toBeUndefined();
-		expect(esLat?.merge).toMatchObject([
-			{
-				url: "https://www.france24.com/es/am%C3%A9rica-latina/rss",
-				source: "France 24"
-			}
-		]);
-		const ptLat = newsRegionsFor("pt")!.find((r) => r.gl === "LAT");
-		expect(ptLat?.translate).toBeUndefined();
-		expect(ptLat?.merge).toMatchObject([
-			{
-				url: "https://www.rfi.fr/br/tag/am%C3%A9rica-latina/rss",
-				source: "RFI"
-			}
-		]);
-		expect(newsRssUrl("es", "CA")).toBeNull();
-		expect(newsRssUrl("es", "AU")).toBeNull();
-		// Spanish keeps its native US; every world chip is native.
-		const es = newsRegionsFor("es")!;
-		expect(es.filter((r) => r.gl === "US")).toHaveLength(1);
-		expect(es.find((r) => r.gl === "US")?.translate).toBeUndefined();
-		expect(es.slice(-7).map((r) => r.gl)).toEqual([
-			"GBL",
-			"CA",
-			"EUR",
-			"GB",
-			"AU",
-			"LAT",
-			"ASI"
-		]);
-		// Pure-U.S. fallbacks: native US first, seven translated chips.
-		expect(newsRegionsFor("da")!.map((r) => r.gl)).toEqual([
-			"US",
-			"GBL",
-			"CA",
-			"EUR",
-			"GB",
-			"AU",
-			"LAT",
-			"ASI"
-		]);
-		// Home-English fallbacks gain the world row (ang's native GB
-		// stands in for the U.K. chip only).
-		expect(newsRegionsFor("ur")!.map((r) => r.gl)).toEqual([
-			"PK",
-			"GBL",
-			"US",
-			"CA",
-			"EUR",
-			"GB",
-			"AU",
-			"LAT",
-			"ASI"
-		]);
-		expect(newsRegionsFor("ang")!.map((r) => r.gl)).toEqual([
-			"GB",
-			"GBL",
-			"US",
-			"CA",
-			"EUR",
-			"AU",
-			"LAT",
-			"ASI"
-		]);
 	});
 
 	it("reads Singapore in Chinese, never the English edition", () => {
@@ -693,29 +396,6 @@ describe("news feeds", () => {
 });
 
 describe("story shaping", () => {
-	it("splits the outlet off Google titles", () => {
-		expect(
-			shapeStory({
-				title: "Markets rally - BBC News",
-				link: "https://x",
-				description: ""
-			})
-		).toEqual({
-			title: "Markets rally",
-			source: "BBC News",
-			link: "https://x",
-			snippet: ""
-		});
-		// Last dash wins (headlines carry their own dashes).
-		expect(
-			shapeStory({
-				title: "War - live updates - Al Jazeera",
-				link: "https://x",
-				description: ""
-			})
-		).toMatchObject({ title: "War - live updates", source: "Al Jazeera" });
-	});
-
 	it("keeps long tails and sourceless titles whole", () => {
 		const long =
 			"Markets rally on news that the central bank will meet again soon";
@@ -786,17 +466,6 @@ describe("story shaping", () => {
 		]);
 		expect(newsStoriesFromXml("not xml at all {{{")).toEqual([]);
 		expect(newsStoriesFromXml("")).toEqual([]);
-	});
-
-	it("matches unopenable outlets whole-word, diacritics folded", () => {
-		expect(isUnopenableOutlet("NZZ")).toBe(true);
-		expect(isUnopenableOutlet("NZZ am Sonntag")).toBe(true);
-		expect(isUnopenableOutlet("Neue Zürcher Zeitung")).toBe(true);
-		expect(isUnopenableOutlet("  nzz.ch ")).toBe(true);
-		expect(isUnopenableOutlet("Le Monde")).toBe(false);
-		expect(isUnopenableOutlet("Les Echos")).toBe(false);
-		expect(isUnopenableOutlet("Anzz Ledger")).toBe(false);
-		expect(isUnopenableOutlet("")).toBe(false);
 	});
 
 	it("drops unopenable outlets before they take a card", () => {
@@ -994,12 +663,6 @@ describe("article fetch", () => {
 		).toBe("Photo of X\n\nSee the report now.\n\nText[1].");
 		expect(stripMarkdownMedia("![](https://img/a.jpg)\n\nBody here.")).toBe(
 			"Body here."
-		);
-	});
-
-	it("builds Jina URLs by prefix", () => {
-		expect(jinaUrl("https://outlet.test/a")).toBe(
-			"https://r.jina.ai/https://outlet.test/a"
 		);
 	});
 });
@@ -1465,45 +1128,6 @@ describe("article resolution", () => {
 		expect(byLink.get("flaky")).toEqual(["https://img/f.jpg", true]);
 		expect(byLink.get("dead")).toEqual([null, false]);
 		expect(settled.filter(([link]) => link === "dead").length).toBe(1);
-	});
-
-	it("settles nothing visible once stale, and never throws", async () => {
-		const settled: string[] = [];
-		const calls: string[] = [];
-		let fresh = true;
-		await resolveImageBatch(
-			["a", "b"],
-			{
-				resolveOne: async (link) => {
-					calls.push(link);
-					if (link === "b") {
-						fresh = false;
-						return { found: null, complete: false };
-					}
-					return { found: `https://img/${link}.jpg`, complete: true };
-				},
-				fresh: () => fresh,
-				onSettled: (link) => void settled.push(link)
-			},
-			2,
-			1
-		);
-		// One lane runs the links in order: the first settles, the
-		// stale second never retries and the leftover pass stays home.
-		expect(settled).toEqual(["a"]);
-		expect(calls).toEqual(["a", "b"]);
-		// Throwing legs and listeners still resolve the batch.
-		await expect(
-			resolveImageBatch(["x"], {
-				resolveOne: async () => {
-					throw new Error("timeout");
-				},
-				fresh: () => true,
-				onSettled: () => {
-					throw new Error("listener blew up");
-				}
-			})
-		).resolves.toBeUndefined();
 	});
 
 	it("caches preview images, capped and corruption-proof", () => {

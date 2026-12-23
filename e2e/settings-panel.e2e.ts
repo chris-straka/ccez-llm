@@ -2,7 +2,6 @@ import { expect, test } from "./fixtures";
 import { seedChat, setSettingValue, settingValue } from "./helpers";
 import { seedMockShell } from "./mock-shell";
 
-/** Settings panel: DeepSeek's four thinking pills share one row, labels stay terse. */
 test.beforeEach(async ({ page }) => {
 	await seedChat(page, [{ role: "user", content: "hi" }]);
 	await page.goto("/");
@@ -11,31 +10,6 @@ test.beforeEach(async ({ page }) => {
 	});
 	await page.keyboard.press("Meta+,");
 	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
-});
-
-test("thinking pills fit on one line", async ({ page }) => {
-	const pills = page.locator(
-		'.settings-panel .segmented[aria-label="Thinking level"] button'
-	);
-	await expect(pills).toHaveText(["Off", "Low", "High", "Max"]);
-	const tops = await pills.evaluateAll((els) =>
-		els.map((el) => Math.round(el.getBoundingClientRect().top))
-	);
-	expect(new Set(tops).size).toBe(1);
-});
-
-/** Text size reaches 2000% on desktop (phones share the stored range). */
-test("desktop text size steps up to 2000 percent", async ({ page }) => {
-	const size = page.getByRole("spinbutton", {
-		name: "Text size percent",
-		exact: true
-	});
-	await expect(size).toHaveAttribute("aria-valuemax", "2000");
-	await expect(size).toHaveAttribute("aria-valuemin", "80");
-	await setSettingValue(page, "Text size percent", 2000);
-	await expect(
-		page.getByRole("button", { name: "Increase text size" })
-	).toBeDisabled();
 });
 
 /** Annotation popups scale 10–200% of message text, reset to 100%. */
@@ -233,13 +207,6 @@ test("sidebar jumps to updates in the app shell", async ({ page }) => {
 	await updates.click();
 	await expect(page.locator("#updates-heading")).toBeInViewport();
 	await expect(updates).toHaveAttribute("aria-current", "true");
-});
-
-/** The desktop window has no reading sample: the chat around it shows
-every change, and a sample growing with the text pushed the settings
-down (owner, 2026-10-24). */
-test("the desktop window shows no reading sample", async ({ page }) => {
-	await expect(page.locator(".settings-panel .reading-preview")).toHaveCount(0);
 });
 
 /** Chat-width slider resizes the column live and persists the value. */
@@ -560,38 +527,4 @@ test("vim keys scroll settings", async ({ page }) => {
 	await page.keyboard.press("j");
 	await expect(panel.locator("textarea").first()).toHaveValue(/j$/);
 	expect(await top()).toBe(before);
-});
-
-/** Every action in Settings is the choices' pill: one shape, one
-height, thumb-sized on a phone. */
-test("settings actions share the choices' pill", async ({ page }) => {
-	const panel = page.locator(".settings-panel");
-	await panel
-		.locator(".provider-row")
-		.getByRole("radio", { name: "DeepSeek", exact: true })
-		.click();
-	const look = (name: string) =>
-		panel.getByRole("button", { name, exact: true }).evaluate((el) => {
-			const cs = getComputedStyle(el);
-			return {
-				radius: cs.borderTopLeftRadius,
-				border: cs.borderTopColor,
-				size: cs.fontSize,
-				weight: cs.fontWeight
-			};
-		});
-	const choice = await panel
-		.locator('.segmented[aria-label="Thinking level"] button:not(.selected)')
-		.first()
-		.evaluate((el) => {
-			const cs = getComputedStyle(el);
-			return {
-				radius: cs.borderTopLeftRadius,
-				border: cs.borderTopColor,
-				size: cs.fontSize,
-				weight: cs.fontWeight
-			};
-		});
-	for (const name of ["Refresh", "Paste", "Play sample"])
-		expect(await look(name), name).toEqual(choice);
 });

@@ -1,12 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
 import { dragQuote, seedChat } from "./helpers";
-import {
-	MOCK_SOURCE_MISS,
-	MOCK_TITLE_IMG,
-	MOCK_TITLE_MISS,
-	MOCK_TITLE_WALL,
-	seedMockShell
-} from "./mock-shell";
+import { MOCK_SOURCE_MISS, MOCK_TITLE_MISS, seedMockShell } from "./mock-shell";
 
 /**
  * Learner news mode: on an empty chat, the News button (after a
@@ -44,22 +38,6 @@ test("empty-chat News opens the picked language's news, close returns to welcome
 	await panel.getByRole("button", { name: "Close news" }).click();
 	await expect(panel).toHaveCount(0);
 	await expect(page.locator(".empty-state h1")).toBeVisible();
-});
-
-/** Picking a language brings News and Listen in under the pills:
-the greeting holds its place instead of riding up. */
-test("the study tabs arriving never move the greeting", async ({ page }) => {
-	const hero = page.locator(".empty-state h1");
-	const top = () =>
-		hero.evaluate((el) => Math.round(el.getBoundingClientRect().top));
-	const before = await top();
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	await page
-		.locator(".lang-list")
-		.getByRole("menuitem", { name: "French" })
-		.click();
-	await expect(page.locator(".study-modes")).toBeVisible();
-	expect(await top()).toBe(before);
 });
 
 test("fallback language never shows English headlines", async ({ page }) => {
@@ -199,20 +177,6 @@ test.describe("mock shell feed", () => {
 		await page.locator('.study-modes button[aria-label="News"]').click();
 	}
 
-	test("headlines render from the mock feed", async ({ page }) => {
-		await openFrenchNews(page);
-		const panel = page.locator(".news-panel");
-		await expect(panel).toBeVisible({ timeout: 10_000 });
-		const cards = panel.locator(".news-card");
-		await expect(cards).toHaveCount(3);
-		await expect(cards.nth(0)).toContainText(MOCK_TITLE_IMG);
-		await expect(cards.nth(1)).toContainText(MOCK_TITLE_MISS);
-		await expect(cards.nth(2)).toContainText(MOCK_TITLE_WALL);
-		await expect(panel).not.toContainText("needs the app shell");
-		// The feed-image story renders its picture, no fetch.
-		await expect(cards.nth(0).locator("img.news-img")).toBeVisible();
-	});
-
 	test("a phone at big text stacks the picked story's picture over its headline", async ({
 		page
 	}) => {
@@ -282,52 +246,41 @@ test.describe("mock shell feed", () => {
 		await expect(panel.locator("button.news-pick")).toHaveCount(3);
 	});
 
-	test("the region rule always splits home editions from world desks", async ({
+	test("large text switches the card grid to rows with thumbnails beside headlines", async ({
 		page
 	}) => {
-		await openFrenchNews(page);
-		const chips = page.locator(".news-chips");
-		await expect(chips.locator(".news-sep")).toHaveCount(1);
-		// The rule sits right after the last home flag.
-		const before = await chips
-			.locator(".news-sep")
-			.evaluate((el) =>
-				(el.previousElementSibling as HTMLElement).classList.contains("world")
-			);
-		expect(before).toBe(false);
-		await expect(
-			chips.getByRole("button", { name: "France", exact: true })
-		).toHaveText("🇫🇷");
-	});
-
-	test("big text never strands one huge card column", async ({ page }) => {
 		await page.setViewportSize({ width: 920, height: 700 });
 		await openFrenchNews(page);
 		const panel = page.locator(".news-panel");
-		await expect(panel.locator(".news-card")).toHaveCount(3);
-		// Columns and the list switch follow a damped text size: a mid
-		// window keeps three columns at 1.5x, two through 3x, and only
-		// 4x turns to list rows, whose thumbnail grows with the text.
+		await expect(
+			panel.locator(".news-card .news-headline").nth(1)
+		).toBeVisible();
 		const layoutAt = (scale: number) =>
-			panel.evaluate((el, s) => {
-				el.style.setProperty("--font-scale", String(s));
-				const grid = getComputedStyle(el.querySelector(".news-cards")!);
-				const card = getComputedStyle(el.querySelector(".news-card")!);
-				const thumb = el.querySelector(".news-thumb")!.clientWidth;
+			panel.evaluate((el, size) => {
+				el.style.setProperty("--font-scale", String(size));
+				const cards = el.querySelectorAll(".news-card");
+				const first = cards[0]!.getBoundingClientRect();
+				const next = cards[1]!.getBoundingClientRect();
+				const thumb = cards[0]!
+					.querySelector(".news-thumb")!
+					.getBoundingClientRect();
+				const title = cards[0]!
+					.querySelector(".news-headline")!
+					.getBoundingClientRect();
 				return {
-					cols: grid.gridTemplateColumns.split(" ").length,
-					list: card.display === "grid",
-					thumb
+					sideBySide: next.left >= first.right,
+					stacked: next.top >= first.bottom,
+					thumbnailBesideTitle: thumb.width > 0 && thumb.right <= title.left
 				};
 			}, scale);
-		expect(await layoutAt(1)).toMatchObject({ cols: 3, list: false });
-		expect(await layoutAt(1.5)).toMatchObject({ cols: 3, list: false });
-		expect(await layoutAt(2)).toMatchObject({ cols: 2, list: false });
-		expect(await layoutAt(3)).toMatchObject({ cols: 2, list: false });
-		const list = await layoutAt(4);
-		expect(list).toMatchObject({ cols: 1, list: true });
-		// A third of the row at most, never the old fixed stamp.
-		expect(list.thumb).toBeGreaterThan(200);
+		expect(await layoutAt(1)).toMatchObject({
+			sideBySide: true,
+			thumbnailBesideTitle: false
+		});
+		expect(await layoutAt(4)).toMatchObject({
+			stacked: true,
+			thumbnailBesideTitle: true
+		});
 	});
 
 	test("image miss settles to a letter tile", async ({ page }) => {

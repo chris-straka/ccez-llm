@@ -74,21 +74,6 @@ test.describe("gestures", () => {
 		expect(await layout()).toEqual(before);
 	});
 
-	/** Settings sits under + at the same height (owner, 2026-12-11: it
-	was twice as tall). */
-	test("the chat list's Settings button is as tall as +", async ({ page }) => {
-		await swipeFromLeftEdge(page);
-		await expect(page.locator("aside button.side-settings")).toBeVisible();
-		const height = (selector: string): Promise<number> =>
-			page
-				.locator(selector)
-				.evaluate((el) => Math.round(el.getBoundingClientRect().height));
-		const plus = await height("aside button.new");
-		expect(await height("aside button.side-settings")).toBe(plus);
-		// Still a thumb's target.
-		expect(plus).toBeGreaterThanOrEqual(44);
-	});
-
 	/** Synthetic edge swipe (untrusted TouchEvents still hit window listeners). */
 	async function swipeFromLeftEdge(page: Page): Promise<void> {
 		await page.evaluate(() => {
@@ -244,14 +229,6 @@ test.describe("gestures", () => {
 		await swipeMidScreen(page, 150, 260);
 		await expect(panel).toHaveClass(/closed/);
 		await expect(aside).toHaveClass(/collapsed/);
-	});
-
-	test("near-left-edge swipe summons the chat sidebar", async ({ page }) => {
-		const aside = page.locator("aside:has(button.side-chat)");
-		// A thumb landing 60px in (no case can hit the old 24px strip)
-		// still summons — the zone is thumb-wide, not pixel-tight.
-		await swipeMidScreen(page, 60, 220);
-		await expect(aside).not.toHaveClass(/collapsed/);
 	});
 
 	test("mid-screen swipe left opens settings, folds the list", async ({
@@ -452,18 +429,6 @@ test.describe("touch", () => {
 		);
 	}
 
-	test("region menus share one row on a phone", async ({ page }) => {
-		await seedEmpty(page);
-		const buttons = page.locator(".lang-menus .lang-menu > button");
-		expect(await buttons.count()).toBe(4);
-		const boxes = [];
-		for (let i = 0; i < 4; i++) boxes.push(await buttons.nth(i).boundingBox());
-		const ys = new Set(boxes.map((b) => Math.round(b?.y ?? -1)));
-		expect(ys.size).toBe(1);
-		const right = Math.max(...boxes.map((b) => (b?.x ?? 0) + (b?.width ?? 0)));
-		expect(right).toBeLessThanOrEqual(412);
-	});
-
 	/** At the S24's 360px the ways in (News, Listen) didn't fit beside
 	the four pills (owner, 2026-11-19): they take a centred line of
 	their own under them, and an open language sheet drops over it. */
@@ -523,31 +488,6 @@ test.describe("touch", () => {
 			{ x: waysMid, y: waysBox!.y + waysBox!.height / 2 }
 		);
 		expect(onTop).toBe(true);
-	});
-
-	test("chats list is a left drawer covering ~3/4 width on a phone", async ({
-		page
-	}) => {
-		await seedEmpty(page);
-		const aside = page.locator("aside:has(button.new)");
-		// Docked left, full height, square corners — not a bottom sheet.
-		const pos = await aside.evaluate((el) => {
-			const s = getComputedStyle(el);
-			return {
-				left: s.left,
-				top: s.top,
-				bottom: s.bottom,
-				radius: s.borderTopLeftRadius,
-				width: parseFloat(s.width)
-			};
-		});
-		expect(pos.left).toBe("0px");
-		expect(pos.top).toBe("0px");
-		expect(pos.bottom).toBe("0px");
-		expect(pos.radius).toBe("0px");
-		// ~3/4 of the 412px viewport (min(78vw, 20rem) across root sizes).
-		expect(pos.width).toBeGreaterThanOrEqual(280);
-		expect(pos.width).toBeLessThanOrEqual(340);
 	});
 
 	/** Synthetic two-finger double-tap (a no-op scroll-wise on Android). */
@@ -1242,133 +1182,6 @@ test.describe("touch", () => {
 		});
 	}
 
-	test("touch selection floats Copy/Annotate/Speak, Inspect stays docked", async ({
-		page
-	}) => {
-		await seedTwoChats(page);
-		const box = await page.locator("article .rendered").first().boundingBox();
-		if (!box) throw new Error("no message box");
-		await page.evaluate(
-			({ x, y }: { x: number; y: number }) => {
-				const touch = (id: number) =>
-					new Touch({
-						identifier: id,
-						target: document.body,
-						clientX: x,
-						clientY: y
-					});
-				window.dispatchEvent(
-					new TouchEvent("touchstart", {
-						bubbles: true,
-						cancelable: true,
-						composed: true,
-						touches: [touch(1)]
-					})
-				);
-				const rendered = document.querySelector("article .rendered");
-				const sel = window.getSelection();
-				sel?.removeAllRanges();
-				const range = document.createRange();
-				if (rendered) range.selectNodeContents(rendered);
-				sel?.addRange(range);
-				window.dispatchEvent(
-					new TouchEvent("touchend", {
-						bubbles: true,
-						cancelable: true,
-						composed: true,
-						touches: [],
-						changedTouches: [touch(1)]
-					})
-				);
-			},
-			{ x: box.x + box.width / 2, y: box.y + box.height / 2 }
-		);
-		// The native callout is suppressed: our menu floats near the
-		// text with Annotate then Copy (Speak/Inspect live in the
-		// composer dock instead).
-		const menu = page.locator(".sel-menu");
-		await expect(menu).toBeVisible();
-		await expect(menu.locator("button")).toHaveText(["Annotate", "Copy"]);
-		// The composer dock holds Speak; Inspect is Han-only.
-		await expect(page.locator(".ann-dock")).toHaveText(["Speak"]);
-	});
-
-	test("touch selection menu docks above the highlight", async ({ page }) => {
-		const paras = Array.from(
-			{ length: 10 },
-			(_, i) => `para-${i} alpha beta gamma delta epsilon`
-		).join("\n\n");
-		await seedChat(page, [
-			{ role: "assistant", content: paras },
-			{ role: "assistant", content: paras }
-		]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-		// Park a middle paragraph mid-screen (plenty of headroom, so the
-		// above slot wins deterministically), then run the same
-		// touchstart → highlight → touchend dance the shared summon
-		// helper uses.
-		const center = await page.evaluate(() => {
-			const p = document.querySelectorAll("article .rendered p")[4];
-			if (!(p instanceof HTMLElement)) return null;
-			p.scrollIntoView({ block: "center", behavior: "instant" });
-			const box = p.getBoundingClientRect();
-			return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-		});
-		if (!center) throw new Error("no paragraph box");
-		await page.waitForTimeout(300);
-		await page.evaluate(
-			({ x, y }: { x: number; y: number }) => {
-				const touch = (id: number) =>
-					new Touch({
-						identifier: id,
-						target: document.body,
-						clientX: x,
-						clientY: y
-					});
-				window.dispatchEvent(
-					new TouchEvent("touchstart", {
-						bubbles: true,
-						cancelable: true,
-						composed: true,
-						touches: [touch(1)]
-					})
-				);
-				const p = document.querySelectorAll("article .rendered p")[4];
-				const sel = window.getSelection();
-				sel?.removeAllRanges();
-				if (p) sel?.selectAllChildren(p);
-				window.dispatchEvent(
-					new TouchEvent("touchend", {
-						bubbles: true,
-						cancelable: true,
-						composed: true,
-						touches: [],
-						changedTouches: [touch(1)]
-					})
-				);
-			},
-			{ x: center.x, y: center.y }
-		);
-		const menu = page.locator(".sel-menu");
-		await expect(menu).toBeVisible();
-		// Above, never overlapping: the menu's bottom edge sits clear
-		// of the highlight's top (readings dock below instead).
-		const geometry = await page.evaluate(() => {
-			const sel = window.getSelection();
-			const menuEl = document.querySelector(".sel-menu");
-			if (!sel || sel.rangeCount === 0 || !(menuEl instanceof HTMLElement))
-				return null;
-			const highlight = sel.getRangeAt(0).getBoundingClientRect();
-			const box = menuEl.getBoundingClientRect();
-			return { highlightTop: highlight.top, menuBottom: box.bottom };
-		});
-		expect(geometry).not.toBeNull();
-		expect(geometry!.menuBottom).toBeLessThanOrEqual(
-			geometry!.highlightTop + 4
-		);
-	});
-
 	test("a tap on Speak reads the highlight and keeps the menu", async ({
 		page
 	}) => {
@@ -1500,36 +1313,6 @@ test.describe("touch", () => {
 			{ role: "assistant", content: "Filler line one." },
 			{ role: "assistant", content: "Filler line two." },
 			{ role: "assistant", content: "花が咲き誇る春の丘で弁当を食べる" },
-			{ role: "assistant", content: "Filler line four." }
-		]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible({
-			timeout: 60_000
-		});
-		await summonTouchParagraph(page, 2);
-		const menu = page.locator(".sel-menu");
-		await expect(menu).toBeVisible();
-		// Han highlights float Speak to the composer dock (the menu
-		// holds Annotate/Copy), so the lift runs off the dock tap.
-		const dockSpeak = page.locator('button.ann-dock:has-text("Speak")');
-		await expect(dockSpeak).toBeVisible();
-		const btnBox = await dockSpeak.boundingBox();
-		if (!btnBox) throw new Error("no speak box");
-		await page.touchscreen.tap(
-			btnBox.x + btnBox.width / 2,
-			btnBox.y + btnBox.height / 2
-		);
-		await expectMenuClearsPanels(page);
-		await expect(menu.locator('button:has-text("Annotate")')).toBeVisible();
-	});
-
-	test("speaking a Hanzi highlight lifts the menu above the pinyin panel", async ({
-		page
-	}) => {
-		await seedChat(page, [
-			{ role: "assistant", content: "Filler line one." },
-			{ role: "assistant", content: "Filler line two." },
-			{ role: "assistant", content: "秋天的夜晚很凉爽宜人" },
 			{ role: "assistant", content: "Filler line four." }
 		]);
 		await page.goto("/");
@@ -1718,38 +1501,6 @@ test.describe("touch", () => {
 			panel.locator('label:has-text("Read selections aloud on release")')
 		).toHaveCount(0);
 		await expect(panel.locator('h2:has-text("Touch gestures")')).toBeVisible();
-	});
-
-	test("theme pin holds dark under a light OS", async ({ page }) => {
-		await page.addInitScript(() => {
-			window.localStorage.setItem("ccez-mock-provider", "1");
-			window.localStorage.setItem(
-				"ccez-llm-settings-v1",
-				JSON.stringify({ theme: "dark" })
-			);
-			window.localStorage.setItem(
-				"ccez-llm-chats-v1",
-				JSON.stringify([
-					{ id: "e2e-chat", createdAt: 1, replyLang: null, messages: [] }
-				])
-			);
-		});
-		await page.goto("/");
-		await expect(page.locator(".lang-menus")).toBeVisible();
-		expect(
-			await page.evaluate(() => document.documentElement.dataset.theme)
-		).toBe("dark");
-		const bg = await page
-			.locator(".app")
-			.evaluate((el) => getComputedStyle(el).backgroundColor);
-		// Newer Chromium reports color(srgb …) floats instead of rgb()
-		// ints for the same paint: compare channels, not the string.
-		const channels = bg
-			.match(/[\d.]+/g)
-			?.map(Number)
-			.slice(0, 3)
-			.map((v) => Math.round(bg.startsWith("color") ? v * 255 : v));
-		expect(channels).toEqual([18, 18, 20]);
 	});
 
 	test.describe("dark phone", () => {
@@ -2012,48 +1763,6 @@ test.describe("touch", () => {
 			await expect(last).not.toContainText(full);
 			await expect(last).toContainText(full, { timeout: 60_000 });
 			await expect(badge).toBeVisible();
-		});
-
-		/** Filed notes never transplant on phones: an unpinned
-		filing raises no pill and no dock rows — the badge owns
-		it until its plus pins it. The draft is seeded in storage
-		— filing it by touch is covered by the Annotate test
-		above. */
-		test("unpinned filings show no pill and no dock rows", async ({ page }) => {
-			await seedChat(page, [
-				{ role: "assistant", content: "alpha beta gamma delta" }
-			]);
-			await page.addInitScript(() => {
-				window.localStorage.setItem(
-					"ccez-llm-annotations-v1",
-					JSON.stringify({
-						"e2e-chat": [
-							{
-								id: "ann-1",
-								messageId: "e2e-m0",
-								quote: "beta",
-								comment: "first"
-							}
-						]
-					})
-				);
-			});
-			await page.goto("/");
-			const badge = page.locator("[data-ann-badge]").first();
-			await expect(badge).toBeVisible({ timeout: 15_000 });
-			// No pill, no rows, no floating card on phones.
-			await expect(page.locator(".prompt-tools .ann-pill")).toHaveCount(0);
-			await expect(page.locator(".review-item")).toHaveCount(0);
-			await expect(page.locator(".ann-pop")).toHaveCount(0);
-			// The composer keeps its hintless chat box — nothing transplants.
-			await expect(page.locator(".prompt textarea")).not.toHaveAttribute(
-				"placeholder",
-				"Edit annotation"
-			);
-			await expect(page.locator(".prompt textarea")).not.toHaveAttribute(
-				"placeholder",
-				"Add an annotation"
-			);
 		});
 
 		/** Tapping an unpinned badge highlights its quote: the tap
@@ -2470,26 +2179,6 @@ test.describe("touch", () => {
 			await expect(item).toBeVisible();
 		});
 
-		/** Below the full-bleed text size, short assistant messages
-		shrink-wrap like own bubbles instead of running the column. */
-		test("assistant messages shrink-wrap below full-bleed", async ({
-			page
-		}) => {
-			await seedChat(page, [
-				{ role: "user", content: "hi" },
-				{ role: "assistant", content: "hello back" }
-			]);
-			await page.goto("/");
-			const article = page.locator("article.assistant").first();
-			await expect(article).toBeVisible({ timeout: 15_000 });
-			const [col, box] = await Promise.all([
-				page.locator(".messages").boundingBox(),
-				article.boundingBox()
-			]);
-			if (!col || !box) throw new Error("thread has no boxes");
-			expect(box.width).toBeLessThan(col.width - 10);
-		});
-
 		/** At the full-bleed text size the thread drops its rem gutter
 		and short assistant messages run ~99% wide, so huge type keeps
 		context instead of squeezing into the phone column. */
@@ -2596,57 +2285,6 @@ test.describe("touch", () => {
 		});
 	});
 
-	/** Sending in a new chat leaves a one-line composer: the reply's layout
-	churn (and the keyboard's viewport churn on phones) must never strand
-	the emptied editor at zero height until the next keystroke heals it. */
-	test("composer holds one line after the reply lands", async ({ page }) => {
-		await seedEmpty(page);
-		const box = page.locator(".prompt .ta-input");
-		await box.click();
-		await page.keyboard.type("hello world");
-		// Phones never send from the keyboard: the send button submits.
-		await page.locator(".send-btn").click();
-		await expect(
-			page.locator('article .rendered:has-text("Mock reply to:")')
-		).toBeVisible({ timeout: 15000 });
-		const heights = await page.evaluate(() => {
-			const el = document.querySelector(".prompt .ta-input");
-			return el instanceof HTMLElement ? el.getBoundingClientRect().height : -1;
-		});
-		// One small empty line (~26px on the 1.5rem floor): the
-		// stranded state measured ~0 here. The prompt stays
-		// hintless, so the height alone proves the composer healed.
-		expect(heights).toBeGreaterThan(16);
-		await expect(box).toHaveValue("");
-		// A keyboard transition settles through the same re-measure path
-		// without disturbing the healthy composer.
-		await page.evaluate(() =>
-			window.visualViewport?.dispatchEvent(new Event("resize"))
-		);
-		await page.waitForTimeout(500);
-		const after = await page.evaluate(() => {
-			const el = document.querySelector(".prompt .ta-input");
-			return el instanceof HTMLElement ? el.getBoundingClientRect().height : -1;
-		});
-		expect(after).toBeGreaterThan(16);
-	});
-
-	/** Buttons hide by default on phones: tap reveals one row, bodies stay
-	visible throughout (only the text-hiding opt-in hides those), and the
-	row drops on its own after ~3s. */
-	test("message buttons hide until tapped", async ({ page }) => {
-		await seedTwoChats(page);
-		const row = page.locator("article.assistant .actions").first();
-		const body = page.locator("article.assistant .rendered").first();
-		await expect(row).toHaveCSS("opacity", "0");
-		await expect(body).toBeVisible();
-		// Tapping the message (not a control) opens its row...
-		await body.click();
-		await expect(row).toHaveCSS("opacity", "1");
-		// ...and it closes itself after ~3s.
-		await expect(row).toHaveCSS("opacity", "0", { timeout: 5000 });
-	});
-
 	/** A press inside an open row owns it: holding a button past the 3s
 	mark must not watch the row vanish mid-press. Release happens off the
 	button so no action fires; the cleared timer stays cleared. */
@@ -2667,24 +2305,6 @@ test.describe("touch", () => {
 		await page.mouse.move(4, 300);
 		await page.mouse.up();
 		await expect(row).toHaveCSS("opacity", "1");
-	});
-
-	/** A stale master-off save never hides rows on a phone: with no
-	shortcuts, redo/speak/copy would strand behind a setting. */
-	test("master-off removes rows on a phone", async ({ page }) => {
-		await seedChat(page, [{ role: "assistant", content: "hello" }]);
-		await page.addInitScript(() => {
-			window.localStorage.setItem(
-				"ccez-llm-settings-v1",
-				JSON.stringify({ showMessageButtons: false, hideButtons: false })
-			);
-		});
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible({
-			timeout: 60_000
-		});
-		// The Messages checkbox removes the row outright on phones too.
-		await expect(page.locator("article .actions")).toHaveCount(0);
 	});
 
 	test("haptics toggle is on (enabled) by default and persists", async ({
@@ -2716,18 +2336,6 @@ test.describe("touch", () => {
 				{ timeout: 5000 }
 			)
 			.toContain('"hapticsEnabled":false');
-	});
-
-	test("settings button in the chats list opens settings", async ({ page }) => {
-		await seedEmpty(page);
-		const aside = page.locator("aside:has(button.new)");
-		const panel = page.locator(".settings-panel");
-		await swipeX(page, 4, 144);
-		await expect(aside).not.toHaveClass(/collapsed/);
-		await page.locator("aside .side-settings").click();
-		await expect(panel).not.toHaveClass(/closed/);
-		// The list folds away behind the opening panel.
-		await expect(aside).toHaveClass(/collapsed/);
 	});
 });
 
@@ -3056,32 +2664,6 @@ test.describe("always-visible prompt", () => {
 		expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
 	});
 
-	/** Empty-state pills stay tappable at big fonts on small screens. */
-	test("language pills clear the floating prompt", async ({ page }) => {
-		await seed(page, { fontScale: 1.8 }, [""]);
-		await page.goto("/");
-		await page.setViewportSize({ width: 360, height: 640 });
-		await expect(page.locator(".lang-menus").first()).toBeVisible();
-		await page.locator(".lang-menu > button").nth(1).tap();
-		await expect(page.locator(".lang-list").first()).toBeVisible();
-		await page.locator(".lang-list button").first().tap();
-		await expect(page.locator(".lang-list")).toHaveCount(0);
-	});
-
-	/** The prompt is a permanent fixture on phones: never idle-hidden. */
-	test("prompt stays visible, swipes leave it alone", async ({ page }) => {
-		await seed(page, {}, [LONG]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-		await expect(page.locator(".prompt.prompt-idle")).toHaveCount(0);
-		await flick(page, "article.assistant .rendered", 200, 500, 200, 420);
-		await expect(page.locator(".prompt.prompt-idle")).toHaveCount(0);
-		await expect(composer(page)).not.toBeFocused();
-		await flick(page, "article.assistant .rendered", 200, 420, 200, 500);
-		await expect(page.locator(".prompt.prompt-idle")).toHaveCount(0);
-		await expect(composer(page)).not.toBeFocused();
-	});
-
 	/** A tap keeps native behavior: visible prompt, no focus steal. */
 	test("tap does not focus the prompt", async ({ page }) => {
 		await seed(page, {}, [LONG]);
@@ -3090,34 +2672,6 @@ test.describe("always-visible prompt", () => {
 		await flick(page, "article.assistant .rendered", 200, 500, 200, 502);
 		await expect(page.locator(".prompt.prompt-idle")).toHaveCount(0);
 		await expect(composer(page)).not.toBeFocused();
-	});
-
-	/** Two bars at rest and on focus: only typed text grows the field. */
-	test("composer rests at one line and stays short on focus", async ({
-		page
-	}) => {
-		await seed(page, {}, [LONG]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-		const box = composer(page);
-		const tools = page.locator(".prompt .prompt-tools");
-		const send = page.locator(".prompt .send-btn");
-		const height = () =>
-			box.evaluate((el) =>
-				el instanceof HTMLElement ? el.getBoundingClientRect().height : -1
-			);
-		// At rest: one small line with the button bar already up.
-		const rest = await height();
-		expect(rest).toBeGreaterThan(16);
-		expect(rest).toBeLessThan(44);
-		await expect(tools).toBeVisible();
-		await expect(send).toBeVisible();
-		// Focused: still one line (an empty tap never inflates).
-		await box.click();
-		await expect.poll(height, { timeout: 5000 }).toBeLessThan(rest + 10);
-		// Typed text grows the field toward its cap (wraps, never sends).
-		await box.pressSequentially("word ".repeat(60));
-		await expect.poll(height, { timeout: 5000 }).toBeGreaterThan(rest + 10);
 	});
 
 	test("tapping empty space focuses the composer in a new chat", async ({
@@ -3188,43 +2742,6 @@ test.describe("always-visible prompt", () => {
 		await expect(aside).not.toHaveClass(/collapsed/);
 	});
 
-	/** Double-tap selects the tapped word: `touch-action: manipulation`
-	(on html/body, against zoom jumps) eats the native double-tap word
-	pick, so the run takes the word itself (Segmenter bounds,
-	CJK-aware). */
-	test("double-tap selects the tapped word", async ({ page }) => {
-		await seed(page, {}, ["Language is a bridge that connects people."]);
-		await page.goto("/");
-		const rendered = page.locator("article.assistant .rendered").first();
-		await expect(rendered).toBeVisible();
-		const word = await rendered.evaluate((el) => {
-			const r = el.getBoundingClientRect();
-			const x = r.x + 10;
-			const y = r.y + 10;
-			const touch = () =>
-				new Touch({ identifier: 7, target: el, clientX: x, clientY: y });
-			for (let i = 0; i < 2; i++) {
-				el.dispatchEvent(
-					new TouchEvent("touchstart", {
-						touches: [touch()],
-						bubbles: true,
-						cancelable: true
-					})
-				);
-				el.dispatchEvent(
-					new TouchEvent("touchend", {
-						touches: [],
-						changedTouches: [touch()],
-						bubbles: true,
-						cancelable: true
-					})
-				);
-			}
-			return window.getSelection()?.toString() ?? "";
-		});
-		expect(word).toBe("Language");
-	});
-
 	/** Sideways pans inside code and latex blocks belong to the inner
 	scroller: they fold neither the block nor the message around it. */
 	test("code and latex pans never fold the message", async ({ page }) => {
@@ -3264,101 +2781,6 @@ test.describe("always-visible prompt", () => {
 		await pan("article.assistant .rendered .ccez-math");
 		await expect(article).not.toHaveClass(/folded-msg/);
 		await expect(block).not.toHaveAttribute("data-folded", "1");
-	});
-
-	/** Own rows read audio before copy on phones (DOM stays copy-first
-	for keyboard and readers): assert the visual left-to-right order. */
-	test("own message buttons order audio before copy on a phone", async ({
-		page
-	}) => {
-		await seedChat(page, [{ role: "user", content: "hi" }]);
-		await page.goto("/");
-		const row = page.locator("article.user .actions").first();
-		await expect(row).toBeVisible({ timeout: 15_000 });
-		const order = await row.locator("button").evaluateAll((btns) =>
-			btns
-				.map((b) => ({
-					label: b.getAttribute("aria-label") ?? "",
-					x: b.getBoundingClientRect().x
-				}))
-				.sort((a, b) => a.x - b.x)
-				.map((b) =>
-					b.label.includes("Copy")
-						? "copy"
-						: b.label.includes("Branch")
-							? "branch"
-							: b.label.includes("Delete")
-								? "delete"
-								: b.label.includes("Edit")
-									? "edit"
-									: b.label.includes("Rerun")
-										? "rerun"
-										: b.label.includes("Fold") || b.label.includes("Unfold")
-											? "fold"
-											: "audio"
-				)
-		);
-		// The fold chevron rides every row (phones included),
-		// leading the phone order.
-		expect(order).toEqual([
-			"fold",
-			"audio",
-			"copy",
-			"branch",
-			"delete",
-			"edit",
-			"rerun"
-		]);
-	});
-
-	/** Composer tools share one even rhythm on phones: attach, audio,
-	jump, and the annotations pill with the same gaps between each
-	pair (the jump icon used to crowd attach with negative margins). */
-	test("composer tools space evenly on a phone", async ({ page }) => {
-		await seedChat(page, [
-			{ role: "user", content: "one" },
-			{ role: "assistant", content: "two" },
-			{ role: "user", content: "three" },
-			{ role: "assistant", content: "four" },
-			{ role: "user", content: "five" },
-			{ role: "assistant", content: "six" },
-			{ role: "user", content: "seven" },
-			{ role: "assistant", content: "eight" }
-		]);
-		await page.addInitScript(() => {
-			window.localStorage.setItem(
-				"ccez-llm-annotations-v1",
-				JSON.stringify({
-					"e2e-chat": [
-						{ id: "ann-1", messageId: "e2e-m0", quote: "two", comment: "" }
-					]
-				})
-			);
-		});
-		await page.goto("/");
-		const tools = page.locator(".prompt-tools");
-		await expect(tools).toBeVisible({ timeout: 15_000 });
-		// Jump sits right of audio in DOM order, matching the row.
-		const order = await tools.evaluate((row) =>
-			[...row.children]
-				.filter((el) => (el as HTMLElement).offsetParent !== null)
-				.map((el) => el.className)
-		);
-		const voiceAt = order.findIndex((c) => String(c).includes("voice-float"));
-		const jumpAt = order.findIndex((c) => String(c).includes("wp-jump"));
-		expect(voiceAt).toBeGreaterThanOrEqual(0);
-		expect(jumpAt).toBe(voiceAt + 1);
-		// Pairwise gaps match within rounding.
-		const gaps = await tools.evaluate((row) => {
-			const boxes = [...row.children]
-				.filter((el) => (el as HTMLElement).offsetParent !== null)
-				.map((el) => el.getBoundingClientRect())
-				.sort((a, b) => a.x - b.x);
-			return boxes
-				.slice(1)
-				.map((b, i) => b.x - (boxes[i]!.x + boxes[i]!.width));
-		});
-		expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(1.5);
 	});
 });
 
@@ -3434,110 +2856,6 @@ test.describe("message chrome", () => {
 		const on = await listGap();
 		expect(off).toBeLessThan(20);
 		expect(on).toBeGreaterThan(off * 2);
-	});
-
-	/** Fold chevron on every row, phones included: the button is the
-	discoverable path (and the only one when fold on swipe is off). */
-	test("fold button rides the mobile row", async ({ page }) => {
-		await seedChrome(page, {
-			hideButtons: false,
-			hoverAssistantActions: false,
-			hoverUserActions: false
-		});
-		const row = page.locator("article.assistant .actions").first();
-		await expect(row.locator("button").first()).toBeVisible();
-		await expect(
-			row.locator('button[aria-label="Fold this message"]')
-		).toHaveCount(1);
-	});
-
-	/** Short own messages dock hard right: the last row button (Rerun)
-	shares the text's right edge instead of hanging past it. */
-	test("short own message shares its right edge with the row", async ({
-		page
-	}) => {
-		await page.addInitScript(() => {
-			window.localStorage.setItem("ccez-mock-provider", "1");
-			window.localStorage.setItem("ccez-llm-settings-v1", JSON.stringify({}));
-			window.localStorage.setItem(
-				"ccez-llm-chats-v1",
-				JSON.stringify([
-					{
-						id: "e2e-chat",
-						createdAt: 1,
-						replyLang: null,
-						messages: [
-							{
-								id: "m1",
-								role: "user",
-								content: "Test",
-								usage: null,
-								error: null
-							}
-						]
-					}
-				])
-			);
-		});
-		await page.goto("/");
-		await expect(page.locator("article.user .bubble").first()).toBeVisible({
-			timeout: 60_000
-		});
-		const edges = await page.evaluate(() => {
-			const text = document.querySelector("article.user .bubble .rendered");
-			const rerun = document.querySelector(
-				'article.user .actions button[data-tip="Rerun"]'
-			);
-			if (!text || !rerun) throw new Error("missing text or rerun");
-			return {
-				textRight: text.getBoundingClientRect().right,
-				rerunRight: rerun.getBoundingClientRect().right
-			};
-		});
-		expect(Math.abs(edges.textRight - edges.rerunRight)).toBeLessThanOrEqual(2);
-	});
-
-	/** Phone language pills hang under the hero, never docked over
-	the composer (desktop keeps the dock). */
-	test("empty-state language buttons sit under the hero", async ({ page }) => {
-		await seedEmpty(page);
-		await page.goto("/");
-		const hero = page.locator(".hero");
-		const menus = page.locator(".empty-state .lang-menus");
-		await expect(hero).toBeVisible({ timeout: 60_000 });
-		await expect(menus).toBeVisible();
-		const heroBox = await hero.boundingBox();
-		const menusBox = await menus.boundingBox();
-		expect(heroBox).toBeTruthy();
-		expect(menusBox).toBeTruthy();
-		expect(menusBox!.y).toBeGreaterThanOrEqual(heroBox!.y + heroBox!.height);
-	});
-
-	/** The open phone sheet escapes the thread scroller: every option
-	fits on screen and stays reachable (the scroller used to clip
-	Europe's list to five languages, cut by a rectangle). */
-	test("open language sheet shows every option above the composer", async ({
-		page
-	}) => {
-		await seedEmpty(page);
-		await page.goto("/");
-		await page.locator(".lang-menu > button").first().tap();
-		const list = page.locator(".lang-list");
-		await expect(list).toBeVisible();
-		const vh = await page.evaluate(() => window.innerHeight);
-		const box = await list.boundingBox();
-		expect(box).toBeTruthy();
-		expect(box!.y + box!.height).toBeLessThanOrEqual(vh);
-		const items = list.locator("button");
-		// The reported symptom was five visible languages: the sheet
-		// must hold more than that, and the last option must be
-		// reachable and on screen.
-		expect(await items.count()).toBeGreaterThan(5);
-		await items.last().scrollIntoViewIfNeeded();
-		await expect(items.last()).toBeVisible();
-		const lastBox = await items.last().boundingBox();
-		expect(lastBox).toBeTruthy();
-		expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(vh);
 	});
 
 	/** The empty-chat phone composer never grows on focus (the

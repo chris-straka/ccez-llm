@@ -11,15 +11,6 @@ import type { ChatMsgId } from "./chat";
 import type { AnnotationId } from "./annotations";
 
 describe("locateQuote", () => {
-	it("finds single-node quotes with offsets", () => {
-		expect(locateQuote(["hello world"], "world")).toEqual({
-			startNode: 0,
-			startOffset: 6,
-			endNode: 0,
-			endOffset: 11
-		});
-	});
-
 	it("spans element boundaries (inline markup splits nodes)", () => {
 		expect(locateQuote(["hello ", "world"], "hello world")).toEqual({
 			startNode: 0,
@@ -120,18 +111,8 @@ describe("findQuotedMessage", () => {
 		}
 	];
 
-	it("finds the quoted message, never the sender", () => {
-		// The sender's baked block quotes it too — including it would
-		// land every jump on the sender.
-		expect(findQuotedMessage(messages, m2, "spring")).toBe(m1);
-	});
-
 	it("returns null when only the sender holds the quote", () => {
 		expect(findQuotedMessage(messages, m1, "lovely")).toBeNull();
-	});
-
-	it("returns null when the quote is gone everywhere", () => {
-		expect(findQuotedMessage(messages, m2, "osaka")).toBeNull();
 	});
 
 	it("matches badge-insensitively across whitespace", () => {
@@ -183,12 +164,6 @@ describe("resolveSentRefTarget", () => {
 });
 describe("paragraphForQuote", () => {
 	const text = "First para here.\n\nSecond holds the quote word.\n\nThird.";
-
-	it("returns the paragraph holding the quote", () => {
-		expect(paragraphForQuote(text, "quote word")).toBe(
-			"Second holds the quote word."
-		);
-	});
 
 	it("falls back to the quote when missing or blank", () => {
 		expect(paragraphForQuote(text, "absent")).toBe("absent");

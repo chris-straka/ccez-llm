@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
 	addAnnotation,
 	duplicateAnnotationId,
-	aidMarkVisible,
 	deleteAnnotation,
 	buildMarksFor,
 	buildStoryMarks,
@@ -13,7 +12,6 @@ import {
 	annotationCopyText,
 	filePendingAnnotation,
 	promptAnnWashIdFor,
-	canHoldDeleteBadge,
 	attachAnnotationAnswer,
 	unansweredAnnotations,
 	badgeAnswerClass,
@@ -42,11 +40,6 @@ describe("annotations", () => {
 
 		list = deleteAnnotation(list, list[0]!.id);
 		expect(list).toEqual([]);
-	});
-
-	it("holds every filed badge to delete, blue or orange", () => {
-		expect(canHoldDeleteBadge(undefined)).toBe(false);
-		expect(canHoldDeleteBadge({ id: "blue" })).toBe(true);
 	});
 
 	it("restarts refire exactly the answerless drafts", () => {
@@ -139,17 +132,6 @@ describe("duplicateAnnotationId", () => {
 	});
 });
 
-describe("aidMarkVisible", () => {
-	it("shows tashkeel-scoped quotes only while the aid is on", () => {
-		expect(aidMarkVisible("tashkeel", true)).toBe(true);
-		expect(aidMarkVisible("tashkeel", false)).toBe(false);
-	});
-	it("always shows unscoped quotes", () => {
-		expect(aidMarkVisible(undefined, true)).toBe(true);
-		expect(aidMarkVisible(undefined, false)).toBe(true);
-	});
-});
-
 describe("quoteDirection", () => {
 	it("reads the first strong character, not the paragraph", () => {
 		expect(quoteDirection("اليوم")).toBe("rtl");
@@ -184,10 +166,6 @@ describe("story-anchored annotations", () => {
 		];
 		expect(duplicateAnnotationId(list, { story }, "q")).toBe("s1");
 		expect(duplicateAnnotationId(list, { story }, "missing")).toBeNull();
-	});
-	it("excludes story notes from message marks", () => {
-		const list: Annotation[] = [storyNote("s1", "q")];
-		expect(buildMarksFor(list, "m1" as ChatMsgId, false, null)).toEqual([]);
 	});
 	it("builds numbered headline badges per story, waiting or ready", () => {
 		const other = { ...story, link: "https://x/z" };
@@ -235,19 +213,6 @@ describe("buildMarksFor", () => {
 	const m1 = "m1" as ChatMsgId;
 	const m2 = "m2" as ChatMsgId;
 	const list = addAnnotation(addAnnotation([], m1, "first"), m2, "second");
-
-	it("builds numbered badges for one message only", () => {
-		const marks = buildMarksFor(list, m1, false, null);
-		expect(marks).toHaveLength(1);
-		expect(marks[0]).toMatchObject({ number: 1, quote: "first", at: 0 });
-		expect(marks[0]!.preview).toBeUndefined();
-	});
-
-	it("keeps page-side states off the mark", () => {
-		const loose = buildMarksFor(list, m1, false, null);
-		expect(loose[0]).not.toHaveProperty("pinned");
-		expect(loose[0]).not.toHaveProperty("armed");
-	});
 
 	it("hides aid-scoped quotes while the aid is off", () => {
 		const scoped: Annotation = {

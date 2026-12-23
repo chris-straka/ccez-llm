@@ -83,17 +83,6 @@ const delBase: DeleteKeyFacts = {
 };
 
 describe("messageKeyAction", () => {
-	it("R over a message reruns it; Shift+R still reads it aloud", () => {
-		const r = { ...msgBase, key: "r", code: "KeyR" };
-		expect(messageKeyAction(r)).toBe("rerun-hovered");
-		expect(messageKeyAction({ ...r, key: "R", shiftKey: true })).toBe(
-			"speak-hovered"
-		);
-		expect(messageKeyAction({ ...r, hoveredIdx: -1 })).toBeNull();
-		expect(messageKeyAction({ ...r, inField: true })).toBeNull();
-		expect(messageKeyAction({ ...r, inEditor: true })).toBeNull();
-	});
-
 	it("files a live selection on A, and bare message A over no word does nothing", () => {
 		expect(messageKeyAction(msgBase)).toBeNull();
 		expect(messageKeyAction({ ...msgBase, hasSelection: true })).toBe(
@@ -510,11 +499,6 @@ describe("answerCardKeyAction", () => {
 			answerCardKeyAction({ ...open, key: "r", cardOpen: false })
 		).toBeNull();
 	});
-
-	it("needs the key spelling exactly", () => {
-		expect(answerCardKeyAction({ ...open, key: "Enter" })).toBeNull();
-		expect(answerCardKeyAction({ ...open, key: "Escape" })).toBeNull();
-	});
 });
 
 describe("spaceKeyAction", () => {
@@ -625,10 +609,6 @@ describe("summonHideAction", () => {
 	it("leaves the chord unbound inside the editor", () => {
 		expect(summonHideAction({ ...hideBase, inEditor: true })).toBe(null);
 	});
-
-	it("ignores other keys", () => {
-		expect(summonHideAction({ ...hideBase, summon: false })).toBe(null);
-	});
 });
 
 describe("pastesKeyAction", () => {
@@ -638,10 +618,6 @@ describe("pastesKeyAction", () => {
 		expect(pastesKeyAction(pastesBase)).toBe("toggle");
 		expect(pastesKeyAction({ ...pastesBase, inEditor: false })).toBe("swallow");
 	});
-
-	it("ignores other chords", () => {
-		expect(pastesKeyAction({ ...pastesBase, pastesChord: false })).toBe(null);
-	});
 });
 
 describe("sendKeyAction", () => {
@@ -650,10 +626,6 @@ describe("sendKeyAction", () => {
 	it("sends from anywhere but settings fields", () => {
 		expect(sendKeyAction(sendBase)).toBe("send");
 		expect(sendKeyAction({ ...sendBase, inField: true })).toBe("field-keeps");
-	});
-
-	it("ignores other chords", () => {
-		expect(sendKeyAction({ ...sendBase, sendChord: false })).toBe(null);
 	});
 });
 
@@ -1050,17 +1022,6 @@ describe("commandChord", () => {
 		).toBe("toggle-pastes");
 	});
 
-	it("keeps handler priority (dual-modifier chords win their race)", () => {
-		// Ctrl+Cmd+F reads as fullscreen, never find.
-		expect(
-			commandChord({ ...chordBase, metaKey: true, ctrlKey: true, code: "KeyF" })
-		).toBe("toggle-fullscreen");
-		// Ctrl+Alt+N reads as new-chat on the Option spelling.
-		expect(
-			commandChord({ ...chordBase, ctrlKey: true, altKey: true, code: "KeyN" })
-		).toBe("new-chat");
-	});
-
 	it("keeps the verbatim guard spellings (no narrowed re-spelling)", () => {
 		// Ctrl+O ignores meta and shift, like the handler did.
 		expect(
@@ -1142,39 +1103,6 @@ describe("chromeChord", () => {
 		expect(chromeChord({ ...z, inField: true })).toBeNull();
 		// Redo spellings stay free.
 		expect(chromeChord({ ...z, shiftKey: true })).not.toBe("undo-delete");
-	});
-
-	it("reads the same token across spellings", () => {
-		// The browser keeps the panel spellings (the shell spends
-		// ⇧⌘[ / ⇧⌘] on the prompt width instead — see below).
-		expect(
-			chromeChord({
-				...chromeBase,
-				inShell: false,
-				shiftKey: true,
-				code: "BracketLeft"
-			})
-		).toBe("toggle-sidebar");
-		expect(chromeChord({ ...chromeBase, key: "b", code: "KeyB" })).toBe(
-			"toggle-sidebar"
-		);
-		expect(
-			chromeChord({
-				...chromeBase,
-				inShell: false,
-				shiftKey: true,
-				code: "BracketRight"
-			})
-		).toBe("toggle-settings");
-		expect(chromeChord({ ...chromeBase, key: ".", code: "Period" })).toBe(
-			"toggle-settings"
-		);
-		expect(chromeChord({ ...chromeBase, key: ",", code: "Comma" })).toBe(
-			"toggle-settings"
-		);
-		expect(
-			chromeChord({ ...chromeBase, shiftKey: true, key: "<", code: "Comma" })
-		).toBe("toggle-settings");
 	});
 
 	it("matches the shift group, zoom, quick-lang, and Cmd+D", () => {

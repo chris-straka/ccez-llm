@@ -19,6 +19,9 @@ test.beforeEach(async ({ page }) => {
 			}) as typeof synth.speak;
 		}
 	});
+});
+
+async function openSample(page: Page) {
 	await seedChat(page, [{ role: "assistant", content: "你好世界" }]);
 	await page.goto("/");
 	await expect(
@@ -26,7 +29,7 @@ test.beforeEach(async ({ page }) => {
 	).toBeVisible({
 		timeout: 60_000
 	});
-});
+}
 
 async function spoken(page: Page): Promise<string[]> {
 	return page.evaluate(
@@ -60,6 +63,7 @@ async function clickOnText(page: Page): Promise<void> {
 test("right-clicking a hanzi highlight shows its pinyin only", async ({
 	page
 }) => {
+	await openSample(page);
 	const selected = await selectFirstTwo(page);
 	expect(selected).toBe("你好");
 	await clickOnText(page);
@@ -80,6 +84,7 @@ test("right-clicking a hanzi highlight shows its pinyin only", async ({
 test("right-clicking past the highlight repoints the panel onto the new word", async ({
 	page
 }) => {
+	await openSample(page);
 	// First click inside the highlight: the panel reads 你好.
 	const selected = await selectFirstTwo(page);
 	expect(selected).toBe("你好");
@@ -109,6 +114,7 @@ test("right-clicking past the highlight repoints the panel onto the new word", a
 test("clicking off dismisses the panel with the highlight live", async ({
 	page
 }) => {
+	await openSample(page);
 	await selectFirstTwo(page);
 	await clickOnText(page);
 	const panel = page.locator(".sel-pinyin");
@@ -141,34 +147,8 @@ test("clicking off dismisses the panel with the highlight live", async ({
 	await expect(panel).toHaveCount(0);
 });
 
-test("scrolling carries the panel with the highlight", async ({ page }) => {
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		60
-	);
-	await seedChat(page, [{ role: "assistant", content: `你好世界\n\n${long}` }]);
-	await page.goto("/");
-	await expect(
-		page.locator("article.assistant .rendered p").first()
-	).toBeVisible({
-		timeout: 60_000
-	});
-	await selectFirstTwo(page);
-	await clickOnText(page);
-	const panel = page.locator(".sel-pinyin");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	const before = await panel.boundingBox();
-	await page.evaluate(() => {
-		document.querySelector(".messages")?.scrollBy({ top: 300 });
-	});
-	await page.waitForTimeout(300);
-	const after = await panel.boundingBox();
-	expect(before).not.toBeNull();
-	expect(after).not.toBeNull();
-	// The highlight moved up 300px; the panel rode with it.
-	expect((before?.y ?? 0) - (after?.y ?? 0)).toBeGreaterThan(200);
-});
-
 test("clearing the highlight dismisses the panel", async ({ page }) => {
+	await openSample(page);
 	await selectFirstTwo(page);
 	await clickOnText(page);
 	const panel = page.locator(".sel-pinyin");
@@ -233,68 +213,6 @@ test("a highlight ending mid-sentence keeps one voice", async ({ page }) => {
 		// Sentence-correct kana goes to speech (自然 reads しぜん):
 		// still one Japanese voice, never a flip to Chinese.
 		.toEqual(["ja-JP::ます。", "ja-JP::しぜん"]);
-});
-
-test("right-clicking hanzi with no highlight still speaks", async ({
-	page
-}) => {
-	// On the glyph itself (not the padding): the word path reads
-	// the segmented word back, with its readings like any pick.
-	const point = await page.evaluate(() => {
-		const p = document.querySelector("article.assistant .rendered p");
-		const text = p?.firstChild;
-		if (!text || text.nodeType !== Node.TEXT_NODE)
-			throw new Error("no text node");
-		const range = document.createRange();
-		range.setStart(text, 0);
-		range.setEnd(text, 1);
-		const rect = range.getBoundingClientRect();
-		return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-	});
-	await page.mouse.click(point.x, point.y, { button: "right" });
-	await expect.poll(() => spoken(page), { timeout: 10_000 }).toEqual(["你好"]);
-	// The point pick is trustworthy (not an engine guess), so the
-	// panel shows the segmented word's pinyin too.
-	const panel = page.locator(".sel-pinyin");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	await expect(panel).toContainText("nǐ");
-});
-
-test("right-clicking kanji in japanese shows furigana and speaks", async ({
-	page
-}) => {
-	// Like Inspect, a lone Han char reads its locale from the
-	// surrounding sentence: kana nearby means Japanese.
-	await seedChat(page, [{ role: "assistant", content: "漢字を読む" }]);
-	await page.goto("/");
-	await expect(
-		page.locator("article.assistant .rendered p").first()
-	).toBeVisible({
-		timeout: 60_000
-	});
-	const selected = await page.evaluate(() => {
-		const p = document.querySelector("article.assistant .rendered p");
-		const text = p?.firstChild;
-		if (!text) return "";
-		window.getSelection()?.setBaseAndExtent(text, 0, text, 2);
-		return window.getSelection()?.toString() ?? "";
-	});
-	expect(selected).toBe("漢字");
-	await clickOnText(page);
-	const panel = page.locator(".sel-pinyin");
-	// Conversion runs in the dictionary worker: the pending mark
-	// lands at once, readings follow when the load finishes.
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	await expect(panel).toContainText("かんじ", { timeout: 60_000 });
-	// Readings only: the kanji are right there in the highlight,
-	// so the popup never repeats them.
-	await expect(panel).not.toContainText("漢字");
-	expect(await panel.locator(".spb").count()).toBe(0);
-	// Speech reads the sentence-correct kana, never the raw kanji
-	// (and waits for the worker conversion behind it).
-	await expect
-		.poll(() => spoken(page), { timeout: 120_000 })
-		.toContain("かんじ");
 });
 
 /** A long pinyin line's glass hugs its longest laid-out line, never

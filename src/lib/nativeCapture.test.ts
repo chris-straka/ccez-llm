@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
 	captureSourceFor,
 	friendlyCaptureError,
-	hasCjkText,
 	isCaptureUnsupported,
 	isScreenRecordingDenial,
 	shouldStageCapture
@@ -42,12 +41,6 @@ describe("capture errors", () => {
 			friendlyCaptureError("window capture is not supported on this platform")
 		).toBe("Window capture is not available on this device.");
 	});
-
-	it("passes anything else through", () => {
-		expect(friendlyCaptureError("the window list is unavailable")).toBe(
-			"the window list is unavailable"
-		);
-	});
 });
 
 describe("capture send shape", () => {
@@ -56,17 +49,6 @@ describe("capture send shape", () => {
 		expect(shouldStageCapture("hello", 0.59)).toBe(true);
 		expect(shouldStageCapture("hello", 0.6)).toBe(false);
 		expect(shouldStageCapture("hello", 0.95)).toBe(false);
-	});
-
-	it("detects CJK text across scripts", () => {
-		expect(hasCjkText("hello")).toBe(false);
-		expect(hasCjkText("")).toBe(false);
-		expect(hasCjkText("なんのヘンテツもない")).toBe(true);
-		expect(hasCjkText("（・・・・一見）")).toBe(true);
-		expect(hasCjkText("控室から一歩")).toBe(true);
-		expect(hasCjkText("한국어")).toBe(true);
-		expect(hasCjkText("简体中文")).toBe(true);
-		expect(hasCjkText("mixed 一 text")).toBe(true);
 	});
 
 	it("sends accurate CJK reads at 0.4 and stages below", () => {

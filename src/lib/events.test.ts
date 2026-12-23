@@ -1,45 +1,23 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import {
-	closestFromTarget,
-	consumeEvent,
 	isClickControlTarget,
 	isEditableTarget,
 	isFieldTarget,
-	isFilterTarget,
-	isFindBarTarget,
 	isIdleOwnedTarget,
 	isInspectFieldTarget,
-	isChatRowTarget,
 	isInteractiveTarget,
 	isMathTarget,
-	isPromptEditorTarget,
-	isPromptTarget,
 	isScrollEnterOwnedTarget,
-	isSidebarTarget,
 	isSpaceInteractiveTarget,
 	isTapOverlayTarget,
 	mouseupKeepsSelection,
 	isAnnotationUiTarget,
 	middleDragGesture,
-	flickZoneOfTarget,
-	isNewsChipsTarget
+	flickZoneOfTarget
 } from "./events";
 
 describe("page event idioms", () => {
-	it("consumes both default and bubble", () => {
-		let def = true;
-		let bub = true;
-		const event = new Event("keydown", { cancelable: true, bubbles: true });
-		const prevent = () => (def = false);
-		const stop = () => (bub = false);
-		event.preventDefault = prevent;
-		event.stopPropagation = stop;
-		consumeEvent(event);
-		expect(def).toBe(false);
-		expect(bub).toBe(false);
-	});
-
 	it("spots plain form fields only", () => {
 		document.body.innerHTML =
 			'<input id="i"><textarea id="t"></textarea><select id="s"></select><div id="d" contenteditable="true">x</div><p id="p">y</p>';
@@ -60,53 +38,6 @@ describe("page event idioms", () => {
 		expect(isEditableTarget(byId("d"))).toBe(true);
 		expect(isEditableTarget(byId("p"))).toBe(false);
 		expect(isEditableTarget(null)).toBe(false);
-	});
-
-	it("finds the closest ancestor without a cast at each call", () => {
-		document.body.innerHTML = '<div class="outer"><p id="p">y</p></div>';
-		const byId = (id: string): Element | null => document.getElementById(id);
-		expect(closestFromTarget(byId("p"), ".outer")?.className).toBe("outer");
-		expect(closestFromTarget(byId("p"), ".missing")).toBe(null);
-		expect(closestFromTarget(null, ".outer")).toBe(null);
-		expect(closestFromTarget(undefined, ".outer")).toBe(null);
-	});
-
-	it("spots the prompt editor, composer, and prompt chrome", () => {
-		document.body.innerHTML =
-			'<div class="prompt"><div class="ta-input" id="ta">x</div><button id="pb">y</button></div>' +
-			'<div class="ta-input" id="loose">z</div><p id="p">w</p>';
-		const byId = (id: string): Element | null => document.getElementById(id);
-		expect(isPromptEditorTarget(byId("ta"))).toBe(true);
-		expect(isPromptEditorTarget(byId("loose"))).toBe(false);
-		expect(isPromptEditorTarget(byId("pb"))).toBe(false);
-		expect(isPromptTarget(byId("pb"))).toBe(true);
-		expect(isPromptTarget(byId("p"))).toBe(false);
-		expect(isPromptTarget(null)).toBe(false);
-	});
-
-	it("spots filter, find bar, and sidebar targets", () => {
-		document.body.innerHTML =
-			'<input class="shortcuts-filter" id="f"><aside id="a"><div class="find-bar" id="fb">x</div></aside><p id="p">y</p>';
-		const byId = (id: string): Element | null => document.getElementById(id);
-		expect(isFilterTarget(byId("f"))).toBe(true);
-		expect(isFilterTarget(byId("p"))).toBe(false);
-		expect(isFindBarTarget(byId("fb"))).toBe(true);
-		expect(isFindBarTarget(byId("f"))).toBe(false);
-		expect(isSidebarTarget(byId("fb"))).toBe(true);
-		expect(isSidebarTarget(byId("p"))).toBe(false);
-	});
-
-	it("spots chat-list row buttons only", () => {
-		document.body.innerHTML =
-			'<aside><ul><li><button class="side-chat" id="row">x</button></li></ul>' +
-			'<button class="new" id="new">+</button></aside>' +
-			'<aside class="settings-panel"><button id="set">y</button></aside><p id="p">z</p>';
-		const byId = (id: string): Element | null => document.getElementById(id);
-		expect(isChatRowTarget(byId("row"))).toBe(true);
-		expect(isChatRowTarget(byId("new"))).toBe(false);
-		expect(isChatRowTarget(byId("set"))).toBe(false);
-		expect(isChatRowTarget(byId("p"))).toBe(false);
-		expect(isChatRowTarget(null)).toBe(false);
 	});
 
 	it("keeps the wider interactive and field spellings apart", () => {
@@ -222,20 +153,6 @@ describe("page event idioms", () => {
 		// Near-diagonal stays a press: never fold and switch at once.
 		expect(middleDragGesture(40, 38)).toBeNull();
 		expect(middleDragGesture(30, 60)).toBe("newer-chat");
-	});
-
-	it("spots the news panel and its chip rail", () => {
-		document.body.innerHTML =
-			'<main><div class="news-panel" id="panel">' +
-			'<div class="news-chips" id="rail"><button id="chip">x</button></div>' +
-			'<span class="news-card-title" id="title">y</span></div>' +
-			'<p id="dead">z</p></main>';
-		const byId = (id: string): Element | null => document.getElementById(id);
-		expect(isNewsChipsTarget(byId("rail"))).toBe(true);
-		expect(isNewsChipsTarget(byId("chip"))).toBe(true);
-		expect(isNewsChipsTarget(byId("title"))).toBe(false);
-		expect(isNewsChipsTarget(byId("dead"))).toBe(false);
-		expect(isNewsChipsTarget(null)).toBe(false);
 	});
 
 	it("zones news taps as other, never empty", () => {

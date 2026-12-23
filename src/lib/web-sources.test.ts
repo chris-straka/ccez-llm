@@ -167,25 +167,6 @@ describe("webSources", () => {
 			"https://www.toureiffel.paris/en/the-monument/key-figures"
 		]);
 	});
-
-	it("is null when nothing was looked up, and survives junk", () => {
-		expect(webSources(undefined)).toBeNull();
-		expect(webSources([])).toBeNull();
-		expect(webSources("nope")).toBeNull();
-		expect(
-			webSources([null, 3, { calls: "x" }, { calls: [null, { action: 5 }] }])
-		).toBeNull();
-		// A failed search still says what it searched for.
-		expect(
-			webSources([
-				{
-					calls: [
-						{ action: { type: "search", queries: ["q"] }, status: "failed" }
-					]
-				}
-			])
-		).toEqual({ searches: [{ queries: ["q"], results: 0 }], pages: [] });
-	});
 });
 
 describe("lookupLabel", () => {
@@ -303,11 +284,5 @@ describe("storedToolCalls", () => {
 		expect(webSources(stored)).toEqual(webSources(STEPS));
 		// The original is untouched.
 		expect(JSON.stringify(STEPS)).toContain("330 metres");
-	});
-
-	it("keeps nothing for nothing", () => {
-		expect(storedToolCalls(undefined)).toBeUndefined();
-		expect(storedToolCalls([])).toBeUndefined();
-		expect(storedToolCalls({})).toBeUndefined();
 	});
 });

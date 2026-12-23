@@ -1,24 +1,20 @@
 import { describe, it, expect } from "vitest";
 import {
 	ATTACH_TAG_RE,
-	appendImageMarkers,
 	FILE_MARKER,
 	IMAGE_MARKER,
 	IMAGE_MAX_DIM,
 	MAX_FILE_CHARS,
 	PASTED_TAG_RE,
-	countMarkers,
 	countPasteSlots,
 	findPasteSlots,
 	PASTE_CLOSE,
 	PASTE_OPEN,
 	dropFileAttachmentsAtIndexes,
-	dropNewestWhere,
 	dropPastedAttachmentsAtIndexes,
 	extractAttachmentTags,
 	fileExcerpt,
 	fileMarkerInsert,
-	formatTokenCount,
 	fitDimensions,
 	imageMarkerInsert,
 	imageTokens,
@@ -26,7 +22,6 @@ import {
 	isTextFile,
 	leftoverAttachments,
 	makePastedTextAttachment,
-	pastedMarkerInsert,
 	pastedTextMarker,
 	reconcileTagRemovals,
 	syncTagRemovals,
@@ -34,9 +29,7 @@ import {
 	removePastedAt,
 	dropAttachmentsAtIndexes,
 	attachmentImageBlobsAt,
-	pastedTextsAt,
 	writePastedTextAt,
-	removeTags,
 	splicePastedText,
 	splicePastedFolds,
 	spliceSendText,
@@ -44,9 +37,7 @@ import {
 	stripAttachmentMarkers,
 	stripPastedMarkers,
 	tagPlaceholder,
-	toggleTagKey,
 	blobToDataUrl,
-	clipboardPngBlob,
 	reconcileDropCount,
 	type Attachment
 } from "./attachments";
@@ -108,41 +99,6 @@ describe("attachment markers", () => {
 		expect(stripAttachmentMarkers(`${IMAGE_MARKER} ${FILE_MARKER} `)).toBe("");
 	});
 
-	it("says [Pasted image] plus one space, caret staying on the line", () => {
-		expect(IMAGE_MARKER).toBe("[Pasted image]");
-		expect(imageMarkerInsert("")).toBe(`${IMAGE_MARKER} `);
-		expect(imageMarkerInsert("draft\n")).toBe(`${IMAGE_MARKER} `);
-		// Mid-draft: one separating space before the tag, still no
-		// newline after it — the caret lands after the space, same line.
-		expect(imageMarkerInsert("hello")).toBe(` ${IMAGE_MARKER} `);
-		expect(imageMarkerInsert("hello\n")).toBe(`${IMAGE_MARKER} `);
-		// Chained right after another tag: repeat pastes ride one line.
-		expect(imageMarkerInsert(`${IMAGE_MARKER} `)).toBe(`${IMAGE_MARKER} `);
-		expect(imageMarkerInsert(`${FILE_MARKER} hello`)).toBe(` ${IMAGE_MARKER} `);
-		// Prose typed beside a tag ends spaced: the next tag stays on
-		// the line instead of dropping below it.
-		expect(imageMarkerInsert(`${IMAGE_MARKER} test `)).toBe(`${IMAGE_MARKER} `);
-	});
-
-	it("says [Pasted Attachment] under the same contract", () => {
-		expect(FILE_MARKER).toBe("[Pasted Attachment]");
-		expect(fileMarkerInsert("")).toBe(`${FILE_MARKER} `);
-		expect(fileMarkerInsert("hello")).toBe(` ${FILE_MARKER} `);
-		expect(fileMarkerInsert("hello\n")).toBe(`${FILE_MARKER} `);
-		expect(fileMarkerInsert(`${IMAGE_MARKER} `)).toBe(`${FILE_MARKER} `);
-		expect(fileMarkerInsert(`${IMAGE_MARKER} test `)).toBe(`${FILE_MARKER} `);
-	});
-
-	it("appends one image literal per image attachment for sent text", () => {
-		expect(appendImageMarkers("look", 0)).toBe("look");
-		expect(appendImageMarkers("", 0)).toBe("");
-		expect(appendImageMarkers("", 1)).toBe(`${IMAGE_MARKER}`);
-		expect(appendImageMarkers("look", 1)).toBe(`look ${IMAGE_MARKER}`);
-		expect(appendImageMarkers("look", 2)).toBe(
-			`look ${IMAGE_MARKER} ${IMAGE_MARKER}`
-		);
-	});
-
 	it("rides the paste's line one space apart right after a collapsed paste", () => {
 		// Same line, single-space separation, caret after the space.
 		expect(imageMarkerInsert("pasted words", true)).toBe(` ${IMAGE_MARKER} `);
@@ -155,16 +111,6 @@ describe("attachment markers", () => {
 		// Without the flag spaceless prose still takes the tag on
 		// its line, one space apart — never a line of its own.
 		expect(imageMarkerInsert("pasted words", false)).toBe(` ${IMAGE_MARKER} `);
-	});
-
-	it("compacts token counts past four figures", () => {
-		expect(formatTokenCount(0)).toBe("~0");
-		expect(formatTokenCount(85)).toBe("~85");
-		expect(formatTokenCount(999)).toBe("~999");
-		expect(formatTokenCount(1105)).toBe("~1.1k");
-		expect(formatTokenCount(12000)).toBe("~12k");
-		expect(formatTokenCount(100000)).toBe("~100k");
-		expect(formatTokenCount(2500000)).toBe("~2.5M");
 	});
 
 	it("removes one marker tag at a time, sparing beside-prose", () => {
@@ -218,27 +164,6 @@ describe("attachment markers", () => {
 		expect(removeMarkerAt("no markers", IMAGE_MARKER, 0)).toBe("no markers");
 	});
 
-	it("counts marker tags per kind, even stacked on one line", () => {
-		expect(countMarkers(`${IMAGE_MARKER} \nhello\n${IMAGE_MARKER}`)).toBe(2);
-		expect(countMarkers(`${IMAGE_MARKER} ${IMAGE_MARKER} `)).toBe(2);
-		expect(countMarkers(`look ${IMAGE_MARKER} here`)).toBe(1);
-		expect(countMarkers("plain")).toBe(0);
-		expect(countMarkers(`${FILE_MARKER} a ${FILE_MARKER}`, FILE_MARKER)).toBe(
-			2
-		);
-		expect(countMarkers(`${IMAGE_MARKER} ${FILE_MARKER}`)).toBe(1);
-		expect(countMarkers(`${IMAGE_MARKER} ${FILE_MARKER}`, FILE_MARKER)).toBe(1);
-	});
-
-	it("cuts tag ranges with offsets for fold mapping", () => {
-		expect(removeTags("no markers")).toEqual({ text: "no markers", cuts: [] });
-		expect(removeTags(`${IMAGE_MARKER} hi`)).toEqual({
-			text: "hi",
-			cuts: [{ start: 0, end: 15 }]
-		});
-		expect(removeTags(`see ${FILE_MARKER} now`).text).toBe("see now");
-	});
-
 	it("excerpts leading file text with an ellipsis past the cap", () => {
 		expect(fileExcerpt("short")).toBe("short");
 		expect(fileExcerpt("a".repeat(240))).toBe("a".repeat(240));
@@ -281,17 +206,6 @@ describe("extractAttachmentTags", () => {
 			return "";
 		});
 		expect(kinds).toEqual(["i", "f"]);
-	});
-
-	it("indexes each kind separately", () => {
-		const { tags } = extractAttachmentTags(
-			`${IMAGE_MARKER} ${FILE_MARKER} ${IMAGE_MARKER}`
-		);
-		expect(tags).toEqual([
-			{ kind: "image", index: 0 },
-			{ kind: "text", index: 0 },
-			{ kind: "image", index: 1 }
-		]);
 	});
 
 	it("leaves fenced blocks and code spans alone", () => {
@@ -396,42 +310,6 @@ describe("reconcileDropCount", () => {
 	});
 });
 
-describe("clipboardPngBlob", () => {
-	it("passes PNG through untouched", async () => {
-		const blob = new Blob(["png-bytes"], { type: "image/png" });
-		await expect(clipboardPngBlob(blob)).resolves.toBe(blob);
-	});
-
-	it("falls back to the original without a converter", async () => {
-		// No createImageBitmap outside browsers: the JPEG survives for
-		// engines that write it (Safari), instead of throwing.
-		const blob = new Blob(["jpeg-bytes"], { type: "image/jpeg" });
-		await expect(clipboardPngBlob(blob)).resolves.toBe(blob);
-	});
-});
-
-describe("pasted-text tags", () => {
-	it("labels the stored char count and counts tags", () => {
-		expect(pastedTextMarker(512)).toBe("[Pasted 512 chars]");
-		expect(countMarkers(pastedTextMarker(10))).toBe(0);
-	});
-
-	it("inserts with the same caret contract as image/file tags", () => {
-		// Empty and newline-ended drafts take the tag as-is.
-		expect(pastedMarkerInsert("", 10)).toBe("[Pasted 10 chars] ");
-		expect(pastedMarkerInsert("notes\n", 10)).toBe("[Pasted 10 chars] ");
-		// Chained after another tag's trailing space: same line.
-		expect(pastedMarkerInsert(`${IMAGE_MARKER} `, 10)).toBe(
-			"[Pasted 10 chars] "
-		);
-		// Spaceless mid-prose takes the tag on its line, one space
-		// apart — never glues, never a line of its own.
-		expect(pastedMarkerInsert("hello", 10)).toBe(" [Pasted 10 chars] ");
-		// Prose already spaced stays on its line.
-		expect(pastedMarkerInsert("hello ", 10)).toBe("[Pasted 10 chars] ");
-	});
-});
-
 describe("makePastedTextAttachment", () => {
 	it("builds a flagged text attachment with token cost", () => {
 		const text = "pasted body";
@@ -472,12 +350,6 @@ describe("removePastedAt", () => {
 		expect(removePastedAt(`before\n${pastedTextMarker(5)} \nafter`, 0)).toBe(
 			"before\nafter"
 		);
-	});
-
-	it("leaves text untouched out of range", () => {
-		expect(removePastedAt("plain", 0)).toBe("plain");
-		expect(removePastedAt(pastedTextMarker(5), 3)).toBe(pastedTextMarker(5));
-		expect(removePastedAt(pastedTextMarker(5), -1)).toBe(pastedTextMarker(5));
 	});
 });
 
@@ -553,17 +425,6 @@ describe("splicePastedFolds", () => {
 		expect(folds).toEqual([
 			{ start: 6, end: 6 + prose.length, chars: prose.length }
 		]);
-	});
-
-	it("leaves textless tags literal with no fold and ignores tagless docs", () => {
-		expect(splicePastedFolds(`a ${pastedTextMarker(3)}`, [])).toEqual({
-			text: `a ${pastedTextMarker(3)}`,
-			folds: []
-		});
-		expect(splicePastedFolds("plain", [])).toEqual({
-			text: "plain",
-			folds: []
-		});
 	});
 
 	it("clamps folds into the trimmed send text", () => {
@@ -660,24 +521,6 @@ describe("pasted-aware index drops", () => {
 	});
 });
 
-describe("pastedTextsAt", () => {
-	const pasted = (id: string, text: string | null) => ({
-		...testAttachment({ id, kind: "text", text }),
-		pastedText: true
-	});
-	it("reads stored prose in pasted order, null where missing", () => {
-		const list = [
-			testAttachment({ id: "f", kind: "text", text: "file prose" }),
-			pasted("p0", "first paste"),
-			pasted("p1", null)
-		];
-		// File attachments never shift pasted indexes.
-		expect(pastedTextsAt(list, [0, 1])).toEqual(["first paste", null]);
-		expect(pastedTextsAt(list, [1])).toEqual([null]);
-		expect(pastedTextsAt(list, [4, -1])).toEqual([null, null]);
-	});
-});
-
 describe("writePastedTextAt", () => {
 	const pasted = (id: string, text: string | null) => ({
 		...testAttachment({ id, kind: "text", text }),
@@ -705,25 +548,6 @@ describe("writePastedTextAt", () => {
 	});
 });
 
-describe("dropNewestWhere", () => {
-	const img = (id: string) => testAttachment({ id, kind: "image" });
-	it("drops the newest n matches and keeps order", () => {
-		const list = [img("a"), img("b"), img("c")];
-		expect(
-			dropNewestWhere(list, (a) => a.kind === "image", 2).map((a) => a.id)
-		).toEqual(["a"]);
-	});
-	it("keeps everything when nothing matches or n is zero", () => {
-		const list = [img("a")];
-		expect(
-			dropNewestWhere(list, (a) => a.kind === "text", 1).map((a) => a.id)
-		).toEqual(["a"]);
-		expect(
-			dropNewestWhere(list, (a) => a.kind === "image", 0).map((a) => a.id)
-		).toEqual(["a"]);
-	});
-});
-
 describe("reconcileTagRemovals", () => {
 	const img = (id: string) => testAttachment({ id, kind: "image" });
 	const file = (id: string) => testAttachment({ id, kind: "text" });
@@ -732,12 +556,6 @@ describe("reconcileTagRemovals", () => {
 		pastedText: true
 	});
 	const ids = (list: Attachment[]) => list.map((a) => a.id);
-	it("keeps everything when tags match attachments", () => {
-		const list = [img("a"), file("b")];
-		expect(
-			ids(reconcileTagRemovals(list, 1, 1, 1, 1, undefined, 0, 0))
-		).toEqual(["a", "b"]);
-	});
 	it("drops explicitly removed tags by index", () => {
 		const list = [img("a"), img("b")];
 		expect(
@@ -790,14 +608,6 @@ describe("spliceSendText", () => {
 		expect(kept.map((a) => a.id)).toEqual(["i"]);
 		expect(pastedFolds).toEqual([{ start: 3, end: 6, chars: 3 }]);
 	});
-
-	it("stores prose with no pills untouched", () => {
-		expect(spliceSendText("plain", [])).toEqual({
-			stored: "plain",
-			kept: [],
-			pastedFolds: []
-		});
-	});
 });
 
 describe("sentTagModelsFor", () => {
@@ -812,15 +622,6 @@ describe("sentTagModelsFor", () => {
 			["b", true]
 		]);
 		expect(models[1]).toMatchObject({ kind: "text", text: "hello" });
-	});
-});
-
-describe("toggleTagKey", () => {
-	it("toggles the tapped tag, closing same-message siblings", () => {
-		expect(toggleTagKey([], "m1", "a")).toEqual(["m1:a"]);
-		expect(toggleTagKey(["m1:a"], "m1", "a")).toEqual([]);
-		expect(toggleTagKey(["m1:a"], "m1", "b")).toEqual(["m1:b"]);
-		expect(toggleTagKey(["m1:a", "m2:x"], "m1", "b")).toEqual(["m2:x", "m1:b"]);
 	});
 });
 

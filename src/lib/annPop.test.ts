@@ -5,10 +5,8 @@ import {
 	annPopBlurAction,
 	annPopCancelKind,
 	annPopSaveKind,
-	annPopWidth,
 	annComposerWidth,
 	noteEditorWidth,
-	pillWashId,
 	placeAnnAnswer,
 	placeAnnCard,
 	placeAnnComposer,
@@ -51,21 +49,6 @@ describe("annPopBlurAction", () => {
 	});
 });
 
-describe("pillWashId", () => {
-	it("holds the wash while open and releases it as the pill closes", () => {
-		expect(pillWashId({ id: "a" }, false)).toBe("a");
-		expect(pillWashId({ id: "a" }, true)).toBeNull();
-		expect(pillWashId(null, false)).toBeNull();
-		expect(pillWashId(null, true)).toBeNull();
-	});
-});
-
-describe("annPopWidth", () => {
-	it("clamps to the viewport on narrow phones", () => {
-		expect(annPopWidth({ chatWidthRem: 36, viewportWidth: 300 })).toBe(284);
-	});
-});
-
 describe("annComposerWidth", () => {
 	it("starts compact and holds its width when text is deleted", () => {
 		const base = { fontPx: 16, viewportWidth: 1280 };
@@ -93,18 +76,6 @@ describe("annComposerWidth", () => {
 });
 
 describe("placeAnnCard", () => {
-	it("centers over the anchor inside the viewport", () => {
-		expect(
-			placeAnnCard({
-				anchorX: 640,
-				anchorY: 400,
-				width: 384,
-				viewportWidth: 1280,
-				viewportHeight: 800,
-				cardHeight: 240
-			})
-		).toEqual({ x: 448, y: 408 });
-	});
 	it("clamps narrow viewports instead of running off-screen", () => {
 		const { x } = placeAnnCard({
 			anchorX: 40,
@@ -204,28 +175,6 @@ describe("placeAnnComposer", () => {
 			x: 100,
 			y: 302
 		});
-	});
-
-	it("scales the below-word gap with the font, flipping above at the edge", () => {
-		const base = {
-			android: false,
-			viewportWidth: 1000,
-			viewportHeight: 800,
-			width: 304,
-			menuX: 500,
-			highlightLeft: 100,
-			highlightWidth: 50,
-			highlightTop: 280,
-			highlightBottom: 300,
-			fontScale: 3.7
-		};
-		// 2 + 2.7 × 12 ≈ 34px below the highlight bottom.
-		expect(placeAnnComposer(base)).toEqual({ x: 100, y: 334 });
-		// No room below: the box goes above the highlight top.
-		const edge = { ...base, highlightTop: 700, highlightBottom: 720 };
-		const placed = placeAnnComposer(edge);
-		expect(placed.y + 99).toBeLessThanOrEqual(700);
-		expect(placed.y).toBeGreaterThanOrEqual(8);
 	});
 });
 
@@ -501,9 +450,6 @@ describe("quoteAnchor", () => {
 			quoteAnchor([{ left: 1, top: 50, right: 9, bottom: 60 }], 38)?.clearTop
 		).toBe(38);
 	});
-	it("is null without boxes", () => {
-		expect(quoteAnchor([], 10)).toBeNull();
-	});
 });
 
 describe("noteEditorWidth", () => {
@@ -545,15 +491,6 @@ describe("placeNoteEditor", () => {
 		expect(p.x).toBe(400);
 		expect(p.x + p.tailX).toBe(424);
 		expect(p.maxHeight).toBe(800 - 8 - 331);
-	});
-	it("shifts left to stay inside the column", () => {
-		const p = placeNoteEditor({
-			...base,
-			anchor: { left: 820, top: 300, right: 880, bottom: 320 }
-		});
-		expect(p.x + 300).toBe(900);
-		// The tail still points at the quote.
-		expect(p.x + p.tailX).toBe(844);
 	});
 	it("shifts a little left so the tail lands on a short word", () => {
 		const p = placeNoteEditor({

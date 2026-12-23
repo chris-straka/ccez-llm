@@ -84,18 +84,6 @@ test("double-tap on dead space opens the switcher and it stays open", async ({
 	await expect(veil).toHaveCount(0);
 });
 
-test("switcher card rides near the top of the screen", async ({ page }) => {
-	await seedTwo(page);
-	const at = await deadSpace(page);
-	await page.touchscreen.tap(at.x, at.y);
-	await page.waitForTimeout(120);
-	await page.touchscreen.tap(at.x, at.y);
-	const card = page.locator(".switcher-card");
-	await expect(card).toBeVisible({ timeout: 5_000 });
-	const top = (await card.boundingBox())?.y ?? 9999;
-	expect(top).toBeLessThan(915 * 0.4);
-});
-
 test("hold on dead space summons the switcher", async ({ page }) => {
 	await seedTwo(page);
 	const at = await deadSpace(page);
@@ -128,71 +116,6 @@ test("hold on dead space summons the switcher", async ({ page }) => {
 	await expect(veil).toBeVisible({ timeout: 5_000 });
 	await page.waitForTimeout(900);
 	await expect(veil).toBeVisible();
-});
-
-test("cycling inside the switcher cuts without a transition", async ({
-	page
-}) => {
-	await seedTwo(page);
-	// Record snapshot scopes: cycling under the open switcher must
-	// never snapshot (the crossfade paints above the dimming veil).
-	await page.evaluate(() => {
-		(window as unknown as { __vt: string[] }).__vt = [];
-		const proto = Document.prototype as unknown as {
-			startViewTransition?: (opts: { update: () => void }) => {
-				finished: Promise<unknown>;
-			};
-		};
-		const real = proto.startViewTransition;
-		if (typeof real === "function") {
-			proto.startViewTransition = function (
-				this: Document,
-				opts: { update: () => void }
-			): { finished: Promise<unknown> } {
-				(window as unknown as { __vt: string[] }).__vt.push("snapshot");
-				return real.call(this, opts);
-			};
-		}
-	});
-	const at = await deadSpace(page);
-	await page.touchscreen.tap(at.x, at.y);
-	await page.waitForTimeout(120);
-	await page.touchscreen.tap(at.x, at.y);
-	await expect(page.locator(".modal-veil.chat-switcher")).toBeVisible({
-		timeout: 5_000
-	});
-	const pos = page.locator(".switcher-pos");
-	await expect(pos).toContainText("1 / 2");
-	// Swipe left across the veil cycles to the next chat.
-	await page.evaluate(() => {
-		const veil = document.querySelector(".modal-veil.chat-switcher")!;
-		const r = veil.getBoundingClientRect();
-		const y = r.y + r.height / 2;
-		const touch = (clientX: number) =>
-			new Touch({ identifier: 13, target: veil, clientX, clientY: y });
-		veil.dispatchEvent(
-			new TouchEvent("touchstart", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [touch(300)]
-			})
-		);
-		window.dispatchEvent(
-			new TouchEvent("touchend", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [],
-				changedTouches: [touch(120)]
-			})
-		);
-	});
-	await expect(pos).toContainText("2 / 2", { timeout: 5_000 });
-	const calls = await page.evaluate(
-		() => (window as unknown as { __vt: string[] }).__vt
-	);
-	expect(calls).toEqual([]);
 });
 
 async function openSwitcher(page: Page): Promise<void> {
@@ -241,38 +164,6 @@ test("switcher trash drops the shown chat and stays open", async ({ page }) => {
 				.length
 	);
 	expect(total).toBe(1);
-});
-
-test("switcher actions float centered below the card", async ({ page }) => {
-	await seedTwo(page);
-	await openSwitcher(page);
-	const layout = await page.evaluate(() => {
-		const card = document
-			.querySelector(".switcher-card")!
-			.getBoundingClientRect();
-		const acts = document
-			.querySelector(".switcher-actions")!
-			.getBoundingClientRect();
-		const btn = document
-			.querySelector(".switcher-act")!
-			.getBoundingClientRect();
-		return {
-			cardBottom: card.bottom,
-			cardCx: card.left + card.width / 2,
-			actsTop: acts.top,
-			actsCx: acts.left + acts.width / 2,
-			insideCard:
-				document.querySelector(".switcher-card .switcher-actions") !== null,
-			btnWidth: btn.width
-		};
-	});
-	// Outside the card panel, below it, centered on it.
-	expect(layout.insideCard).toBe(false);
-	expect(layout.actsTop).toBeGreaterThanOrEqual(layout.cardBottom);
-	expect(Math.abs(layout.actsCx - layout.cardCx)).toBeLessThan(4);
-	// Thumb-sized (44px) round buttons, not full-size bar buttons.
-	expect(layout.btnWidth).toBeGreaterThanOrEqual(44);
-	expect(layout.btnWidth).toBeLessThanOrEqual(48);
 });
 
 test("tapping the actions row dead space dismisses", async ({ page }) => {

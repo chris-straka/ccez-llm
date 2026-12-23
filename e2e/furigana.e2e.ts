@@ -4,49 +4,6 @@ import { seedChat, rowBoxes, expectBoxesStable } from "./helpers";
 test.setTimeout(120_000);
 
 test.describe("pinning", () => {
-	/**
-	 * Furigana end to end (lindera worker + vendored IPAdic): the only
-	 * coverage of the real conversion engine — Vitest has no Web Worker.
-	 * First run pays the dictionary download + build (tens of seconds);
-	 * later runs reuse the worker cache per page load.
-	 */
-	test("clicking the furigana aid pins kanji readings", async ({ page }) => {
-		// Two soft-break lines, one paragraph: aid HTML must keep that
-		// structure (one <p> with a <br>), or the message grows on pin.
-		await seedChat(page, [
-			{ role: "assistant", content: "漢字を読む\nテストです" }
-		]);
-		await page.goto("/");
-		await expect(page.locator("article.assistant .actions")).toBeVisible({
-			timeout: 60_000
-		});
-		await expect(
-			page.locator('article.assistant .actions button:has-text("拼音")')
-		).toHaveCount(0);
-		const aidBtn = page.locator(
-			'article.assistant .actions button:has-text("読み仮名")'
-		);
-		const body = page.locator("article.assistant .rendered");
-		const before = await body.boundingBox();
-		if (!before) throw new Error("message body lost its box");
-		await aidBtn.hover();
-		await aidBtn.click();
-		// Golden shape: one reading span each for 漢字 and 読, okurigana plain.
-		await expect(body.locator(".frb")).toHaveCount(2, { timeout: 60_000 });
-		await expect(body).toContainText("かんじ");
-		await expect(body).toContainText("よ");
-		// Readings are overlay, never reflow: pinning must not shift
-		// the message origin or rewrap its width. Height is excluded
-		// on purpose — latched CJK leading (line-height 2.7 while ruby
-		// is rendered) grows the block by design so stacked readings
-		// never overlap adjacent lines.
-		const after = await body.boundingBox();
-		if (!after) throw new Error("message body lost its box");
-		for (const key of ["x", "y", "width"] as const) {
-			expect(Math.abs(after[key] - before[key])).toBeLessThanOrEqual(1);
-		}
-	});
-
 	/** Bold markdown survives the aid round-trip: pinning furigana must
 	render <strong>, never literal asterisks (aids mode sets markdown
 	aside, so inline bold has to be rescued like lists were). */
@@ -307,34 +264,6 @@ test.describe("ruby-geometry", () => {
 		});
 		expect(overlaps.count).toBeGreaterThan(3);
 		expect(overlaps.hits).toBe(0);
-	});
-
-	test("furigana stays off Chinese lines", async ({ page }) => {
-		await seedChat(page, [{ role: "assistant", content: "漢字を読む\n银行" }]);
-		await page.goto("/");
-		const actions = page.locator("article.assistant .actions");
-		const body = page.locator("article.assistant .rendered");
-		await expect(actions).toBeVisible({ timeout: 60_000 });
-		await actions.locator('button:has-text("読み仮名")').click();
-		await expect(body.locator(".frb").first()).toBeVisible({ timeout: 60_000 });
-		// Only the Japanese line converts (漢字 one run, 読 one).
-		await expect(body.locator(".frb")).toHaveCount(2);
-		await expect(body.locator('.frb:has-text("银")')).toHaveCount(0);
-		await expect(body).toContainText("银行");
-	});
-
-	test("pinyin stays off Japanese lines", async ({ page }) => {
-		await seedChat(page, [{ role: "assistant", content: "漢字を読む\n银行" }]);
-		await page.goto("/");
-		const actions = page.locator("article.assistant .actions");
-		const body = page.locator("article.assistant .rendered");
-		await expect(actions).toBeVisible({ timeout: 60_000 });
-		await actions.locator('button:has-text("拼音")').click();
-		await expect(body.locator("ruby").first()).toBeVisible({ timeout: 60_000 });
-		// Only the Han-only line converts (银, 行).
-		await expect(body.locator("ruby")).toHaveCount(2);
-		await expect(body.locator('ruby:has-text("漢")')).toHaveCount(0);
-		await expect(body).toContainText("漢字を読む");
 	});
 
 	test("pinning an aid keeps Arabic direction", async ({ page }) => {

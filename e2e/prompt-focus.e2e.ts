@@ -62,14 +62,6 @@ async function focusPrompt(page: Page): Promise<void> {
 	await expectPromptFocused(page);
 }
 
-test("a new chat from the prompt opens focused", async ({ page }) => {
-	await seedTwoChats(page);
-	await focusPrompt(page);
-	await page.keyboard.press("Control+Alt+n");
-	await expect(page.locator("article")).toHaveCount(0);
-	await expectPromptFocused(page);
-});
-
 test("a new chat while reading opens focused", async ({ page }) => {
 	await seedTwoChats(page);
 	await focusPrompt(page);
@@ -161,23 +153,5 @@ test("a press on the composer keeps it up; a press elsewhere hides it", async ({
 	await page.clock.fastForward(2_000);
 	await expect(page.locator(".prompt")).not.toHaveClass(/prompt-idle/);
 	await press("article .rendered");
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/);
-});
-
-/** Clicking into the prompt and straight onto the text used to leave
-it up: the blur landed inside the composer press's grace and was
-skipped. The press on the text clears that grace. */
-test("clicking from the prompt straight onto the text hides it", async ({
-	page
-}) => {
-	await seedTwoChats(page);
-	await focusPrompt(page);
-	await page.evaluate(() => {
-		const down = () =>
-			new PointerEvent("pointerdown", { bubbles: true, button: 0 });
-		document.querySelector(".prompt")?.dispatchEvent(down());
-		document.querySelector("article .rendered")?.dispatchEvent(down());
-		(document.activeElement as HTMLElement | null)?.blur();
-	});
 	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/);
 });

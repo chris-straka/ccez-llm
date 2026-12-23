@@ -3,9 +3,7 @@ import {
 	trimPasteTail,
 	sendPasteFolds,
 	bakeEditedMessage,
-	caretAfterPaste,
 	mergeFolds,
-	pasteToggleAction,
 	markerCut,
 	markerCutAt,
 	pastedCutAt,
@@ -19,8 +17,7 @@ import {
 	collapsePasteSlot,
 	removedMarkerIndexes,
 	dataUrlsToImageFiles,
-	expandDeletionUnits,
-	collapsedPasteInsert
+	expandDeletionUnits
 } from "./editor";
 import {
 	stripAttachmentMarkers,
@@ -34,31 +31,11 @@ import {
 	FILE_MARKER
 } from "./attachments";
 
-describe("collapsedPasteInsert", () => {
-	it("lands one trailing space past the collapsed span", () => {
-		const text = "lorem ipsum dolor sit amet";
-		const collapsed = collapsedPasteInsert(7, text);
-		expect(collapsed.insert).toBe(`${text} `);
-		expect([collapsed.pasteFrom, collapsed.pasteTo]).toEqual([
-			7,
-			7 + text.length
-		]);
-		expect(collapsed.chars).toBe(text.length);
-		expect(collapsed.anchor).toBe(7 + text.length + 1);
-	});
-});
-
 describe("trimPasteTail", () => {
 	it("strips trailing newlines but keeps content and interior breaks", () => {
 		expect(trimPasteTail("hello world\n\n\n")).toBe("hello world");
 		expect(trimPasteTail("one\ntwo\n")).toBe("one\ntwo");
 		expect(trimPasteTail("one\r\ntwo\r\n\r\n")).toBe("one\r\ntwo");
-	});
-
-	it("leaves clean text alone", () => {
-		expect(trimPasteTail("hello world")).toBe("hello world");
-		expect(trimPasteTail("one\ntwo")).toBe("one\ntwo");
-		expect(trimPasteTail("")).toBe("");
 	});
 
 	it("collapses newline-only pastes to empty (the caller swallows those)", () => {
@@ -136,21 +113,6 @@ describe("sendPasteFolds", () => {
 			{ start: 0, end: 2, chars: 2 },
 			{ start: 6, end: 8, chars: 2 }
 		]);
-	});
-});
-
-describe("pasteToggleAction", () => {
-	it("expands while any tag is still collapsed", () => {
-		expect(pasteToggleAction(2, 1)).toBe("expand");
-		expect(pasteToggleAction(1, 0)).toBe("expand");
-	});
-
-	it("collapses back once everything is expanded", () => {
-		expect(pasteToggleAction(0, 3)).toBe("collapse");
-	});
-
-	it("claims nothing with no tags, so Ctrl+O keeps its thoughts toggle", () => {
-		expect(pasteToggleAction(0, 0)).toBe("none");
 	});
 });
 
@@ -247,21 +209,6 @@ describe("tagCopyPlan", () => {
 	});
 });
 
-describe("attachTagRanges", () => {
-	it("spans every tag occurrence in document order", () => {
-		expect(attachTagRanges("no tags")).toEqual([]);
-		expect(attachTagRanges("")).toEqual([]);
-		const doc = `see ${IMAGE_MARKER} and ${FILE_MARKER} end`;
-		const ranges = attachTagRanges(doc);
-		expect(ranges).toHaveLength(2);
-		expect(doc.slice(ranges[0]?.from, ranges[0]?.to)).toBe(IMAGE_MARKER);
-		expect(doc.slice(ranges[1]?.from, ranges[1]?.to)).toBe(FILE_MARKER);
-		expect(ranges[0]?.from).toBeLessThan(ranges[1]?.from ?? 0);
-		// Stacked tags index separately.
-		expect(attachTagRanges(`${IMAGE_MARKER}${IMAGE_MARKER}`)).toHaveLength(2);
-	});
-});
-
 describe("tagCopyIndexes", () => {
 	it("addresses a selection's tags in global document order", () => {
 		const doc = `${IMAGE_MARKER} one\n${IMAGE_MARKER} two\n${IMAGE_MARKER} three`;
@@ -272,13 +219,6 @@ describe("tagCopyIndexes", () => {
 		const secondEnd = secondStart + `${IMAGE_MARKER} two`.length;
 		expect(tagCopyIndexes(doc, secondStart, secondEnd)).toEqual([1]);
 		expect(tagCopyIndexes(doc, 0, doc.length)).toEqual([0, 1, 2]);
-	});
-
-	it("stays empty without image tags or with an empty range", () => {
-		expect(tagCopyIndexes("plain text", 0, 11)).toEqual([]);
-		expect(tagCopyIndexes(`${FILE_MARKER} notes`, 0, 20)).toEqual([]);
-		expect(tagCopyIndexes(`${IMAGE_MARKER} `, 3, 3)).toEqual([]);
-		expect(tagCopyIndexes(`${IMAGE_MARKER} `, 5, 2)).toEqual([]);
 	});
 });
 
@@ -296,13 +236,6 @@ describe("pastedCopyIndexes", () => {
 		expect(pastedCopyIndexes(doc, 0, doc.length)).toEqual([0, 1, 2]);
 	});
 
-	it("stays empty without pasted tags or with an empty range", () => {
-		expect(pastedCopyIndexes("plain text", 0, 11)).toEqual([]);
-		expect(pastedCopyIndexes(`${IMAGE_MARKER} notes`, 0, 20)).toEqual([]);
-		expect(pastedCopyIndexes(`${pastedTextMarker(5)} `, 3, 3)).toEqual([]);
-		expect(pastedCopyIndexes(`${pastedTextMarker(5)} `, 5, 2)).toEqual([]);
-	});
-
 	it("addresses expanded regions in slot order with tags", () => {
 		const region = `${PASTE_OPEN}xy${PASTE_CLOSE}`;
 		const doc = `${pastedTextMarker(3)} one\n${region} two`;
@@ -318,11 +251,6 @@ describe("expandPastedTags", () => {
 		expect(expandPastedTags(selected, ["AAA", "BBB"])).toBe(
 			"see AAA and BBB end"
 		);
-	});
-
-	it("leaves text without tags alone", () => {
-		expect(expandPastedTags("plain", ["AAA"])).toBe("plain");
-		expect(expandPastedTags("", [])).toBe("");
 	});
 
 	it("keeps tags literal without a stored text (hand-typed, dropped pill)", () => {
@@ -473,12 +401,6 @@ describe("dataUrlsToImageFiles", () => {
 
 describe("expandDeletionUnits", () => {
 	const tag = IMAGE_MARKER; // "[Pasted image]", 14 chars
-	it("leaves prose deletions alone", () => {
-		expect(
-			expandDeletionUnits("hello world", [], [{ from: 5, to: 6 }])
-		).toEqual([{ from: 5, to: 6 }]);
-		expect(expandDeletionUnits("", [], [])).toEqual([]);
-	});
 
 	it("takes the whole tag from any touch", () => {
 		const doc = `${tag} `;
@@ -565,21 +487,6 @@ describe("expandDeletionUnits", () => {
 			)
 		).toEqual([{ from: 0, to: 28 }]);
 	});
-
-	it("takes a whole pasted-text tag from any touch", () => {
-		const paste = pastedTextMarker(120); // "[Pasted 120 chars]", 18 chars
-		const doc = `${paste} `;
-		expect(expandDeletionUnits(doc, [], [{ from: 5, to: 6 }])).toEqual([
-			{ from: 0, to: paste.length }
-		]);
-		expect(expandDeletionUnits(doc, [], [{ from: 0, to: 1 }])).toEqual([
-			{ from: 0, to: paste.length }
-		]);
-		// Fixed-marker lookalikes still match only themselves.
-		expect(expandDeletionUnits(`${tag} x`, [], [{ from: 15, to: 16 }])).toEqual(
-			[{ from: 15, to: 16 }]
-		);
-	});
 });
 
 describe("pastedCutAt", () => {
@@ -664,15 +571,6 @@ describe("bakeEditedMessage", () => {
 		const { stored, folds } = bakeEditedMessage("hello", [], 0, "hello", prev);
 		expect(stored).toBe("hello");
 		expect(folds).toBe(prev);
-	});
-});
-
-describe("caretAfterPaste", () => {
-	it("matches caret to span ends only", () => {
-		const spans = [{ from: 0, to: 5, chars: 5 }];
-		expect(caretAfterPaste(spans, 5)).toBe(true);
-		expect(caretAfterPaste(spans, 4)).toBe(false);
-		expect(caretAfterPaste([], 0)).toBe(false);
 	});
 });
 

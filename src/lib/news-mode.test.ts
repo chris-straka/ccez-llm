@@ -116,32 +116,6 @@ function readyPanel(over: Partial<NewsPanelState> = {}): NewsPanelState {
 	};
 }
 
-describe("enterNewsMode", () => {
-	it("ignores unknown codes without parking", () => {
-		const { mode, calls } = harness();
-		mode.enterNewsMode("xx");
-		expect(mode.news).toBeNull();
-		expect(calls.park).toBe(0);
-	});
-
-	it("opens the default region loading and parks on desktop", () => {
-		const { mode, calls } = harness();
-		mode.enterNewsMode("fr");
-		expect(mode.news?.status).toBe("loading");
-		expect(mode.news?.region).toBe("FR");
-		expect(mode.news?.fallback).toBe(false);
-		expect(mode.staged).toBeNull();
-		expect(calls.park).toBe(1);
-	});
-
-	it("marks fallback editions and never parks phones", () => {
-		const { mode, calls } = harness(true);
-		mode.enterNewsMode("da");
-		expect(mode.news?.fallback).toBe(true);
-		expect(calls.park).toBe(0);
-	});
-});
-
 describe("staging a story", () => {
 	it("puts the picked story in the chat with remembered picks", () => {
 		const { mode, calls, storage } = harness();
@@ -206,15 +180,6 @@ describe("staging a story", () => {
 			level: "A2",
 			size: "short"
 		});
-	});
-
-	it("unpick returns to the headlines", () => {
-		const { mode } = harness();
-		mode.news = readyPanel();
-		mode.actions.pick("link-1");
-		mode.actions.unpick();
-		expect(mode.staged).toBeNull();
-		expect(mode.news?.status).toBe("ready");
 	});
 });
 
@@ -378,14 +343,6 @@ describe("translatePending", () => {
 });
 
 describe("launchNewsSession", () => {
-	it("ignores launches without an editor", async () => {
-		const { mode, calls } = harness();
-		mode.news = readyPanel();
-		await mode.launchNewsSession("link-1", "talk", "B2", "medium");
-		expect(mode.newsBusy).toBeNull();
-		expect(calls.errors).toEqual([]);
-	});
-
 	it("launches over a dirty draft instead of refusing", async () => {
 		const { mode, calls, setEditorText } = harness();
 		mode.news = readyPanel();

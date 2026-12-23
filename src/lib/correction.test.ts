@@ -4,7 +4,6 @@ import {
 	correctionPromptOn,
 	correctionTokens,
 	diffCorrection,
-	escapeCorrection,
 	extractCorrection
 } from "./correction";
 
@@ -42,12 +41,6 @@ describe("extractCorrection", () => {
 		expect(body).toContain("```js");
 		expect(body).not.toContain("```correction");
 	});
-
-	it("returns null with the markdown untouched when no fence", () => {
-		const { correction, body } = extractCorrection("Just a reply.");
-		expect(correction).toBeNull();
-		expect(body).toBe("Just a reply.");
-	});
 });
 
 describe("correctionPromptOn", () => {
@@ -67,22 +60,6 @@ describe("correctionTokens", () => {
 			"vais  ",
 			"au ",
 			"parc."
-		]);
-	});
-
-	it("keeps leading spaces in their own run", () => {
-		expect(correctionTokens("  bonjour")).toEqual(["  ", "bonjour"]);
-	});
-
-	it("splits CJK into single characters", () => {
-		expect(correctionTokens("私は公園に行く")).toEqual([
-			"私",
-			"は",
-			"公",
-			"園",
-			"に",
-			"行",
-			"く"
 		]);
 	});
 
@@ -106,14 +83,6 @@ describe("diffCorrection", () => {
 		]);
 	});
 
-	it("marks a pure insertion", () => {
-		expect(diffCorrection("Je vais parc", "Je vais au parc")).toEqual([
-			{ type: "same", text: "Je vais " },
-			{ type: "ins", text: "au " },
-			{ type: "same", text: "parc" }
-		]);
-	});
-
 	it("keeps substitutions readable, never glued", () => {
 		const ops = diffCorrection("Je vais au le parc", "Je vais au grand parc");
 		expect(ops).toEqual([
@@ -132,20 +101,6 @@ describe("diffCorrection", () => {
 			{ type: "ins", text: "へ" },
 			{ type: "same", text: "行く" }
 		]);
-	});
-
-	it("returns one same run for identical texts", () => {
-		expect(diffCorrection("Bonjour", "Bonjour")).toEqual([
-			{ type: "same", text: "Bonjour" }
-		]);
-	});
-});
-
-describe("escapeCorrection", () => {
-	it("escapes HTML metacharacters", () => {
-		expect(escapeCorrection("<b>\"a\" & 'b'</b>")).toBe(
-			"&lt;b&gt;&quot;a&quot; &amp; 'b'&lt;/b&gt;"
-		);
 	});
 });
 

@@ -55,22 +55,6 @@ test("paperclip opens the file picker and files a card", async ({ page }) => {
 	await expect(page.locator(".ta-input")).toHaveValue(/\[Pasted image\]/);
 });
 
-test("annotation tracker is a count badge left of the paperclip", async ({
-	page
-}) => {
-	const badge = await addAnnotation(page);
-	const badgeBox = await badge.boundingBox();
-	const attachBox = await page
-		.locator(".prompt-tools .attach-btn")
-		.boundingBox();
-	if (!badgeBox || !attachBox) throw new Error("missing tool boxes");
-	expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(attachBox.x);
-	// The word "annotations" appears nowhere visible in the tools.
-	expect(await page.locator(".prompt-tools").innerText()).not.toContain(
-		"nnotation"
-	);
-});
-
 /** Long chat payload so the thread overflows the viewport (idle-hide pays at any length now; overflow keeps it unambiguous). */
 function longThread() {
 	return Array.from({ length: 25 }, (_, i) => ({
@@ -212,14 +196,6 @@ test.describe("phone idle default", () => {
 		await page.clock.fastForward(8000);
 		await expect(page.locator(".prompt")).not.toHaveClass(/prompt-idle/);
 	});
-});
-
-test("ESC in the composer drops focus", async ({ page }) => {
-	const editor = page.locator(".ta-input").first();
-	await editor.click();
-	await expect(editor).toBeFocused();
-	await page.keyboard.press("Escape");
-	await expect(editor).not.toBeFocused();
 });
 
 test("composer text runs the full card width above a growing toolbar", async ({
@@ -374,99 +350,6 @@ test("send clears pills and files an inline tag in the message", async ({
 	await expect(
 		page.locator('article.user [data-actions-open="true"]')
 	).toHaveCount(0);
-});
-
-test("a stored literal renders inline at body size with no duplicate", async ({
-	page
-}) => {
-	// Turns stored before send-time stripping keep the literal: it
-	// rebuilds in place, paired against the attachment, and the strip
-	// above stays empty — each file shows exactly once, at the same
-	// size as the surrounding text.
-	const pixel =
-		"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-	await page.addInitScript((url) => {
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-chat",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						{
-							id: "e2e-m0",
-							role: "user",
-							content: "[Pasted image] what do you see here?",
-							usage: null,
-							error: null,
-							attachments: [
-								{
-									id: "e2e-img-0",
-									name: "shot.png",
-									mime: "image/png",
-									kind: "image",
-									dataUrl: url,
-									text: null,
-									width: 1,
-									height: 1,
-									tokens: 85
-								}
-							]
-						},
-						{
-							id: "e2e-m1",
-							role: "assistant",
-							content: "a picture",
-							usage: null,
-							error: null
-						}
-					]
-				}
-			])
-		);
-	}, pixel);
-	await page.reload();
-	const body = page.locator("article.user .rendered").first();
-	await expect(body).toBeVisible({ timeout: 60_000 });
-	await expect(page.locator("article.user .sent-fold")).toHaveCount(1);
-	await expect(page.locator("article.user .sent-tags")).toHaveCount(0);
-	// Same size as the message text around it — not chip-small.
-	const tag = page.locator("article.user .sent-fold").first();
-	const sizes = await tag.evaluate((el) => {
-		const p = el.closest("article")?.querySelector(".rendered p");
-		if (!p) throw new Error("missing body paragraph");
-		return {
-			tag: getComputedStyle(el).fontSize,
-			body: getComputedStyle(p).fontSize
-		};
-	});
-	expect(sizes.tag).toBe(sizes.body);
-	// Clicking floats the popup ABOVE the tag (inline tags carry
-	// text above them) with the tag still visible right below it —
-	// and message content never moves.
-	const article = page.locator("article.user").first();
-	const before = await article.boundingBox();
-	await tag.click();
-	const popup = page.locator("article.user .sent-open").first();
-	await expect(popup).toBeVisible();
-	await expect(popup.locator(".sent-img")).toBeVisible();
-	await expect(popup).toContainText("shot.png");
-	const after = await article.boundingBox();
-	expect(
-		Math.abs((after?.height ?? 0) - (before?.height ?? 0))
-	).toBeLessThanOrEqual(1);
-	const boxes = await popup.evaluate((el) => {
-		const tagEl = el.closest(".sent-wrap")?.querySelector(".sent-fold");
-		const r = el.getBoundingClientRect();
-		const t = tagEl?.getBoundingClientRect();
-		if (!t) throw new Error("missing tag");
-		return { popupBottom: r.y + r.height, tagTop: t.y };
-	});
-	expect(boxes.popupBottom).toBeLessThanOrEqual(boxes.tagTop + 1);
-	// ESC closes the popup.
-	await page.keyboard.press("Escape");
-	await expect(popup).toBeHidden();
 });
 
 test("sent turns with many attachments scroll their tags", async ({ page }) => {

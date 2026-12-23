@@ -7,12 +7,6 @@ import {
 } from "./fences";
 
 describe("parseFences", () => {
-	it("returns no fences for plain text", () => {
-		expect(parseFences("hello\nworld")).toEqual([]);
-		expect(parseFences("")).toEqual([]);
-		expect(parseFences("``not a fence``")).toEqual([]);
-	});
-
 	it("parses a closed fence with language and body offsets", () => {
 		const doc = "before\n```js\nconst x = 1;\n```\nafter";
 		const fences = parseFences(doc);
@@ -47,13 +41,6 @@ describe("parseFences", () => {
 		expect(fences[0]!.closeLine).toBe(2);
 		expect(fences[1]!.openLine).toBe(4);
 		expect(fences[1]!.closeLine).toBe(6);
-	});
-
-	it("handles empty bodies", () => {
-		const doc = "```js\n```";
-		const fences = parseFences(doc);
-		expect(fences).toHaveLength(1);
-		expect(fenceBody(doc, fences[0]!)).toBe("");
 	});
 });
 

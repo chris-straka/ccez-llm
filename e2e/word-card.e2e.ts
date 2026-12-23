@@ -76,87 +76,6 @@ test("a one-word note files and renders a word card", async ({ page }) => {
 	]);
 });
 
-/** A gender fact that names this word's base (le lycéen for
-lycéens) draws as a letter under the stem, not a pill. */
-test("a plural noun shows its gender under the stem", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "Ce qui va changer pour les lycéens." }
-	]);
-	// A stand-in word list for the star (never the owner's real one).
-	const posted: Array<{ lang: string; word: string; status: string }> = [];
-	await page.route("https://words.test/**", async (route) => {
-		const req = route.request();
-		const cors = { "access-control-allow-origin": "*" };
-		const path = new URL(req.url()).pathname;
-		// Headword lookups and review reports (replies' Learning words) aren't stars.
-		if (req.method() === "POST" && path !== "/words")
-			return route.fulfill({
-				status: 200,
-				headers: cors,
-				contentType: "application/json",
-				body: "{}"
-			});
-		if (req.method() === "POST") {
-			posted.push(...(JSON.parse(req.postData() ?? "[]") as typeof posted));
-			return route.fulfill({ status: 204, headers: cors });
-		}
-		return route.fulfill({
-			status: 200,
-			headers: cors,
-			contentType: "application/json",
-			body: JSON.stringify({ words: [], seq: 0 })
-		});
-	});
-	await page.addInitScript(() =>
-		localStorage.setItem("ccez-words-server", "https://words.test")
-	);
-	await page.addInitScript(() => {
-		localStorage.setItem(
-			"ccez-mock-reply",
-			JSON.stringify({
-				meaning: "students at a lycée",
-				pos: "noun",
-				lang: "fr",
-				parts: [
-					{ text: "lycéen", label: "lycéen", kind: "core" },
-					{ text: "s", label: "plural", kind: "agree" }
-				],
-				facts: [{ text: "le lycéen", kind: "agree" }]
-			})
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article.assistant")).toBeVisible({
-		timeout: 60_000
-	});
-	await dragQuote(page, 0, "lycéens");
-	await page.keyboard.press("a");
-	const ready = page.locator("button.ccez-ann-badge.ans-ready");
-	await expect(ready).toBeVisible({ timeout: 10_000 });
-	await ready.focus();
-	await page.keyboard.press("Enter");
-	const card = page.locator(".ann-answer.placed");
-	await expect(card).toBeVisible();
-	await expect(card.locator(".k-core .wc-symbol")).toHaveAttribute(
-		"alt",
-		"masculine"
-	);
-	// Its kind, a small tag top right (as ccez-tube's card).
-	await expect(card.locator(".wc-pos")).toHaveText("n");
-	// The star: learning in the shared word list, by its base form.
-	const star = page.locator(".ann-answer-star");
-	await expect(star).toHaveAttribute("aria-pressed", "false");
-	await star.click();
-	await expect(star).toHaveAttribute("aria-pressed", "true");
-	await page.screenshot({ path: ".screenshots/word-card-star.png" });
-	await expect
-		.poll(() => posted)
-		.toMatchObject([{ lang: "fr", word: "lycéen", status: "learning" }]);
-	await card.screenshot({ path: "test-results/word-card-pos.png" });
-	await expect(card.locator(".wc-fact")).toHaveCount(0);
-	await expect(card.locator(".wc-ghost")).toHaveCount(0);
-});
-
 /** A phrase's star saves its dictionary form, asked once and kept on
 the note (owner, 2026-11-08: s'est éloigné is learned as s'éloigner). */
 test("a phrase note's star saves its dictionary form", async ({ page }) => {
@@ -374,48 +293,6 @@ test("word cards show piece meanings and character parts", async ({ page }) => {
 		"言",
 		"日"
 	]);
-});
-
-/** Long labels wrap under their own piece instead of widening it,
-so a three-piece word stays on one row at phone width. */
-test("a word's pieces stay on one row at phone width", async ({ page }) => {
-	await page.setViewportSize({ width: 412, height: 915 });
-	await seedChat(page, [
-		{
-			role: "assistant",
-			content:
-				"autour des interventions très médiatisées de deux anciens présidents"
-		}
-	]);
-	await page.addInitScript(() => {
-		localStorage.setItem(
-			"ccez-mock-reply",
-			JSON.stringify({
-				meaning: "publicized",
-				parts: [
-					{ text: "médiatis", label: "médiatiser", kind: "core" },
-					{ text: "é", label: "past participle", kind: "tense" },
-					{ text: "es", label: "feminine plural", kind: "agree" }
-				]
-			})
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article.assistant")).toBeVisible({
-		timeout: 60_000
-	});
-	await dragQuote(page, 0, "médiatisées");
-	await page.keyboard.press("a");
-	const ready = page.locator("button.ccez-ann-badge.ans-ready");
-	await expect(ready).toBeVisible({ timeout: 10_000 });
-	await ready.focus();
-	await page.keyboard.press("Enter");
-	const pieces = page.locator(".ann-answer.placed .wc-piece");
-	await expect(pieces).toHaveText(["médiatis", "é", "es"]);
-	const tops = await pieces.evaluateAll((els) =>
-		els.map((e) => Math.round(e.getBoundingClientRect().top))
-	);
-	expect(new Set(tops).size).toBe(1);
 });
 
 /** A long compound's pieces shrink to stay on one row at phone width

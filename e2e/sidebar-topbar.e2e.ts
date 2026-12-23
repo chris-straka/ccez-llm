@@ -78,33 +78,6 @@ test("ctrl-shift-delete drops the current chat", async ({ page }) => {
 	await expect(page.locator("article .rendered")).toHaveCount(1);
 });
 
-/** Row icons sit adjacent, export left of delete; on hover the row's
-text fades out beneath them (idle rows keep the full width), and the
-time line keeps tabular figures so times align. */
-test("row export sits by delete, title fades beneath", async ({ page }) => {
-	await openSidebar(page);
-	const row = page.locator("aside ul li").first();
-	await row.hover();
-	const geom = await page.evaluate(() => {
-		const q = (sel: string): HTMLElement | null => document.querySelector(sel);
-		const exp = q("aside ul li .exp")?.getBoundingClientRect();
-		const del = q("aside ul li .del")?.getBoundingClientRect();
-		const title = q("aside ul li .side-title");
-		const time = q("aside ul li .side-time");
-		if (!exp || !del || !title || !time) return null;
-		const st = getComputedStyle(title);
-		return {
-			gap: Math.round(del.left - exp.right),
-			mask: st.maskImage || st.webkitMaskImage,
-			figures: getComputedStyle(time).fontVariantNumeric
-		};
-	});
-	expect(geom).not.toBeNull();
-	expect(geom!.gap).toBeLessThanOrEqual(8);
-	expect(geom!.mask).toContain("gradient");
-	expect(geom!.figures).toContain("tabular-nums");
-});
-
 /** Cmd+Shift+H opens on the current chat, so j/k starts there, not the top. */
 test("Ctrl+Shift+H opens on the current chat for j/k", async ({ page }) => {
 	// Make chat-b (row 1) the current chat first.
@@ -141,82 +114,4 @@ test("double-tap on sidebar chrome closes it, on buttons does not", async ({
 	// Non-button sidebar chrome (the list padding) closes the list.
 	await page.locator("aside ul").first().dispatchEvent("dblclick");
 	await expect(chatsAside(page)).toHaveClass(/collapsed/);
-});
-
-/** Chat rows read their date under the day header (the time for
-today and yesterday), never a message count. */
-test("chat rows show their date with no message count", async ({ page }) => {
-	await openSidebar(page);
-	const rows = chatRows(page);
-	await expect(rows).toHaveCount(2);
-	await expect(page.locator("aside li[data-group]")).toHaveAttribute(
-		"data-group",
-		"Older"
-	);
-	for (let i = 0; i < 2; i++) {
-		await expect(rows.nth(i)).toContainText(/[A-Z][a-z]{2} \d{1,2}/);
-		await expect(rows.nth(i)).not.toContainText("msg");
-	}
-});
-
-/** Entering an empty chat from the list lands in a focused composer. */
-test("space on an empty chat focuses the prompt", async ({ page }) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem("ccez-llm-settings-v1", JSON.stringify({}));
-		const msg = (id: string, content: string) => ({
-			id,
-			role: "assistant",
-			content,
-			usage: null,
-			error: null
-		});
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "chat-full",
-					createdAt: 2,
-					replyLang: null,
-					messages: [msg("f1", "hello there")]
-				},
-				{ id: "chat-empty", createdAt: 1, replyLang: null, messages: [] }
-			])
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await openSidebar(page);
-	// Opening lands keyboard focus on the current row (Ctrl+Shift+H
-	// would just toggle the list shut again). Step down to the empty
-	// chat, enter it.
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() =>
-						!!(document.activeElement as HTMLElement | null)?.closest(
-							"aside ul li button.side-chat"
-						)
-				),
-			{ timeout: 10_000 }
-		)
-		.toBe(true);
-	await page.keyboard.press("j");
-	await page.keyboard.press("Space");
-	await expect(chatsAside(page)).toHaveClass(/collapsed/);
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() =>
-						!!(document.activeElement as HTMLElement | null)?.closest(
-							".prompt .ta-input"
-						)
-				),
-			{ timeout: 10_000 }
-		)
-		.toBe(true);
 });

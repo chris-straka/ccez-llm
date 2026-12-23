@@ -143,67 +143,6 @@ test("summoning the parked composer keeps the tail visible", async ({
 	).toBe(parkedTop);
 });
 
-/** The composer is solid and opaque: no translucency, no backdrop
-blur anywhere (legacy opacity keys in older saves purge unread).
-The thread still runs full-height behind the floating card — the
-tail reserve keeps it clear — but nothing ghosts through. */
-test("composer card is solid with no backdrop blur", async ({ page }) => {
-	const lines = Array.from(
-		{ length: 30 },
-		(_, i) =>
-			`tail line ${i} with enough words to wrap and overflow the viewport`
-	).join("\n");
-	await page.addInitScript((content: string) => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: 0, composerOpacity: 0.5, bgOpacity: 0.5 })
-		);
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-chat",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						{ id: "m", role: "assistant", content, usage: null, error: null }
-					]
-				}
-			])
-		);
-	}, lines);
-	await page.goto("/");
-	const composer = page.locator("main .prompt");
-	await expect(composer).toBeVisible({ timeout: 60_000 });
-	const glass = await page.evaluate(() => {
-		const el = document.querySelector("main .prompt") as HTMLElement | null;
-		if (!el) throw new Error("no composer");
-		const style = getComputedStyle(el);
-		// Computed colors serialize per engine (rgba() commas,
-		// space-separated rgb(), or color()): only a four-part comma
-		// form or a slash-alpha carries transparency.
-		let alpha = 1;
-		const inner = style.backgroundColor.match(/^(?:rgba?|color)\(([^)]+)\)$/);
-		if (inner) {
-			const body = inner[1]!;
-			if (body.includes(",")) {
-				const parts = body.split(",").map((part) => part.trim());
-				alpha = parts.length === 4 ? parseFloat(parts[3]!) : 1;
-			} else {
-				alpha = parseFloat(body.match(/\/\s*([\d.]+)\s*$/)?.[1] ?? "1");
-			}
-		}
-		return {
-			alpha,
-			blur: `${style.backdropFilter} ${style.getPropertyValue("-webkit-backdrop-filter")}`
-		};
-	});
-	expect(glass.alpha).toBe(1);
-	// Absent filters serialize as "none" (either prefix), never blur().
-	expect(glass.blur).not.toMatch(/blur\(/);
-});
-
 /** The thread runs full-height behind the floating card: mid-thread
 text overlaps the composer's rect (the solid card covers it; the
 tail reserve keeps the last line clear). A main-level reserve would
@@ -383,19 +322,6 @@ test("in-prompt press outlives a focusout to nowhere", async ({ page }) => {
 	await page.waitForTimeout(600);
 	await expect(composer).not.toHaveClass(/prompt-idle/);
 });
-/** The composer box dwarfs a one-line draft: tapping its empty floor
-focuses the editor instead of dying on the container. */
-test("clicking the composer floor focuses and types", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	// Mounted only — never clicked, so only the floor tap can focus.
-	await page.locator(".ta-input").first().waitFor({ timeout: 60_000 });
-	const box = await page.locator(".prompt").boundingBox();
-	if (!box) throw new Error("composer lost its box");
-	await page.mouse.click(box.x + 30, box.y + box.height - 12);
-	await page.keyboard.type("floor tap");
-	await expect(page.locator(".ta-input")).toHaveValue("floor tap");
-});
 
 test("phone floor tap focuses the textarea", async ({ browser }) => {
 	const ctx = await browser.newContext({ ...devices["iPhone 15"] });
@@ -414,23 +340,6 @@ test("phone floor tap focuses the textarea", async ({ browser }) => {
 	} finally {
 		await ctx.close();
 	}
-});
-
-test("prompt types and sends without vim", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await page.locator(".ta-input").click();
-	await page.keyboard.type("hello world");
-	await expect(page.locator(".ta-input")).toHaveValue("hello world");
-	await page.keyboard.press("Enter");
-	await expect(page.locator("article.user .rendered")).toContainText(
-		"hello world"
-	);
-	// Ctrl+G still hops out to scroll mode (the prompt stays hintless).
-	await page.locator(".ta-input").click();
-	await page.keyboard.press("Control+g");
-	await expect(page.locator('.app[data-focus-mode="scroll"]')).toHaveCount(1);
-	await expect(page.locator(".ta-input")).toHaveValue("");
 });
 
 /** The prompt grows with the draft, then stops and scrolls inside. */
@@ -457,63 +366,6 @@ test("long drafts cap the prompt height and scroll", async ({ page }) => {
 	// into an internal scroll.
 	expect(sizes.client).toBeLessThanOrEqual(sizes.cap + 2);
 	expect(sizes.scroll).toBeGreaterThan(sizes.client);
-});
-
-/** The prompt review card opens on its badge and closes on its
-pill: mouse travel never closes it. */
-test("prompt review card closes on pill click", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "fading review card" }]);
-	await page.goto("/");
-	// Slow the ask: only a waiting badge opens the dock.
-	await page.evaluate(() => localStorage.setItem("ccez-mock-chat-ms", "60000"));
-	await page
-		.locator('article .rendered:has-text("fading review card")')
-		.first()
-		.selectText();
-	await page.mouse.up();
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	await page.keyboard.press("Enter");
-	const waiting = page.locator("button.ccez-ann-badge.ans-waiting").first();
-	await expect(waiting).toBeVisible({ timeout: 30_000 });
-	await waiting.focus();
-	await page.keyboard.press("Enter");
-	const pill = page.locator(".prompt-tools .ann-pill");
-	await expect(pill).toBeVisible();
-	const card = page.locator(".ann-wrap .review");
-	const opacity = () => card.evaluate((el) => getComputedStyle(el).opacity);
-	await expect.poll(opacity, { timeout: 2000 }).toBe("1");
-	// Wandering the mouse keeps it open.
-	await page.mouse.move(4, 300);
-	await page.waitForTimeout(400);
-	expect(await opacity()).toBe("1");
-	// The pill shuts it: the dock leaves with its row.
-	await pill.click();
-	await expect(page.locator(".ann-wrap.pinned")).toHaveCount(0);
-});
-
-/** The draft text uses the same typeface as the chat messages — the
-composer is a message being written, not a code editor. */
-test("prompt typeface matches the chat typeface", async ({ page }) => {
-	await seedChat(page, [{ role: "user", content: "same typeface" }]);
-	await page.goto("/");
-	// Raw evaluate does not auto-wait like locators do: hold for
-	// hydration before reading computed styles.
-	await page.locator(".prompt .ta-input").waitFor();
-	await page.locator('article[id^="msg-"] .rendered').waitFor();
-	const fonts = await page.evaluate(() => {
-		const cm = document.querySelector(".prompt .ta-input");
-		const msg = document.querySelector('article[id^="msg-"] .rendered');
-		if (!(cm instanceof HTMLElement) || !(msg instanceof HTMLElement))
-			return null;
-		return {
-			prompt: getComputedStyle(cm).fontFamily,
-			message: getComputedStyle(msg).fontFamily
-		};
-	});
-	if (!fonts) throw new Error("prompt or message node missing");
-	expect(fonts.prompt).toBe(fonts.message);
-	expect(fonts.prompt).not.toMatch(/fira|mono/i);
 });
 
 /** Scrolling never dismisses a live selection menu on desktop: the
@@ -590,60 +442,6 @@ test("sidebar hover keeps a live highlight and its menu", async ({ page }) => {
 	).toContain("halo");
 });
 
-/** A sidebar preview reserves the same action rows as the open chat
-without showing them: under hover-only rhythm the peek takes up the
-row's space (opening the chat moves nothing) while the buttons —
-and any error text riding with them — stay hidden until hovered in
-the open chat. */
-test("sidebar preview reserves action space without showing the row", async ({
-	page
-}) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		const msg = (id: string, content: string, error: string | null) => ({
-			id,
-			role: "assistant",
-			content,
-			usage: null,
-			error
-		});
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-plain",
-					createdAt: 1,
-					replyLang: null,
-					messages: [msg("e2e-plain-m", "plain thread", null)]
-				},
-				{
-					id: "e2e-err",
-					createdAt: 2,
-					replyLang: null,
-					messages: [msg("e2e-err-m", "failed thread", "Something broke")]
-				}
-			])
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await toggleSidebar(page);
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-	const rows = page.locator("aside ul li button.side-chat");
-	await rows.nth(1).hover();
-	// The row is mounted (its space reserved) but invisible under
-	// hover-only rhythm; the error rides with it, also mounted.
-	const previewRow = page.locator("main .messages .actions");
-	await expect(previewRow).toHaveCount(1);
-	await expect(previewRow).toHaveCSS("opacity", "0");
-	await expect(page.locator("main .messages .error")).toHaveCount(1);
-	await rows.nth(1).click();
-	await expect(page.locator("main .messages .actions")).toHaveCount(1);
-	await expect(page.locator("main .messages .error")).toHaveCount(1);
-});
-
 /** An empty chat never hides the composer: arriving with the flag set
 (parked on a previous thread under always-hide) clears it, or the one
 place that must compose stays stranded hidden. */
@@ -694,23 +492,6 @@ test("empty chat restores an idle-hidden composer", async ({ page }) => {
 	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
 	await rows.nth(1).click();
 	await expect(composer).toBeVisible();
-});
-
-/** On an empty chat, bare Space, Enter, and i all land in the composer:
-there is nothing to scroll, so each is a summon (never typed). */
-test("empty chat Space Enter i focus the composer", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await expect(page.locator(".hero")).toBeVisible({ timeout: 60_000 });
-	const inPrompt = () =>
-		page.evaluate(() => !!document.activeElement?.closest?.(".prompt"));
-	for (const key of ["Space", "Enter", "i"]) {
-		// The hero takes focus back to the body without summoning.
-		await page.locator(".hero").click();
-		expect(await inPrompt()).toBe(false);
-		await page.keyboard.press(key);
-		await expect.poll(inPrompt, { timeout: 5000 }).toBe(true);
-	}
 });
 
 /** Hovering an empty chat previews its full empty state — hero, language

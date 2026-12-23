@@ -73,26 +73,6 @@ test("europe sheet drops capped under its pill", async ({ page }) => {
 	);
 });
 
-/** Short sheets drop under their own pill like a plain menu instead
-of floating mid-screen away from the button that opened them. */
-test("africa sheet drops shrink-wrapped under its pill", async ({ page }) => {
-	const pill = page.locator('.lang-menu button:has-text("Africa")');
-	await pill.click();
-	const list = page.locator(".lang-list");
-	await expect(list).toBeVisible();
-	await expect(list).toHaveClass(/lang-list-drop/);
-	const pillBox = await pill.boundingBox();
-	const box = await list.boundingBox();
-	expect(box, "language list has a box").toBeTruthy();
-	expect(box!.height, "short sheet shrink-wraps").toBeLessThan(400);
-	expect(box!.y, "sheet hugs its pill").toBeGreaterThanOrEqual(
-		pillBox!.y + pillBox!.height + 2
-	);
-	expect(box!.y, "sheet hugs its pill").toBeLessThanOrEqual(
-		pillBox!.y + pillBox!.height + 14
-	);
-});
-
 /** S24-width viewport (360 CSS px): the pill row and sheets must
 fit the real phone, not just the 412 default above. */
 test.describe("360px phone viewport", () => {

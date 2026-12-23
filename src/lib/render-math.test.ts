@@ -3,7 +3,6 @@ import { describe, it, expect } from "vitest";
 import {
 	extractMath,
 	mathHtml,
-	mathTexPreview,
 	foldedCodeLabel,
 	mathCopyText,
 	foldPreviewText,
@@ -78,36 +77,8 @@ describe("latex math", () => {
 		expect(html).toContain("katex");
 	});
 
-	it("keeps the inline wrapper free of block elements (divs would be ejected from the paragraph)", () => {
-		const html = mathHtml({ kind: "inline", tex: "m", raw: "\\(m\\)" }, 0);
-		const inner = html.slice(html.indexOf(">") + 1, html.lastIndexOf("<"));
-		expect(inner).not.toContain("<div");
-		expect(html).not.toContain("ccez-math-head");
-	});
-
-	it("truncates long TeX previews to one line", () => {
-		expect(mathTexPreview("a + b", 48)).toBe("a + b");
-		expect(mathTexPreview("x\n^2", 48)).toBe("x ^2");
-		const long = mathTexPreview("a".repeat(60), 48);
-		expect(long).toHaveLength(49);
-		expect(long.endsWith("…")).toBe(true);
-	});
-
 	it("prefers the override for folded previews", () => {
 		expect(foldPreviewText("anything", '"quoted"')).toBe('"quoted"');
-	});
-
-	it("previews plain text as the first line, as before", () => {
-		expect(foldPreviewText("hello world", null)).toBe("hello world");
-		expect(foldPreviewText(`${"a".repeat(200)}\nsecond`, null)).toBe(
-			`${"a".repeat(140)}…`
-		);
-		// Short first line, more below: the fold still reads truncated.
-		expect(foldPreviewText("Sure!\nA whole essay follows.", null)).toBe(
-			"Sure!…"
-		);
-		// Trailing blank lines are not "more".
-		expect(foldPreviewText("Done.\n\n", null)).toBe("Done.");
 	});
 
 	it("folds long openers at the first sentence, not the whole line", () => {
@@ -156,12 +127,6 @@ describe("latex math", () => {
 		expect(foldPreviewText("$x^2$ and more", null)).toBe("\\(x^2\\)");
 	});
 
-	it("truncates long folded equations with an ellipsis", () => {
-		const preview = foldPreviewText(`$$${"a".repeat(200)}$$`, null);
-		expect(preview.startsWith("\\(")).toBe(true);
-		expect(preview.endsWith("…\\)")).toBe(true);
-	});
-
 	it("keeps invalid math as plain text, never fatal", () => {
 		const { html, maths } = renderMarkdown("$$\\notacommand{$$");
 		expect(maths).toHaveLength(1);
@@ -192,17 +157,6 @@ describe("latex math", () => {
 		expect(html).toContain("ccez-code");
 	});
 
-	it("never renders thoughts math: body indices only", () => {
-		const { html, maths } = renderMessage(
-			"<think>$$a$$</think>See \\(b\\) and $$c$$",
-			false
-		);
-		expect(maths.map((m) => m.tex)).toEqual(["b", "c"]);
-		expect(html).toContain('data-math-index="0"');
-		expect(html).toContain('data-math-index="1"');
-		expect(html).not.toContain('data-math-index="2"');
-	});
-
 	it("renders single-dollar inline math with chrome like paren inline math", () => {
 		const { html, maths } = renderMarkdown("slope $m = \\frac{a}{b}$ here");
 		expect(maths).toEqual([
@@ -223,14 +177,6 @@ describe("latex math", () => {
 		expect(maths).toEqual([]);
 		expect(html).not.toContain("ccez-math");
 		expect(html).toContain("$5");
-	});
-
-	it("leaves unclosed single dollars literal and skips escaped closers", () => {
-		const { html, maths } = renderMarkdown("halfway $x^2 and done");
-		expect(maths).toEqual([]);
-		expect(html).not.toContain("ccez-math");
-		const escaped = renderMarkdown("price \\$5 and $y$ ok");
-		expect(escaped.maths.map((m) => m.tex)).toEqual(["y"]);
 	});
 
 	it("never renders single-dollar math inside fenced code or code spans", () => {

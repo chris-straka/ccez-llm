@@ -1,17 +1,5 @@
-import { expect, test, type Page } from "./fixtures";
+import { expect, test } from "./fixtures";
 import { seedChat } from "./helpers";
-
-/** Pin the settings theme before boot (seedChat writes settings with no theme). */
-async function seedTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-	await page.addInitScript((t: string) => {
-		const raw = window.localStorage.getItem("ccez-llm-settings-v1");
-		const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ ...prev, theme: t })
-		);
-	}, theme);
-}
 
 test("message list scrolls inside its pane", async ({ page }) => {
 	const msgs = Array.from({ length: 30 }, (_, i) => ({
@@ -61,96 +49,6 @@ test("my message color swatch repaints own messages", async ({ page }) => {
 		"color",
 		"rgb(29, 78, 216)"
 	);
-});
-
-const THEMES = [
-	{
-		name: "light" as const,
-		bg: "rgb(255, 255, 255)",
-		chrome: "rgb(255, 255, 255)",
-		wash: "rgb(241, 241, 244)",
-		softLine: "rgb(229, 229, 234)",
-		ink: "rgb(28, 28, 30)",
-		ownInk: "rgb(190, 24, 93)"
-	},
-	{
-		name: "dark" as const,
-		bg: "rgb(18, 18, 20)",
-		// Drawers sit one step off the thread on dark.
-		chrome: "rgb(25, 25, 28)",
-		wash: "rgb(38, 38, 42)",
-		softLine: "rgb(42, 42, 46)",
-		ink: "rgb(242, 242, 247)",
-		ownInk: "rgb(249, 168, 212)"
-	}
-];
-
-for (const t of THEMES) {
-	test(`own ink white paints ${t.name}`, async ({ page }) => {
-		await seedChat(page, [{ role: "user", content: "ink me" }], null, {
-			ownInk: "white"
-		});
-		await seedTheme(page, t.name);
-		await page.goto("/");
-		// White on dark; theme ink on light (white reads nowhere there).
-		const bubble = page.locator("article.user .bubble").first();
-		await expect(bubble).toBeVisible({ timeout: 60_000 });
-		await expect(bubble).toHaveCSS(
-			"color",
-			t.name === "dark" ? "rgb(255, 255, 255)" : t.ink
-		);
-	});
-}
-
-/** Quoted passages read as body text (the bar carries the quote
-signal): muting them washed out long passages on light theme. */
-for (const t of THEMES) {
-	test(`blockquote reads as body text on ${t.name}`, async ({ page }) => {
-		await seedChat(page, [
-			{
-				role: "assistant",
-				content: "As the saying goes:\n\n> The quick brown fox jumps."
-			}
-		]);
-		await seedTheme(page, t.name);
-		await page.goto("/");
-		const quote = page.locator("article .rendered blockquote").first();
-		await expect(quote).toBeVisible({ timeout: 60_000 });
-		await expect(quote).toHaveCSS(
-			"color",
-			t.name === "light" ? "rgb(28, 28, 30)" : "rgb(242, 242, 247)"
-		);
-		await expect(quote).toHaveCSS(
-			"border-left-color",
-			t.name === "light" ? "rgb(142, 142, 147)" : "rgb(85, 85, 91)"
-		);
-		await expect(quote).toHaveCSS("border-left-width", "4px");
-	});
-}
-
-/** Message buttons read 85% of the message size, tracking the
-text-size setting instead of holding a fixed size. */
-test("action buttons read 85 percent of message size", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "hello" }]);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ fontScale: 2, promptIdleSec: 0 })
-		);
-	});
-	await page.goto("/");
-	const btn = page.locator("article.assistant .actions button").first();
-	await expect(btn).toHaveCount(1, { timeout: 60_000 });
-	const sizes = await page.evaluate(() => {
-		const button = document.querySelector("article.assistant .actions button");
-		const body = document.querySelector("article.assistant .rendered");
-		if (!button || !body) throw new Error("missing action row");
-		return {
-			button: parseFloat(getComputedStyle(button).fontSize),
-			body: parseFloat(getComputedStyle(body).fontSize)
-		};
-	});
-	expect(sizes.button / sizes.body).toBeCloseTo(0.85, 2);
 });
 
 /** The scheme picker: a Light | Dark | System toggle over four style

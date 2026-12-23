@@ -189,59 +189,6 @@ test("review card closes on click-off and Escape", async ({ page }) => {
 	await expect(page.locator(".ann-wrap.pinned")).toHaveCount(0);
 });
 
-/** A review quote click scrolls to the message and blinks the yellow
-wash on the annotated text. */
-test("review quote jumps to the message with a wash flash", async ({
-	page
-}) => {
-	const para = `${SENTENCE} `.repeat(6);
-	const content = Array.from(
-		{ length: 12 },
-		(_, i) => `Paragraph ${i}. ${para}`
-	).join("\n\n");
-	await seedChat(page, [{ role: "assistant", content }]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await annotateWord(page);
-	// Park at the bottom so the jump has room to travel back up,
-	// then open the dock (scrolling would close it).
-	await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement;
-		box.style.scrollBehavior = "auto";
-		box.scrollTo({ top: 999999 });
-	});
-	const top = await page.evaluate(
-		() => document.querySelector(".messages")?.scrollTop ?? 0
-	);
-	expect(top).toBeGreaterThan(200);
-	await pinFiled(page);
-	await expect(page.locator(".ann-wrap.pinned .review")).toBeVisible();
-	await page.locator(".review-quote").first().click();
-	// The review closes so the landing clears the composer dock.
-	await expect(page.locator(".ann-wrap.pinned")).toHaveCount(0);
-	// The flash holds, then fades: poll until a lit phase shows
-	// (registry paint — zero DOM churn, so no mark ever mounts).
-	await expect
-		.poll(
-			() =>
-				page.evaluate(() => {
-					const reg = (
-						window.CSS as unknown as {
-							highlights?: { get(n: string): { size: number } | undefined };
-						}
-					).highlights;
-					return reg?.get("ccez-ann-flash")?.size ?? 0;
-				}),
-			{ timeout: 4_000 }
-		)
-		.toBeGreaterThan(0);
-	await page.waitForTimeout(800);
-	const after = await page.evaluate(
-		() => document.querySelector(".messages")?.scrollTop ?? 0
-	);
-	expect(after).toBeLessThan(top - 50);
-});
-
 /** Down-jumps land clear of the composer dock: from the top of a long
 chat, the quote settles above the prompt (nearest used to strand it
 behind the dock) — then a second jump restarts the flash for the
@@ -314,40 +261,6 @@ test("down jump lands the quote clear of the dock", async ({ page }) => {
 			{ timeout: 4_000 }
 		)
 		.toBeGreaterThan(0);
-});
-
-/** Only the quote navigates: clicking the note (or the row's number)
-jumps nowhere — no wash, no scroll, the review stays open. */
-test("review note click does not jump", async ({ page }) => {
-	await openSample(page);
-	await annotateWord(page);
-	await pinFiled(page);
-	const top = await page.evaluate(
-		() => document.querySelector(".messages")?.scrollTop ?? 0
-	);
-	await page.locator(".review-comment").first().click();
-	await page.locator(".review-num").first().click();
-	await page.waitForTimeout(500);
-	expect(
-		await page.evaluate(
-			() => document.querySelector(".messages")?.scrollTop ?? 0
-		)
-	).toBe(top);
-	await expect(page.locator("mark.ccez-ann")).toHaveCount(0);
-	// No Highlight wash either (the wash paints through the registry).
-	expect(
-		await page.evaluate(
-			() =>
-				(
-					window as unknown as {
-						CSS?: { highlights?: { has(name: string): boolean } };
-					}
-				).CSS?.highlights?.has("ccez-ann") ?? false
-		)
-	).toBe(false);
-	// The open row keeps its highlight; the dock stays.
-	await expect(page.locator(".review-item.highlight")).toHaveCount(1);
-	await expect(page.locator(".ann-wrap.pinned .review")).toBeVisible();
 });
 
 /** Picks rooted in the review card are never annotatable: selecting

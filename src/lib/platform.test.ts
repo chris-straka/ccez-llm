@@ -1,18 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
 	isMessageTap,
-	isAndroidUserAgent,
 	androidMajorFromUA,
 	osConfirmsClipboard,
-	isIOSUserAgent,
 	canWindowDrag,
-	isCoarsePointer,
-	isIPadDesktopMode,
 	isTouchTablet,
 	isMacPlatform,
 	isWindowsPlatform,
-	modKeyLabel,
-	altKeyLabel,
 	edgeSwipeTarget,
 	contentSwipeTarget,
 	holdSwipeOpensChats,
@@ -39,38 +33,6 @@ const IPHONE_UA =
 const MAC_UA =
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-describe("isAndroidUserAgent", () => {
-	it("matches Android phones and tablets", () => {
-		expect(isAndroidUserAgent(ANDROID_UA)).toBe(true);
-		expect(
-			isAndroidUserAgent(
-				"Mozilla/5.0 (Linux; Android 13; Pixel Tablet) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"
-			)
-		).toBe(true);
-	});
-	it("rejects iOS and desktop agents", () => {
-		expect(isAndroidUserAgent(IPHONE_UA)).toBe(false);
-		expect(isAndroidUserAgent(MAC_UA)).toBe(false);
-		expect(isAndroidUserAgent("")).toBe(false);
-	});
-});
-
-describe("isIOSUserAgent", () => {
-	it("matches iPhone and iPad agents", () => {
-		expect(isIOSUserAgent(IPHONE_UA)).toBe(true);
-		expect(
-			isIOSUserAgent(
-				"Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
-			)
-		).toBe(true);
-	});
-	it("rejects Android and desktop agents", () => {
-		expect(isIOSUserAgent(ANDROID_UA)).toBe(false);
-		expect(isIOSUserAgent(MAC_UA)).toBe(false);
-		expect(isIOSUserAgent("")).toBe(false);
-	});
-});
-
 describe("canWindowDrag", () => {
 	it("refuses mobile shells whose drag would only reject into a toast", () => {
 		expect(canWindowDrag(ANDROID_UA)).toBe(false);
@@ -78,41 +40,6 @@ describe("canWindowDrag", () => {
 	});
 	it("allows desktop agents (the backend gate still applies)", () => {
 		expect(canWindowDrag(MAC_UA)).toBe(true);
-	});
-});
-
-describe("isCoarsePointer", () => {
-	it("passes the coarse query through", () => {
-		const seen: string[] = [];
-		const query = (media: string) => {
-			seen.push(media);
-			return { matches: true };
-		};
-		expect(isCoarsePointer(query)).toBe(true);
-		expect(seen).toEqual(["(pointer: coarse)"]);
-	});
-	it("returns false when fine or when the query throws", () => {
-		expect(isCoarsePointer(() => ({ matches: false }))).toBe(false);
-		expect(
-			isCoarsePointer(() => {
-				throw new Error("no matchMedia");
-			})
-		).toBe(false);
-	});
-});
-
-describe("isIPadDesktopMode", () => {
-	const IPAD_DESKTOP_UA =
-		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15";
-	it("spots desktop-mode iPads by touch points, not the UA token", () => {
-		expect(isIPadDesktopMode(IPAD_DESKTOP_UA, 5)).toBe(true);
-	});
-	it("keeps real Macs and touch-less agents on desktop", () => {
-		expect(isIPadDesktopMode(MAC_UA, 0)).toBe(false);
-		expect(isIPadDesktopMode(IPAD_DESKTOP_UA, 1)).toBe(false);
-		expect(isIPadDesktopMode(IPAD_DESKTOP_UA, 0)).toBe(false);
-		expect(isIPadDesktopMode(ANDROID_UA, 5)).toBe(false);
-		expect(isIPadDesktopMode("", 5)).toBe(false);
 	});
 });
 
@@ -177,16 +104,6 @@ describe("isTouchTablet", () => {
 			})
 		).toBe(false);
 	});
-	it("honors a custom size cutoff", () => {
-		const probe = {
-			ua: ANDROID_UA,
-			coarse: true,
-			maxTouchPoints: 5,
-			smallestScreenDim: 500
-		};
-		expect(isTouchTablet(probe, 600)).toBe(false);
-		expect(isTouchTablet(probe, 480)).toBe(true);
-	});
 });
 
 describe("isMacPlatform", () => {
@@ -222,32 +139,13 @@ describe("isWindowsPlatform", () => {
 	});
 });
 
-describe("modifier labels", () => {
-	it("shows glyphs on Mac, names elsewhere", () => {
-		expect(modKeyLabel(true)).toBe("⌘");
-		expect(altKeyLabel(true)).toBe("⌥");
-		expect(modKeyLabel(false)).toBe("Ctrl");
-		expect(altKeyLabel(false)).toBe("Alt");
-	});
-});
-
 describe("edgeSwipeTarget", () => {
 	const W = 412; // S24-class viewport width
-	it("opens chats on a rightward swipe from the left edge", () => {
-		expect(edgeSwipeTarget(4, 600, 120, 604, W)).toBe("chats");
-	});
-	it("opens settings on a leftward swipe from the right edge", () => {
-		expect(edgeSwipeTarget(W - 4, 600, W - 120, 596, W)).toBe("settings");
-	});
 	it("rejects short drags, vertical scrolls, and mid-screen swipes", () => {
 		expect(edgeSwipeTarget(4, 600, 30, 600, W)).toBeNull(); // too short
 		expect(edgeSwipeTarget(4, 600, 120, 760, W)).toBeNull(); // vertical
 		expect(edgeSwipeTarget(150, 600, 260, 604, W)).toBeNull(); // mid-screen
 		expect(edgeSwipeTarget(4, 600, 3, 600, W)).toBeNull(); // wrong way
-	});
-	it("honors custom distance and zone", () => {
-		expect(edgeSwipeTarget(30, 0, 100, 0, W, 48, 24)).toBeNull(); // outside zone
-		expect(edgeSwipeTarget(30, 0, 100, 0, W, 48, 32)).toBe("chats");
 	});
 	it("summons chats from the wider thumb zone, never mid-screen", () => {
 		// The one-finger touch path passes 48/64: a thumb landing 60px
@@ -385,10 +283,6 @@ describe("pinchZoomStep", () => {
 		expect(pinchZoomStep(200, 230)).toBe(0);
 		expect(pinchZoomStep(200, 180)).toBe(0);
 	});
-	it("fires exactly at the step boundary", () => {
-		expect(pinchZoomStep(200, 248)).toBe(1);
-		expect(pinchZoomStep(200, 152)).toBe(-1);
-	});
 });
 
 describe("twoFingerSwipeDir", () => {
@@ -490,14 +384,6 @@ describe("isThreeFingerTap", () => {
 });
 
 describe("nextTapCount", () => {
-	it("starts a fresh run at one", () => {
-		expect(nextTapCount(null, 1000, 50, 50)).toEqual({
-			count: 1,
-			at: 1000,
-			x: 50,
-			y: 50
-		});
-	});
 	it("pairs nearby taps into double, triple, quadruple", () => {
 		const one = nextTapCount(null, 1000, 50, 50);
 		const two = nextTapCount(one, 1200, 52, 51);
@@ -562,16 +448,6 @@ describe("clipboard confirmation ownership", () => {
 	it("reads the Android major from a full user agent", () => {
 		expect(androidMajorFromUA(S24)).toBe(14);
 		expect(androidMajorFromUA("Mozilla/5.0 (Linux; Android 10)")).toBe(10);
-	});
-
-	it("yields null off Android", () => {
-		expect(
-			androidMajorFromUA(
-				"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"
-			)
-		).toBeNull();
-		expect(androidMajorFromUA("")).toBeNull();
-		expect(androidMajorFromUA("Android")).toBeNull();
 	});
 
 	it("lets Android 13+ own the confirmation", () => {

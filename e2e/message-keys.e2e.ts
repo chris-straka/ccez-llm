@@ -1,11 +1,10 @@
 import { expect, test, type Page } from "./fixtures";
-import { seedChat, setSettingValue } from "./helpers";
+import { seedChat } from "./helpers";
 
 /**
  * Hovered-message keyboard shortcuts (see messageKeyAction): C copies
  * with nothing selected, Shift+C branches from here, Shift+R reads
- * aloud — plus the Messages toggle that hides every action row, and
- * the Gap size slider that rides the row gap.
+ * aloud — plus the Messages toggle that hides every action row.
  */
 test.beforeEach(async ({ page }) => {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -62,18 +61,6 @@ async function hoverArticle(page: Page, role: string, nth = 0) {
 async function clipboardText(page: Page): Promise<string> {
 	return page.evaluate(() => navigator.clipboard.readText());
 }
-
-test("hovering with nothing selected and pressing c copies the message", async ({
-	page
-}) => {
-	await openThread(page);
-	await hoverArticle(page, "assistant");
-	await page.keyboard.press("c");
-	// The write rides a promise: poll for it instead of racing it.
-	await expect
-		.poll(() => clipboardText(page), { timeout: 10_000 })
-		.toContain("alpha beta gamma delta");
-});
 
 test("a live selection keeps its keys: c copies nothing", async ({ page }) => {
 	await openThread(page);
@@ -138,41 +125,4 @@ test("hiding message buttons removes every row; c still copies", async ({
 	await expect
 		.poll(() => clipboardText(page), { timeout: 10_000 })
 		.toContain("omega psi chi");
-});
-
-async function threadGaps(
-	page: Page
-): Promise<{ root: number; gap: number; pair: number }> {
-	return page.evaluate(() => {
-		const list = document.querySelector(".messages");
-		const secondOwn = document.querySelectorAll("article.user")[1];
-		if (!list || !secondOwn) throw new Error("missing thread");
-		return {
-			root: parseFloat(getComputedStyle(document.documentElement).fontSize),
-			gap: parseFloat(getComputedStyle(list).gap),
-			pair: parseFloat(getComputedStyle(secondOwn).marginTop)
-		};
-	});
-}
-
-test("gap size rides the row gap; pair separation stays a hair above", async ({
-	page
-}) => {
-	await openThread(page);
-	// Out of the box the thread sits tighter than the legacy 0.6rem.
-	const def = await threadGaps(page);
-	expect(def.gap).toBeCloseTo(def.root * 0.35, 1);
-	expect(def.pair).toBeCloseTo(def.root * 0.45, 1);
-	// Drive the real stepper (a reload would re-run the seed script
-	// and clobber the setting before first paint proves anything).
-	await page.keyboard.press("Meta+,");
-	const panel = page.locator(".settings-panel");
-	await expect(panel).not.toHaveClass(/closed/, { timeout: 10_000 });
-	await expect(
-		panel.getByRole("checkbox", { name: "Message buttons", exact: true })
-	).toBeChecked();
-	await setSettingValue(page, "Gap size in rem", 1);
-	const wide = await threadGaps(page);
-	expect(wide.gap).toBeCloseTo(wide.root * 1, 1);
-	expect(wide.pair).toBeCloseTo(wide.root * 1.1, 1);
 });

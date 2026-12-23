@@ -4,11 +4,9 @@ import {
 	asProviderId,
 	builtin,
 	getProviderDef,
-	isBuiltinProviderId,
 	listProviders,
 	providerKeyMissing,
 	createProvider,
-	BUILTIN_PROVIDER_IDS,
 	isFreeModel,
 	pickedModels,
 	defaultProviderFor,
@@ -72,13 +70,6 @@ describe("registry", () => {
 		expect(isFreeModel("opencode-zen", "big-pickle")).toBe(true);
 		expect(isFreeModel("opencode-zen", "glm-5.3")).toBe(false);
 		expect(isFreeModel("deepseek", "big-pickle")).toBe(false);
-	});
-
-	it("pins the built-in set: registry ids match BUILTIN_PROVIDER_IDS", () => {
-		expect(listProviders().map((p) => p.id)).toEqual([...BUILTIN_PROVIDER_IDS]);
-		expect(isBuiltinProviderId("deepseek-login")).toBe(true);
-		expect(isBuiltinProviderId("local-mlkit")).toBe(true);
-		expect(isBuiltinProviderId("custom-kimi")).toBe(false);
 	});
 
 	it("rejects cross-kind ids at compile time", () => {

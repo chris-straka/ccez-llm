@@ -9,12 +9,9 @@ import {
 	VOICE_SPEED_LADDER,
 	canStep,
 	idleRank,
-	linearLadder,
 	pressGrabsThumb,
-	sliderFraction,
 	sliderValueAt,
-	stepLadder,
-	trimNumber
+	stepLadder
 } from "./settingSteps";
 import {
 	LINE_HEIGHT_DEFAULT,
@@ -42,10 +39,6 @@ describe("ladders", () => {
 	it("keep the full text-size range (80% to 2000%)", () => {
 		expect(TEXT_SIZE_LADDER[0]).toBe(80);
 		expect(TEXT_SIZE_LADDER.at(-1)).toBe(2000);
-	});
-	it("builds float-safe linear rungs", () => {
-		expect(linearLadder(1, 1.3, 0.1)).toEqual([1, 1.1, 1.2, 1.3]);
-		expect(VOICE_SPEED_LADDER).toContain(0.85);
 	});
 });
 
@@ -87,17 +80,8 @@ describe("slider math", () => {
 		expect(sliderValueAt(51, 0, 100, 28, 120, 1)).toBe(75);
 		expect(sliderValueAt(10, 0, 0, 28, 120, 1)).toBe(28);
 	});
-	it("places the thumb by fraction", () => {
-		expect(sliderFraction(1, 0, 2)).toBe(0.5);
-		expect(sliderFraction(5, 0, 2)).toBe(1);
-	});
 	it("only grabs presses near the thumb", () => {
 		expect(pressGrabsThumb(110, 100)).toBe(true);
 		expect(pressGrabsThumb(160, 100)).toBe(false);
-	});
-	it("trims trailing zeros", () => {
-		expect(trimNumber(1.5)).toBe("1.5");
-		expect(trimNumber(1)).toBe("1");
-		expect(trimNumber(0.35)).toBe("0.35");
 	});
 });

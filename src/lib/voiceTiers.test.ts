@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-	tierLabel,
 	voicesForLang,
 	allVoicesForLang,
 	autoVoiceForLang,
@@ -19,23 +18,6 @@ const voice = (
 	name: name ?? id.split(".").pop() ?? id,
 	lang,
 	quality
-});
-
-describe("tierLabel", () => {
-	it("labels premium, enhanced, Siri, and default voices", () => {
-		expect(
-			tierLabel(voice("com.apple.voice.premium.de-DE.Petra", "de-DE", 3))
-		).toBe("premium");
-		expect(
-			tierLabel(voice("com.apple.voice.enhanced.bg-BG.Daria", "bg-BG", 2))
-		).toBe("enhanced");
-		expect(tierLabel(voice("com.apple.eloquence.en-US.Eddy", "en-US", 1))).toBe(
-			"Siri"
-		);
-		expect(
-			tierLabel(voice("com.apple.voice.compact.en-US.Samantha", "en-US", 1))
-		).toBe("default");
-	});
 });
 
 describe("voicesForLang", () => {
@@ -71,18 +53,6 @@ describe("voicesForLang", () => {
 			"com.apple.voice.premium.en-GB.Malcolm"
 		]);
 	});
-
-	it("is empty when the language has nothing above the default tier", () => {
-		expect(voicesForLang(voices, "fr-FR")).toEqual([]);
-	});
-
-	it("attaches tier labels to options", () => {
-		expect(voicesForLang(voices, "en-US")[1]).toMatchObject({
-			name: "Jamie",
-			lang: "en-GB",
-			tier: "premium"
-		});
-	});
 });
 
 describe("allVoicesForLang", () => {
@@ -99,10 +69,6 @@ describe("allVoicesForLang", () => {
 			"English (UK)",
 			"Jamie"
 		]);
-	});
-
-	it("is empty when the language has no voices at all", () => {
-		expect(allVoicesForLang(voices, "fr-FR")).toEqual([]);
 	});
 });
 

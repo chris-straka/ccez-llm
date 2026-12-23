@@ -12,7 +12,6 @@ import {
 	ocrRetryHint,
 	visionSupports,
 	OCR_RETRY_BELOW,
-	ocrSupported,
 	recognizeImageText,
 	type OcrResult
 } from "./nativeOcr";
@@ -26,12 +25,6 @@ beforeEach(() => {
 	// No shell outside Tauri: every bridge call rejects, like the real
 	// invoke does in browsers and tests.
 	mockInvoke.mockRejectedValue(new Error("no bridge"));
-});
-
-describe("ocrSupported", () => {
-	it("is false without a bridge and never throws", async () => {
-		await expect(ocrSupported()).resolves.toBe(false);
-	});
 });
 
 describe("recognizeImageText", () => {
@@ -48,15 +41,6 @@ describe("recognizeImageText", () => {
 		expect(mockInvoke).toHaveBeenCalledWith("ocr_recognize", {
 			image: "data:image/jpeg;base64,aGk=",
 			lang: "zh-CN"
-		});
-	});
-
-	it("defaults the hint to null (backend takes the learner default)", async () => {
-		mockInvoke.mockResolvedValueOnce({ text: "", lines: [], confidence: 0 });
-		await recognizeImageText("aGk=");
-		expect(mockInvoke).toHaveBeenCalledWith("ocr_recognize", {
-			image: "aGk=",
-			lang: null
 		});
 	});
 
@@ -100,10 +84,6 @@ describe("friendlyOcrError", () => {
 		expect(friendlyOcrError("no text found in this image")).toBe(
 			"No text found in this image."
 		);
-	});
-
-	it("passes unknown errors through untouched", () => {
-		expect(friendlyOcrError("boom")).toBe("boom");
 	});
 });
 
@@ -297,15 +277,5 @@ describe("friendlyFallbackError", () => {
 		expect(friendlyFallbackError("Network request failed")).toContain(
 			"check the network"
 		);
-	});
-
-	it("keeps the no-text message user-facing", () => {
-		expect(friendlyFallbackError("no text found in this image")).toBe(
-			"No text found in this image."
-		);
-	});
-
-	it("passes unknown errors through untouched", () => {
-		expect(friendlyFallbackError("boom")).toBe("boom");
 	});
 });

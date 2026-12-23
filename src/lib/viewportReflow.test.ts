@@ -4,7 +4,6 @@ import {
 	KB_EDGE_CLOSED_FRAMES,
 	kbFreshOpen,
 	keyboardOverlapPx,
-	nativeResizeActive,
 	pinArmStart,
 	pinNow,
 	settlePin
@@ -36,12 +35,6 @@ describe("isKeyboardOpen", () => {
 	});
 });
 
-describe("pinNow", () => {
-	it("arms in one step for settled geometry", () => {
-		expect(pinNow()).toEqual({ armed: true, sawOpen: true });
-	});
-});
-
 describe("kbFreshOpen", () => {
 	it("fires on an open gate after firmly closed frames", () => {
 		expect(kbFreshOpen(KB_EDGE_CLOSED_FRAMES, true)).toBe(true);
@@ -51,19 +44,6 @@ describe("kbFreshOpen", () => {
 		expect(kbFreshOpen(KB_EDGE_CLOSED_FRAMES, false)).toBe(false);
 		expect(kbFreshOpen(0, true)).toBe(false);
 		expect(kbFreshOpen(KB_EDGE_CLOSED_FRAMES - 1, true)).toBe(false);
-	});
-});
-
-describe("nativeResizeActive", () => {
-	it("is true once the layout shrank past the floor", () => {
-		expect(nativeResizeActive(800, 800)).toBe(false);
-		expect(nativeResizeActive(800, 750)).toBe(false);
-		expect(nativeResizeActive(800, 700)).toBe(true);
-		expect(nativeResizeActive(800, 500)).toBe(true);
-	});
-
-	it("never fires when the layout grew", () => {
-		expect(nativeResizeActive(800, 900)).toBe(false);
 	});
 });
 

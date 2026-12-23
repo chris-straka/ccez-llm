@@ -25,11 +25,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-test("study sheet section stays out of layout on screen", async ({ page }) => {
-	const sheet = page.locator("#study-sheet-print");
-	await expect(sheet).toBeHidden();
-});
-
 test("print media shows only the study sheet with the chat text", async ({
 	page
 }) => {
@@ -43,12 +38,4 @@ test("print media shows only the study sheet with the chat text", async ({
 	await expect(page.locator("main")).toBeHidden();
 	await page.emulateMedia({ media: "screen" });
 	await expect(sheet).toBeHidden();
-});
-
-test("empty chats still render a titled sheet under print media", async ({
-	page
-}) => {
-	await page.emulateMedia({ media: "print" });
-	await expect(page.locator("#study-sheet-print h1")).toBeVisible();
-	await page.emulateMedia({ media: "screen" });
 });

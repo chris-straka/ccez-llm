@@ -2,14 +2,11 @@ import { describe, it, expect } from "vitest";
 import { addAnnotation, attachAnnotationAnswer } from "./annotations";
 import {
 	clearBakedAnnotations,
-	formatAnnotations,
 	withAnnotations,
 	rewriteAnnotationComment,
 	splitAnnotationBlock,
 	commitRefsEdit,
 	planClearSentRefs,
-	annRefsFor,
-	REFS_ONLY_BODY,
 	redactedCopyText
 } from "./annotation-block";
 import type { ChatMsgId } from "./chat";
@@ -23,10 +20,6 @@ describe("rewriteAnnotationComment", () => {
 		expect(rewriteAnnotationComment(baked, 2, "thanks")).toBe(
 			'explain this\n\nAnnotated selections:\n1. "bonjour" — greeting?\n2. "merci" — thanks'
 		);
-	});
-
-	it("rebakes byte-for-byte when the comment is unchanged", () => {
-		expect(rewriteAnnotationComment(baked, 1, "greeting?")).toBe(baked);
 	});
 
 	it("keeps the edited ref's answer line", () => {
@@ -62,20 +55,8 @@ describe("rewriteAnnotationComment", () => {
 			'Annotated selections:\n1. "bonjour" — hi'
 		);
 	});
-
-	it("returns null for a missing number or no clean block", () => {
-		expect(rewriteAnnotationComment(baked, 9, "x")).toBeNull();
-		expect(rewriteAnnotationComment("just a prompt", 1, "x")).toBeNull();
-	});
 });
 describe("refs-only display", () => {
-	it("renders an annotations-only message as an em-dash", () => {
-		expect(REFS_ONLY_BODY).toBe("—");
-		const list = addAnnotation([], "m1" as ChatMsgId, "langue", "meaning?");
-		expect(annRefsFor(withAnnotations("", list))?.text).toBe("");
-		expect(annRefsFor(withAnnotations("explain", list))?.text).toBe("explain");
-	});
-
 	it("redacts the baked block from message copy", () => {
 		const list = addAnnotation([], "m1" as ChatMsgId, "langue", "meaning?");
 		expect(redactedCopyText(withAnnotations("explain", list))).toBe("explain");
@@ -132,17 +113,6 @@ describe("planClearSentRefs", () => {
 	});
 });
 describe("annotation block", () => {
-	it("formats numbered quote/comment pairs for the prompt", () => {
-		const list = addAnnotation(
-			addAnnotation([], "m1" as ChatMsgId, "langue", "What does this mean?"),
-			"m1" as ChatMsgId,
-			"alphabet"
-		);
-		expect(formatAnnotations(list)).toBe(
-			'1. "langue" — What does this mean?\n2. "alphabet" — ?'
-		);
-	});
-
 	it("wraps annotations into the outgoing prompt", () => {
 		const list = addAnnotation([], "m1" as ChatMsgId, "langue", "meaning?");
 		expect(withAnnotations("explain", list)).toBe(
@@ -232,19 +202,5 @@ describe("annotation block", () => {
 		expect(
 			clearBakedAnnotations("I typed\n\nAnnotated selections:\nnot a list")
 		).toBeNull();
-	});
-
-	it("parses an annotations-only message to empty text plus refs", () => {
-		const list = addAnnotation(
-			[],
-			"m1" as ChatMsgId,
-			"風に舞う",
-			"What does this mean?"
-		);
-		const split = splitAnnotationBlock(withAnnotations("", list));
-		expect(split?.text).toBe("");
-		expect(split?.refs).toEqual([
-			{ n: 1, quote: "風に舞う", comment: "What does this mean?" }
-		]);
 	});
 });

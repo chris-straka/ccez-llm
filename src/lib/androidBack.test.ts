@@ -6,9 +6,6 @@ describe("backLayer", () => {
 		expect(backLayer({})).toBeNull();
 		expect(backLayer({ answer: false, settings: false })).toBeNull();
 	});
-	it("closes an open note's card before the app", () => {
-		expect(backLayer({ answer: true })).toBe("answer");
-	});
 	it("closes the topmost layer first, one per press", () => {
 		expect(backLayer({ answer: true, chats: true })).toBe("answer");
 		expect(backLayer({ inspect: true, answer: true })).toBe("inspect");

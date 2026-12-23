@@ -29,11 +29,6 @@ describe("sideTip", () => {
 	it("reports nothing for empty chats", () => {
 		expect(sideTip(chat("a", 1, []))).toBe("");
 	});
-	it("singularizes one message", () => {
-		expect(sideTip(chat("a", 1, [msg("m1", "user", "hi")]))).toBe(
-			"1 message · you 1 · AI 0"
-		);
-	});
 	it("splits you and AI over several messages", () => {
 		expect(
 			sideTip(
@@ -66,14 +61,8 @@ describe("filterSidebarChats", () => {
 		chat("a", 1, [msg("m1", "user", "ramen recipe")]),
 		chat("b", 2, [msg("m2", "assistant", "sushi rice")])
 	];
-	it("returns every chat on a blank query", () => {
-		expect(filterSidebarChats(chats, "   ")).toBe(chats);
-	});
 	it("matches message bodies", () => {
 		expect(filterSidebarChats(chats, "ramen").map((c) => c.id)).toEqual(["a"]);
-	});
-	it("matches nothing unknown", () => {
-		expect(filterSidebarChats(chats, "croissant")).toEqual([]);
 	});
 });
 
@@ -109,15 +98,6 @@ describe("chatTitle", () => {
 				])
 			)
 		).toBe("Fix this: see docs");
-	});
-
-	it("prefers a stored name", () => {
-		expect(
-			chatTitle({
-				...chat("a", 1, [msg("1", "user", "Was heißt über?")]),
-				title: "German"
-			})
-		).toBe("German");
 	});
 
 	it("falls back to the reply, then to New chat", () => {

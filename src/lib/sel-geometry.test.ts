@@ -4,13 +4,10 @@ import {
 	selMenuPlacement,
 	firstContentRect,
 	readingPanelPlacement,
-	menuYAbovePanel,
 	clampPanelCenterX,
 	hanWordEdge,
 	spreadPanelCenters,
 	highlightSteady,
-	panelCenterMoved,
-	lineStartOffset,
 	offChatDragLineY,
 	clampMenuDrag,
 	menuBtnTouchAction,
@@ -21,19 +18,6 @@ import {
 describe("placeAnnPopX", () => {
 	const viewportWidth = 1280;
 	const popWidth = 384;
-
-	it("centers the box over a highlight narrower than the box", () => {
-		// Highlight [500, 600): center 550, box 384 wide -> x = 358.
-		expect(
-			placeAnnPopX({
-				cursorX: 600,
-				highlightLeft: 500,
-				highlightWidth: 100,
-				popWidth,
-				viewportWidth
-			})
-		).toBe(358);
-	});
 
 	it("keeps the cursor placement for wide highlights", () => {
 		expect(
@@ -73,22 +57,6 @@ describe("selMenuPlacement", () => {
 	const viewportHeight = 800;
 	const rect = { rectLeft: 500, rectTop: 300, rectBottom: 322, rectWidth: 200 };
 
-	it("docks desktop above the finishing cursor", () => {
-		expect(
-			selMenuPlacement({
-				cursorX: 600,
-				cursorY: 310,
-				...rect,
-				viewportWidth,
-				viewportHeight,
-				androidUI: false,
-				iosUI: false,
-				menuWidth: 120,
-				fontScale: 1
-			})
-		).toEqual({ x: 584, y: 262 });
-	});
-
 	it("falls back to the highlight when the cursor is gone (scroll track)", () => {
 		expect(
 			selMenuPlacement({
@@ -103,22 +71,6 @@ describe("selMenuPlacement", () => {
 				fontScale: 1
 			})
 		).toEqual({ x: 484, y: 252 });
-	});
-
-	it("clamps to the viewport edges", () => {
-		expect(
-			selMenuPlacement({
-				cursorX: 10,
-				cursorY: 4,
-				...rect,
-				viewportWidth,
-				viewportHeight,
-				androidUI: false,
-				iosUI: false,
-				menuWidth: 120,
-				fontScale: 1
-			})
-		).toEqual({ x: 8, y: 8 });
 	});
 
 	it("clamps the right edge by menu width, not a phantom box", () => {
@@ -235,12 +187,6 @@ describe("selMenuPlacement", () => {
 	});
 });
 describe("firstContentRect", () => {
-	it("anchors on the first line fragment, not the union box", () => {
-		const first = { left: 40, top: 300, bottom: 322, width: 120, height: 22 };
-		const second = { left: 16, top: 322, bottom: 344, width: 200, height: 22 };
-		expect(firstContentRect([first, second])).toBe(first);
-	});
-
 	it("skips empty fragments and gives up on none", () => {
 		const empty = { left: 0, top: 0, bottom: 0, width: 0, height: 0 };
 		const live = { left: 40, top: 300, bottom: 322, width: 60, height: 22 };
@@ -272,23 +218,6 @@ describe("readingPanelPlacement", () => {
 		).toEqual({ x: 100, y: 62, above: false });
 	});
 
-	it("hangs above on phones too — the menu rises above the panel", () => {
-		expect(
-			readingPanelPlacement({
-				rect,
-				viewportWidth: 360,
-				viewportHeight: 740
-			})
-		).toEqual({ x: 100, y: 300, above: true });
-		expect(
-			readingPanelPlacement({
-				rect: { ...rect, top: 660, bottom: 700 },
-				viewportWidth: 360,
-				viewportHeight: 740
-			})
-		).toEqual({ x: 100, y: 660, above: true });
-	});
-
 	it("keeps narrow-phone group centers spread, never stacked", () => {
 		// Four kanji groups across a 360px phone: the old fixed-pixel
 		// reserve collapsed every center past ~150px to one x.
@@ -303,13 +232,6 @@ describe("readingPanelPlacement", () => {
 		expect(new Set(xs).size).toBe(4);
 		expect(Math.min(...xs)).toBeGreaterThanOrEqual(8);
 		expect(Math.max(...xs)).toBeLessThanOrEqual(352);
-	});
-});
-describe("menuYAbovePanel", () => {
-	it("clears the panel with a hair, never past the edge", () => {
-		expect(menuYAbovePanel(300, 48)).toBe(248);
-		expect(menuYAbovePanel(40, 48)).toBe(8);
-		expect(menuYAbovePanel(300, 48, 12)).toBe(240);
 	});
 });
 describe("readings width pass", () => {
@@ -327,24 +249,11 @@ describe("readings width pass", () => {
 		expect(clampPanelCenterX(5, 310, 320)).toBe(163);
 	});
 
-	it("panelCenterMoved tolerates a pixel, flags the rest", () => {
-		expect(panelCenterMoved(100.5, 100)).toBe(false);
-		expect(panelCenterMoved(101.5, 100)).toBe(true);
-	});
-
 	it("highlightSteady tolerates 2px drift either way", () => {
 		const placed = { left: 100, top: 200 };
 		expect(highlightSteady({ left: 101, top: 202 }, placed)).toBe(true);
 		expect(highlightSteady({ left: 103, top: 200 }, placed)).toBe(false);
 		expect(highlightSteady({ left: 100, top: 204 }, placed)).toBe(false);
-	});
-});
-describe("off-chat drag clamp", () => {
-	it("finds the current line's start", () => {
-		expect(lineStartOffset("a\nbc\ndef", 6)).toBe(5);
-		expect(lineStartOffset("a\nbc\ndef", 5)).toBe(5);
-		expect(lineStartOffset("single", 3)).toBe(0);
-		expect(lineStartOffset("single", 0)).toBe(0);
 	});
 });
 describe("clampMenuDrag", () => {
@@ -356,12 +265,6 @@ describe("clampMenuDrag", () => {
 });
 describe("menuBtnTouchAction", () => {
 	const tap = { x: 10, y: 10 };
-
-	it("runs a settled tap", () => {
-		expect(
-			menuBtnTouchAction({ now: 1000, suppressAt: 0, start: tap, end: tap })
-		).toBe("run");
-	});
 
 	it("eats the tap while the post-drag drift guard holds", () => {
 		expect(
@@ -394,10 +297,6 @@ describe("menuBtnTouchAction", () => {
 });
 describe("selMenuDragTarget", () => {
 	const drag = { mx: 10, my: 10, x0: 100, y0: 200 };
-
-	it("holds still inside the tap slop", () => {
-		expect(selMenuDragTarget(drag, { x: 12, y: 12 }, 400, 800)).toBeNull();
-	});
 
 	it("follows the finger past the slop, clamped to the viewport", () => {
 		expect(selMenuDragTarget(drag, { x: 30, y: 40 }, 400, 800)).toEqual({

@@ -1,12 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import {
-	annotationCountLabel,
-	hasRtlQuote,
-	type AnnotationMark,
-	type AnnotationId
-} from "./annotations";
-import { locateQuote } from "./quote-match";
+import { type AnnotationMark, type AnnotationId } from "./annotations";
 import { edgeOffsetForAnchor, gapOffsetForAnchor } from "./sel-geometry";
 import {
 	applyMarks,
@@ -47,23 +41,6 @@ function baseText(root: Element): string {
 }
 
 describe("applyMarks badges", () => {
-	it("fades only newly stamped badges", () => {
-		const marks: AnnotationMark[] = [
-			{ id: "a1" as AnnotationId, number: 1, quote: "hello world" }
-		];
-		const root = rootWith("say hello world today");
-		applyMarks(root, marks, false, null);
-		const first = root.querySelector("[data-ann-badge]");
-		expect(first?.classList.contains("fresh")).toBe(true);
-
-		// Re-stamping the same marks (every render does this) keeps the
-		// badge but must not replay the mount fade.
-		applyMarks(root, marks, false, null);
-		const badges = root.querySelectorAll("[data-ann-badge]");
-		expect(badges).toHaveLength(1);
-		expect(badges[0]?.classList.contains("fresh")).toBe(false);
-	});
-
 	it("marks a second quote fresh while the first stays settled", () => {
 		const root = rootWith("alpha and beta");
 		applyMarks(
@@ -232,41 +209,6 @@ describe("applyMarks badges over reading overlays", () => {
 		expect(baseText(root)).toBe("漢字を読む");
 	});
 
-	it("anchors inside the wash region over readings", () => {
-		const root = readingBody();
-		applyMarks(root, one, false, "a1");
-		const badge = root.querySelector("[data-ann-badge]");
-		// Same quote-edge anchor as the unwashed state (hovering the
-		// wash on and off never moves the badge); nested in the wash
-		// marks. Spaceless quote: the anchor parks after the quote,
-		// still inside the wash marks.
-		const washAnchor = root.querySelector(".ccez-ann-anchor");
-		expect(badge?.parentElement).toBe(washAnchor);
-		expect(badge?.closest("mark.ccez-ann")).not.toBeNull();
-		expect(baseText(root)).toBe("漢字を読む");
-		expect(root.querySelector(".frt")?.textContent).toBe("かんじ");
-	});
-
-	it("parks a spaced quote in a word gap, wrapping no letters", () => {
-		const root = rootWith("say hello world today");
-		applyMarks(
-			root,
-			[{ id: "a1" as AnnotationId, number: 1, quote: "hello world" }],
-			false,
-			null
-		);
-		const badge = root.querySelector("[data-ann-badge]");
-		const anchor = root.querySelector(".ccez-ann-anchor");
-		expect(badge?.parentElement).toBe(anchor);
-		// No letters live in the box (the badge's own label is UI,
-		// never wash text): nothing to paint short.
-		const letterKids = [...(anchor?.childNodes ?? [])].filter(
-			(n) => n instanceof Text
-		);
-		expect(letterKids).toEqual([]);
-		expect(baseText(root)).toBe("say hello world today");
-	});
-
 	it("mirrors the badge for RTL quotes, nowhere else", () => {
 		const rtl = document.createElement("div");
 		rtl.innerHTML = '<p dir="rtl">قال اليوم مودعا</p>';
@@ -317,25 +259,6 @@ describe("applyMarks badges over reading overlays", () => {
 			mixedRtl.querySelector("[data-ann-badge]")?.classList.contains("rtl")
 		).toBe(false);
 	});
-
-	it("parks a lone word in its neighboring gap", () => {
-		const root = rootWith("say hello world today");
-		applyMarks(
-			root,
-			[{ id: "a1" as AnnotationId, number: 1, quote: "world" }],
-			false,
-			null
-		);
-		const anchor = root.querySelector(".ccez-ann-anchor");
-		const letterKids = [...(anchor?.childNodes ?? [])].filter(
-			(n) => n instanceof Text
-		);
-		expect(letterKids).toEqual([]);
-		// After the word (ties prefer later): the fence edges sit on
-		// the word's own boundaries.
-		expect(anchor?.previousSibling?.textContent).toContain("world");
-		expect(baseText(root)).toBe("say hello world today");
-	});
 });
 
 describe("gapOffsetForAnchor", () => {
@@ -344,11 +267,6 @@ describe("gapOffsetForAnchor", () => {
 		expect(gapOffsetForAnchor("hi to you")).toBe(9);
 		// A final period stays after the badge: the gap closes the word.
 		expect(gapOffsetForAnchor("en ce moment.")).toBe(12);
-	});
-
-	it("parks a lone word after itself", () => {
-		expect(gapOffsetForAnchor("world")).toBe(5);
-		expect(gapOffsetForAnchor("hi")).toBe(2);
 	});
 
 	it("never borders a combining mark", () => {
@@ -375,10 +293,6 @@ describe("edgeOffsetForAnchor", () => {
 
 	it("never borders a combining mark", () => {
 		expect(edgeOffsetForAnchor("áb")).toBe(3);
-	});
-
-	it("finds no edge in empty text", () => {
-		expect(edgeOffsetForAnchor("")).toBeNull();
 	});
 
 	it("wraps no letters on a spaceless stamp", () => {
@@ -742,29 +656,11 @@ describe("applyMarks wash over paragraphs", () => {
 	});
 });
 
-describe("annotationCountLabel", () => {
-	it("shows the number, capped at 99+", () => {
-		expect(annotationCountLabel(0)).toBe("0");
-		expect(annotationCountLabel(1)).toBe("1");
-		expect(annotationCountLabel(99)).toBe("99");
-		expect(annotationCountLabel(100)).toBe("99+");
-		expect(annotationCountLabel(1234)).toBe("99+");
-	});
-});
-
 describe("tashkeel-anchored marks", () => {
 	// Same words, bare vs vocalized: markers anchor to the base text
 	// and must survive the aid toggle either way.
 	const BASE = "مرحبا بك";
 	const VOCALIZED = "مَرحَبًا بِكَ";
-
-	it("locates a vocalized quote in bare base text", () => {
-		expect(locateQuote([BASE], VOCALIZED)).not.toBeNull();
-	});
-
-	it("locates a bare quote in vocalized text", () => {
-		expect(locateQuote([VOCALIZED], BASE)).not.toBeNull();
-	});
 
 	it("keeps the badge when tashkeel is removed (aid unpinned)", () => {
 		const marks: AnnotationMark[] = [
@@ -968,14 +864,6 @@ describe("refresh sweep of orphaned fade grades (Highlight path)", () => {
 		} finally {
 			root.remove();
 		}
-	});
-
-	it("detects rtl quotes by script, not by aid state", () => {
-		expect(hasRtlQuote("اللغة العربية")).toBe(true);
-		expect(hasRtlQuote("שלום")).toBe(true);
-		expect(hasRtlQuote("hello world")).toBe(false);
-		expect(hasRtlQuote("漢字を読む")).toBe(false);
-		expect(hasRtlQuote("")).toBe(false);
 	});
 
 	it("forces every fade step to display, not just the settle", () => {

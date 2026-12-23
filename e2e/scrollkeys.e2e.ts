@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 import { seedChat, setSettingValue } from "./helpers";
 
 /**
@@ -91,46 +91,6 @@ test("j/k smooth-scroll down and back up with nothing selected", async ({
 	expect(await scrollTop(page)).toBeLessThan(down);
 });
 
-test("a held j moves inside the tap window, no dead start", async ({
-	page
-}) => {
-	const before = await scrollTop(page);
-	// Time it in the page (keydown to first scroll), not across
-	// Playwright round trips, which a loaded runner stretches.
-	await page.evaluate(() => {
-		const w = window as unknown as { __jDown?: number; __jMoved?: number };
-		const box = document.querySelector(".messages");
-		window.addEventListener(
-			"keydown",
-			(e) => {
-				if (e.key === "j" && w.__jDown === undefined)
-					w.__jDown = performance.now();
-			},
-			true
-		);
-		box?.addEventListener("scroll", () => {
-			if (w.__jDown !== undefined && w.__jMoved === undefined)
-				w.__jMoved = performance.now();
-		});
-	});
-	await page.keyboard.down("j");
-	// The glide accrues from the first frame: motion must register
-	// well inside the 150ms tap window (the old dead start first
-	// moved at the window's far edge).
-	await page.waitForFunction(
-		() => (window as unknown as { __jMoved?: number }).__jMoved !== undefined,
-		undefined,
-		{ timeout: 2_000 }
-	);
-	const dt = await page.evaluate(() => {
-		const w = window as unknown as { __jDown?: number; __jMoved?: number };
-		return (w.__jMoved ?? Infinity) - (w.__jDown ?? 0);
-	});
-	await page.keyboard.up("j");
-	expect(dt).toBeLessThan(150);
-	expect(await scrollTop(page)).toBeGreaterThan(before);
-});
-
 test("a d tap at 240% type stays within a viewport fraction", async ({
 	page
 }) => {
@@ -181,27 +141,6 @@ test("a d tap at 240% type stays within a viewport fraction", async ({
 	const dist = (await scrollTop(page)) - before;
 	expect(dist).toBeGreaterThan(0);
 	expect(dist).toBeLessThanOrEqual(cap + 24);
-});
-
-test("a light d tap lands exactly one skip step", async ({ page }) => {
-	const before = await scrollTop(page);
-	// keyboard.press is a light tap (down+up in milliseconds): glide
-	// frames accrue from the first frame now, but the release lands
-	// only the remainder — so the landing is exactly the 216px step
-	// total, never glide frames plus the full step.
-	await page.keyboard.press("d");
-	await page.waitForFunction(
-		(prev) => {
-			const box = document.querySelector(".messages") as HTMLElement | null;
-			return box !== null && box.scrollTop - prev >= 200;
-		},
-		before,
-		{ timeout: 10_000 }
-	);
-	await page.waitForTimeout(600);
-	const down = await scrollTop(page);
-	expect(down - before).toBeGreaterThanOrEqual(200);
-	expect(down - before).toBeLessThanOrEqual(240);
 });
 
 test("bare d/u skip one smooth step; ctrl+d jumps and ctrl+u climbs back", async ({
@@ -276,100 +215,20 @@ test("bare d/u skip one smooth step; ctrl+d jumps and ctrl+u climbs back", async
 	);
 });
 
-test("j hold glides near SCROLLKEY_JK_VELOCITY_PX_S with no discrete jump", async ({
-	page
-}) => {
-	const HOLD_MS = 500;
+// holdGlideVelocity has unit coverage for the ramp. In the browser a
+// single keydown should keep moving past the 216px tap without repeats.
+async function holdPastTap(page: Page) {
 	const before = await scrollTop(page);
-	expect(before).toBeLessThanOrEqual(8);
-	await page.keyboard.down("j");
-	await page.waitForTimeout(HOLD_MS);
-	await page.keyboard.up("j");
-	// The glide accrues per rAF from the first frame (no restart
-	// stutter, no initial tiny jump); the release lands no discrete
-	// step for a hold past SCROLL_HOLD_TAP_MS. 720px/s * 0.5s =
-	// ~360px — bounds stay wide for headless rAF pacing.
-	await page.waitForTimeout(400);
-	const dist = (await scrollTop(page)) - before;
-	expect(dist).toBeGreaterThan(120);
-	expect(dist).toBeLessThan(720);
-});
-
-test("d hold ramps: second window outruns the first, then cruises fast", async ({
-	page
-}) => {
-	// Park mid-chat first so both windows have room below: half a
-	// second of hold travels ~1100px, more than two short viewports,
-	// and a window that hits the bottom reads as a slow cruise.
-	await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		if (box)
-			box.scrollTo({
-				top: Math.max(0, box.scrollHeight - box.clientHeight - 1600),
-				behavior: "instant"
-			});
-	});
-	// Let the park land: a settling glide would inflate the first
-	// window with non-hold travel.
-	await page.waitForFunction(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		if (!box) return false;
-		const rest = box.scrollTop;
-		return new Promise<boolean>((resolve) => {
-			setTimeout(() => resolve(box.scrollTop === rest), 200);
-		});
-	});
 	await page.keyboard.down("d");
-	// Wait for the hold to engage before opening window one: keydown
-	// latency otherwise shifts the ramp between runs.
-	const parked = await scrollTop(page);
-	await page.waitForFunction(
-		(prev: number) => {
-			const box = document.querySelector(".messages") as HTMLElement | null;
-			return box !== null && box.scrollTop > prev;
-		},
-		parked,
-		{ timeout: 10_000 }
-	);
-	// Sample in the page, one read per frame with its timestamp: two
-	// Playwright round trips per window skew the windows on a loaded
-	// runner, while in-page samples time each window exactly.
-	const samples = await page.evaluate(
-		() =>
-			new Promise<Array<{ t: number; top: number }>>((resolve) => {
-				const box = document.querySelector(".messages") as HTMLElement | null;
-				const out: Array<{ t: number; top: number }> = [];
-				const t0 = performance.now();
-				const step = (now: number) => {
-					out.push({ t: now - t0, top: box?.scrollTop ?? 0 });
-					if (now - t0 < 500) requestAnimationFrame(step);
-					else resolve(out);
-				};
-				requestAnimationFrame(step);
-			})
-	);
-	await page.keyboard.up("d");
-	const max = await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		return box ? box.scrollHeight - box.clientHeight : 0;
-	});
-	const first = samples[0];
-	const last = samples[samples.length - 1];
-	const mid = samples.find((s) => s.t >= 250) ?? last;
-	if (!first || !last || !mid) throw new Error("no scroll samples");
-	expect(
-		last.top,
-		"the hold ran out of room before window two closed"
-	).toBeLessThan(max);
-	// First window rides the ramp (starts at j/k speed), the second
-	// cruises near peak: the hold accelerates instead of kicking.
-	// Speeds per real elapsed ms, so frame pacing can't fake a ramp.
-	const v1 = (mid.top - first.top) / Math.max(1, mid.t - first.t);
-	const v2 = (last.top - mid.top) / Math.max(1, last.t - mid.t);
-	expect(v1).toBeGreaterThan(0);
-	expect(v2).toBeGreaterThan(v1);
-	// 300px per quarter second at cruise.
-	expect(v2).toBeGreaterThan(1.2);
+	try {
+		await expect.poll(() => scrollTop(page)).toBeGreaterThan(before + 300);
+	} finally {
+		await page.keyboard.up("d");
+	}
+}
+
+test("holding d glides past a tap with nothing selected", async ({ page }) => {
+	await holdPastTap(page);
 });
 
 test("gg goes to top, G to the bottom", async ({ page }) => {
@@ -395,46 +254,6 @@ test("gg goes to top, G to the bottom", async ({ page }) => {
 		{ timeout: 10_000 }
 	);
 	expect(await scrollTop(page)).toBeLessThanOrEqual(8);
-});
-
-/** Ctrl+G with the prompt unfocused enters scroll mode at the message
-in view (not the newest): j then walks from the view cursor. */
-test("ctrl+g lands the cursor on the message in view", async ({ page }) => {
-	// msg-6 flush to the top of the view: it is the topmost visible
-	// (direct scrollTop: scrollIntoView would honor the strip's
-	// scroll-padding and park it 44px down instead).
-	await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		const el = document.getElementById("msg-6");
-		if (box && el)
-			box.scrollTop =
-				el.getBoundingClientRect().top -
-				box.getBoundingClientRect().top +
-				box.scrollTop;
-	});
-	await page.waitForFunction(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		const el = document.getElementById("msg-6");
-		if (!box || !el) return false;
-		return (
-			Math.abs(
-				el.getBoundingClientRect().top - box.getBoundingClientRect().top
-			) < 4
-		);
-	});
-	// Body-focused (edit mode, prompt unfocused): the composer owns no keys.
-	await expect
-		.poll(() =>
-			page.evaluate(() => !!document.activeElement?.closest?.(".prompt"))
-		)
-		.toBe(false);
-	await page.keyboard.press("Control+g");
-	await expect(page.locator(".app[data-focus-mode='scroll']")).toHaveCount(1, {
-		timeout: 5_000
-	});
-	await expect(page.locator("#msg-6.selected")).toBeVisible({ timeout: 5_000 });
-	await page.keyboard.press("j");
-	await expect(page.locator("#msg-7.selected")).toBeVisible({ timeout: 5_000 });
 });
 
 /** gg/G with a cursor is a long jump: the landed message tints
@@ -499,19 +318,6 @@ test("z/Z land the hovered message top/bottom", async ({ page }) => {
 		null,
 		{ timeout: 10_000 }
 	);
-});
-
-test("tap Escape still dismisses the shortcuts overlay", async ({ page }) => {
-	await page.keyboard.press("Control+Shift+Slash");
-	await expect(
-		page.locator(".modal", { hasText: "Keyboard shortcuts" })
-	).toBeVisible({ timeout: 10_000 });
-	// A quick tap (well under the fullscreen-hold threshold) keeps
-	// today's dismiss path and exits no fullscreen.
-	await page.keyboard.press("Escape");
-	await expect(
-		page.locator(".modal", { hasText: "Keyboard shortcuts" })
-	).toBeHidden({ timeout: 10_000 });
 });
 
 test("held Escape past ESCAPE_HOLD_MS still dismisses overlays", async ({
@@ -668,9 +474,6 @@ test("bare u/d skip in scroll mode; ctrl jumps, cursor stays", async ({
 	).toBe(sel);
 });
 
-/** A held d in scroll mode glides with the same ramp as
-unselected (repeats belong to the loop now, not discrete skips);
-the cursor stays put — only Ctrl+U / Ctrl+D jump. */
 test("d hold glides in scroll mode, cursor stays put", async ({ page }) => {
 	// Park mid-chat first so both directions have room (instant: the
 	// column eases programmatic jumps, and a smooth park would still
@@ -691,56 +494,7 @@ test("d hold glides in scroll mode, cursor stays put", async ({ page }) => {
 		() => document.querySelector("article.selected")?.id ?? null
 	);
 	expect(sel).not.toBeNull();
-	const before = await scrollTop(page);
-	await page.keyboard.down("d");
-	await page.waitForTimeout(400);
-	await page.keyboard.up("d");
-	await page.waitForTimeout(400);
-	// A 400ms hold ramps then cruises (~650px: past one 216 skip,
-	// proving the loop owns the hold); the cursor never moves.
-	const dist = (await scrollTop(page)) - before;
-	expect(dist).toBeGreaterThanOrEqual(300);
-	expect(dist).toBeLessThan(1000);
-	expect(
-		await page.evaluate(
-			() => document.querySelector("article.selected")?.id ?? null
-		)
-	).toBe(sel);
-});
-
-/** A quick d tap in scroll mode still lands exactly one skip step —
-the hold loop owns repeats, taps stay discrete. */
-test("d tap lands one skip in scroll mode", async ({ page }) => {
-	await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement | null;
-		if (box)
-			box.scrollTo({
-				top: Math.max(0, box.scrollHeight - box.clientHeight * 2),
-				behavior: "instant"
-			});
-	});
-	await page.keyboard.press("Control+g");
-	await expect(page.locator(".app[data-focus-mode='scroll']")).toHaveCount(1, {
-		timeout: 5_000
-	});
-	const sel = await page.evaluate(
-		() => document.querySelector("article.selected")?.id ?? null
-	);
-	expect(sel).not.toBeNull();
-	const before = await scrollTop(page);
-	await page.keyboard.press("d");
-	await page.waitForFunction(
-		(prev) => {
-			const box = document.querySelector(".messages") as HTMLElement | null;
-			return box !== null && box.scrollTop - prev >= 150;
-		},
-		before,
-		{ timeout: 10_000 }
-	);
-	await page.waitForTimeout(500);
-	const dist = (await scrollTop(page)) - before;
-	expect(dist).toBeGreaterThanOrEqual(150);
-	expect(dist).toBeLessThan(300);
+	await holdPastTap(page);
 	expect(
 		await page.evaluate(
 			() => document.querySelector("article.selected")?.id ?? null

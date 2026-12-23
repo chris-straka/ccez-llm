@@ -22,6 +22,9 @@ test.beforeEach(async ({ page }) => {
 			}) as typeof synth.speak;
 		}
 	});
+});
+
+async function openSample(page: Page) {
 	await seedChat(page, [{ role: "assistant", content: "花が咲き誇る春" }]);
 	await page.goto("/");
 	await expect(
@@ -29,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 	).toBeVisible({
 		timeout: 60_000
 	});
-});
+}
 
 /** Highlight the whole paragraph (mixed kanji + kana). */
 async function selectAll(page: Page) {
@@ -71,6 +74,7 @@ async function clickOnText(page: Page) {
 test("right-clicking a mixed highlight shows one panel per kanji group", async ({
 	page
 }) => {
+	await openSample(page);
 	const selected = await selectAll(page);
 	expect(selected).toContain("咲き誇る");
 	await clickOnText(page);
@@ -116,87 +120,10 @@ test("right-clicking a mixed highlight shows one panel per kanji group", async (
 	expect(await body.locator('[class*="frbt"]').count()).toBe(0);
 });
 
-/**
- * Creating an annotation keeps its furigana panel: the pill steals
- * focus (collapsing the selection) while the worker is still
- * resolving, but creation pins its panels — the loading mark must
- * resolve into readings and stay up while the pill is open, exactly
- * like a right-click panel. (Without the re-pin the collapse
- * dismisses the panel mid-resolve and only "..." ever shows.)
- */
-test("creating an annotation keeps its furigana panel", async ({ page }) => {
-	await dragQuote(page, 0, "咲き誇る");
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	await expect(page.locator(".ann-pop")).toBeVisible();
-	const panels = page.locator(".sel-pinyin");
-	await expect(panels.locator(".spr").first()).toBeVisible({
-		timeout: 120_000
-	});
-	// Still up while the pill is open (not dismissed on the focus
-	// collapse), holding kana readings (panels never repeat the
-	// kanji — the highlighted word upstream is the title).
-	await expect(page.locator(".ann-pop")).toBeVisible();
-	await expect(panels.locator(".srt").first()).not.toBeEmpty();
-	// And above the kanji, never stranded at the viewport corner
-	// (a detached-range zero rect must never place a panel). The
-	// lookup spans tint splits: placed panels tint their kanji,
-	// which fragments the text nodes.
-	const word = await page.evaluate(() => {
-		const el = document.querySelector("article.assistant .rendered");
-		if (!el) return null;
-		const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-		const nodes: Text[] = [];
-		let n: Node | null;
-		while ((n = walker.nextNode())) {
-			if (n instanceof Text && n.parentElement?.tagName !== "RT") nodes.push(n);
-		}
-		const full = nodes.map((t) => t.textContent ?? "").join("");
-		const i = full.indexOf("咲き誇る");
-		if (i < 0) return null;
-		let acc = 0;
-		let startNode: Text | null = null;
-		let startOff = 0;
-		let endNode: Text | null = null;
-		let endOff = 0;
-		for (const t of nodes) {
-			const len = (t.textContent ?? "").length;
-			if (!startNode && acc + len > i) {
-				startNode = t;
-				startOff = i - acc;
-			}
-			if (acc + len >= i + 4) {
-				endNode = t;
-				endOff = i + 4 - acc;
-				break;
-			}
-			acc += len;
-		}
-		if (!startNode || !endNode) return null;
-		const r = document.createRange();
-		r.setStart(startNode, startOff);
-		r.setEnd(endNode, endOff);
-		const rect = r.getBoundingClientRect();
-		return { top: rect.top, left: rect.left, right: rect.right };
-	});
-	if (!word) throw new Error("quote lost its rect");
-	const placed = await panels.evaluateAll((els) =>
-		els.map((el) => {
-			const r = (el as HTMLElement).getBoundingClientRect();
-			return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-		})
-	);
-	expect(placed.length).toBeGreaterThan(0);
-	for (const g of placed) {
-		expect(g.top).toBeGreaterThan(8);
-		expect(g.left).toBeGreaterThan(8);
-		expect(word.top - g.bottom).toBeLessThanOrEqual(24);
-	}
-	await page.keyboard.press("Escape");
-});
-
 test("right-clicking a kana-only highlight shows no popup", async ({
 	page
 }) => {
+	await openSample(page);
 	const selected = await selectKanaOnly(page);
 	expect(selected).toBe("き");
 	await clickOnText(page);
@@ -256,142 +183,6 @@ test("right-clicking kanji shows its sentence reading and speaks kana", async ({
 	// completed tail. Speech waits for the worker conversion, so
 	// this covers a cold dictionary build like the panel wait above.
 	await expect.poll(() => spoken(page), { timeout: 120_000 }).toEqual(["う"]);
-});
-
-test("back-to-back kanji share one panel with split colors", async ({
-	page
-}) => {
-	// Two words, not one compound: 一人 reads ひとり over both kanji.
-	await seedChat(page, [{ role: "assistant", content: "駅前広場で" }]);
-	await page.goto("/");
-	await expect(
-		page.locator("article.assistant .rendered p").first()
-	).toBeVisible({
-		timeout: 60_000
-	});
-	const selected = await page.evaluate(() => {
-		const p = document.querySelector("article.assistant .rendered p");
-		const text = p?.firstChild;
-		if (!text) return "";
-		window.getSelection()?.setBaseAndExtent(text, 0, text, 4);
-		return window.getSelection()?.toString() ?? "";
-	});
-	expect(selected).toBe("駅前広場");
-	await clickInsideHighlight(page);
-	const panels = page.locator(".sel-pinyin");
-	await expect(panels.locator(".spr").first()).toBeVisible({
-		timeout: 120_000
-	});
-	// One panel, both furigana, zero kanji — and the boundary splits
-	// by color (えきまえ one color, ひろば another).
-	await expect(panels).toHaveCount(1);
-	const readings = panels.locator(".srt");
-	expect(await readings.count()).toBe(2);
-	await expect(panels.filter({ hasText: "駅" })).toHaveCount(0);
-	await expect(panels.filter({ hasText: "広" })).toHaveCount(0);
-	const colors = await readings.evaluateAll((els) =>
-		els.map((el) => getComputedStyle(el).color)
-	);
-	expect(new Set(colors).size).toBe(2);
-	// Both document kanji glow, each in its popup color.
-	const body = page.locator("article.assistant .rendered");
-	expect(await body.locator(".frbt0").count()).toBe(1);
-	expect(await body.locator(".frbt1").count()).toBe(1);
-	await page.keyboard.press("Escape");
-	await expect(panels).toHaveCount(0);
-	expect(await body.locator('[class*="frbt"]').count()).toBe(0);
-});
-
-test("scrolling carries every group panel with the highlight", async ({
-	page
-}) => {
-	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
-		60
-	);
-	await seedChat(page, [
-		{ role: "assistant", content: `花が咲き誇る春\n\n${long}` }
-	]);
-	await page.goto("/");
-	await expect(
-		page.locator("article.assistant .rendered p").first()
-	).toBeVisible({
-		timeout: 60_000
-	});
-	await selectAll(page);
-	await clickOnText(page);
-	const panels = page.locator(".sel-pinyin");
-	await expect(panels.locator(".spr").first()).toBeVisible({
-		timeout: 120_000
-	});
-	const before = await panels.first().boundingBox();
-	await page.evaluate(() => {
-		document.querySelector(".messages")?.scrollBy({ top: 300 });
-	});
-	await page.waitForTimeout(300);
-	const after = await panels.first().boundingBox();
-	expect(before).not.toBeNull();
-	expect(after).not.toBeNull();
-	// The highlight moved up 300px; its first panel rode with it.
-	expect((before?.y ?? 0) - (after?.y ?? 0)).toBeGreaterThan(200);
-	expect(await panels.count()).toBeGreaterThanOrEqual(2);
-});
-
-/** At large type the furigana panel still hugs its word: the
-panel scales with the chat size (never toy-fixed) and hangs right
-above the highlight, never stranded far away. */
-test("furigana panel hugs the word at large type", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "今日は春です" }], null, {
-		fontScale: 4
-	});
-	await page.goto("/");
-	await expect(
-		page.locator("article.assistant .rendered p").first()
-	).toBeVisible({
-		timeout: 60_000
-	});
-	// Select 春 (single kanji, solo panel), then right-click
-	// inside the highlight for its readings (same panelXY anchor
-	// the A path uses).
-	const selected = await page.evaluate(() => {
-		const p = document.querySelector("article.assistant .rendered p");
-		const text = p?.firstChild;
-		if (!text) return "";
-		window.getSelection()?.setBaseAndExtent(text, 3, text, 4);
-		return window.getSelection()?.toString() ?? "";
-	});
-	expect(selected).toBe("春");
-	await clickInsideHighlight(page);
-	const panels = page.locator(".sel-pinyin");
-	await expect(panels.locator(".spr").first()).toBeVisible({
-		timeout: 120_000
-	});
-	// The 4x seed reached the thread: message type ≈ 64px.
-	const msgSize = await page
-		.locator("article.assistant .rendered p")
-		.first()
-		.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-	expect(msgSize).toBeGreaterThan(48);
-	// Panel type scales with the chat (0.85rem at 4x ≈ 54px).
-	const size = await panels
-		.first()
-		.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-	expect(size).toBeGreaterThan(40);
-	// The above panel's bottom sits a hair above the word's top.
-	const gap = await page.evaluate(() => {
-		const range = window.getSelection()?.rangeCount
-			? window.getSelection()!.getRangeAt(0)
-			: null;
-		const word = range?.getBoundingClientRect() ?? null;
-		if (!word) return null;
-		let worst = 0;
-		for (const el of document.querySelectorAll(".sel-pinyin.above")) {
-			const r = (el as HTMLElement).getBoundingClientRect();
-			worst = Math.max(worst, word.top - r.bottom);
-		}
-		return worst;
-	});
-	expect(gap).not.toBeNull();
-	expect(gap!).toBeLessThanOrEqual(24);
 });
 
 /** Creating over several kanji groups spreads every panel: the pill

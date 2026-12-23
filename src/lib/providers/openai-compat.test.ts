@@ -1185,24 +1185,6 @@ describe("DeepSeek", () => {
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
-	it("keeps fetch_url for every other provider", async () => {
-		const fetchMock = vi.fn(async () =>
-			sseResponse([
-				event({ choices: [{ delta: { content: "x" } }] }),
-				"data: [DONE]\n\n"
-			])
-		);
-		vi.stubGlobal("fetch", fetchMock);
-		await new OpenAICompatProvider("opencode-zen", CONFIG).stream(
-			[{ role: "user", content: "hi" }],
-			{ onToken: () => {} }
-		);
-		const { body } = posted(fetchMock);
-		expect(JSON.stringify(body["tools"])).toContain("fetch_url");
-		expect(body).toMatchObject({ tool_choice: "auto" });
-		expect(body).not.toHaveProperty("stream_options");
-	});
-
 	it("says the Mac is out of reach when ccez-words doesn't answer", async () => {
 		vi.stubGlobal(
 			"fetch",

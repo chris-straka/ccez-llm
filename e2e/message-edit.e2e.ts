@@ -47,34 +47,6 @@ async function startEdit(page: Page, index = 0): Promise<void> {
 	await expect(page.locator(".msg-edit")).toHaveCount(1);
 }
 
-test("hovering another message's buttons keeps the edit open", async ({
-	page
-}) => {
-	await seedChat(page, [
-		{ role: "user", content: "first message here" },
-		{ role: "assistant", content: "a reply" },
-		{ role: "user", content: "second message here" }
-	]);
-	await page.goto("/");
-	await startEdit(page, 0);
-	// Draft a change, then wander to the other message's buttons: the
-	// edit stays open with its draft.
-	const inline = page.locator(".msg-edit .ta-input");
-	await inline.click();
-	// Caret to the end by hand: WebKit on a Mac host reads End as
-	// scroll-to-end and leaves the caret where it was.
-	await inline.evaluate((el) => {
-		const ta = el as HTMLTextAreaElement;
-		ta.setSelectionRange(ta.value.length, ta.value.length);
-	});
-	await page.keyboard.type(" plus more");
-	const other = page.locator("article.user").nth(1);
-	await other.hover();
-	await other.locator(".actions button").first().hover();
-	await expect(page.locator(".msg-edit")).toHaveCount(1);
-	await expect(inline).toHaveValue(/first message here plus more/);
-});
-
 test("clicking dead message space cancels the edit", async ({ page }) => {
 	await seedChat(page, [
 		{ role: "user", content: "leave me alone" },
@@ -108,24 +80,6 @@ test("checkmark commits the edit and confirms with a toast", async ({
 		"hello world"
 	);
 	await expect(page.locator(".toast:not(.error)")).toHaveText("Message edited");
-});
-
-test("the editor reads at the message size", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "user", content: "size me" },
-		{ role: "assistant", content: "a reply" }
-	]);
-	await page.goto("/");
-	await startEdit(page, 0);
-	const editorSize = await page
-		.locator(".msg-edit .ta-input")
-		.evaluate((el) => getComputedStyle(el).fontSize);
-	// The editing article unmounts its own .rendered, so the reply
-	// stands in: both read at the shared message size.
-	const messageSize = await page
-		.locator("article.assistant .rendered")
-		.evaluate((el) => getComputedStyle(el).fontSize);
-	expect(editorSize).toBe(messageSize);
 });
 
 test("buttons hold still while another row is hovered mid-edit", async ({

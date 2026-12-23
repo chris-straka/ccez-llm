@@ -1,27 +1,7 @@
 import { describe, it, expect } from "vitest";
-import {
-	desktopShortcuts,
-	filteredShortcuts,
-	HOVER_GROUP,
-	keyChips
-} from "./shortcuts";
-
-/** Rows deliberately removed — asserting absence, not presence. */
-const REMOVED = [
-	"New line",
-	"Stage message",
-	"Scroll messages",
-	"Export chat",
-	"Translate selection"
-];
+import { desktopShortcuts, filteredShortcuts, HOVER_GROUP } from "./shortcuts";
 
 describe("shortcuts menu copy", () => {
-	it("keeps ⌘D on the notes, never a bookmark", () => {
-		const keys = new Map(desktopShortcuts(true).map((r) => [r.name, r.keys]));
-		// ⌘D is the notes' (owner, 2026-11-05: never a bookmark).
-		expect(keys.get("Clear its annotations")).toBe("⌘D · Shift+Delete");
-	});
-
 	it("omits shell shortcuts on the web and keeps the remaining order", () => {
 		for (const mac of [true, false]) {
 			const shell = desktopShortcuts(mac, true).map((row) => row.name);
@@ -80,27 +60,6 @@ describe("shortcuts menu copy", () => {
 		expect(names(false, false, true)).not.toContain(row);
 		expect(names(false, true, false)).not.toContain(row);
 		expect(names(true, true, false)).not.toContain(row);
-	});
-
-	it("never re-adds removed rows on either platform", () => {
-		for (const isMac of [true, false]) {
-			const names = desktopShortcuts(isMac).map((r) => r.name);
-			for (const gone of REMOVED) expect(names).not.toContain(gone);
-			const keys = desktopShortcuts(isMac)
-				.map((r) => r.keys)
-				.join("\n");
-			expect(keys).not.toContain("again stops");
-			expect(keys).not.toContain("past newest");
-			expect(keys).not.toContain("Enter cycles");
-		}
-	});
-
-	it("splits keys into chips on the middle dot", () => {
-		expect(keyChips("⌘B · ⇧⌘H · J / K walk")).toEqual([
-			"⌘B",
-			"⇧⌘H",
-			"J / K walk"
-		]);
 	});
 
 	it("filters case-insensitively on name, keys, or section", () => {

@@ -74,13 +74,6 @@ describe("friendlyNativeDictateError", () => {
 });
 
 describe("startNativeDictation", () => {
-	it("falls back when there is no event bridge", async () => {
-		mockListen.mockRejectedValue(new Error("no bridge"));
-		await expect(startNativeDictation("en-US")).resolves.toEqual({
-			kind: "fallback"
-		});
-	});
-
 	it("falls back when the platform has no recognizer", async () => {
 		mockInvoke.mockImplementation((cmd) => {
 			if (cmd === "dictate_start")

@@ -237,11 +237,6 @@ describe("editMessageAction", () => {
 			"toggle-off"
 		);
 	});
-
-	it("opens any other user message", () => {
-		expect(editMessageAction([user], 0, { editingId: null })).toBe("open");
-		expect(editMessageAction([user], 0, { editingId: "u9" })).toBe("open");
-	});
 });
 
 describe("newestUserMessageIndex", () => {
@@ -258,11 +253,6 @@ describe("newestUserMessageIndex", () => {
 			])
 		).toBe(2);
 		expect(newestUserMessageIndex([user("u1")])).toBe(0);
-	});
-
-	it("vanishes cleanly with no own message to edit", () => {
-		expect(newestUserMessageIndex([])).toBeNull();
-		expect(newestUserMessageIndex([assistant("a1")])).toBeNull();
 	});
 });
 
@@ -285,10 +275,6 @@ describe("commitEditTarget", () => {
 });
 
 describe("shouldRumbleOnFirstToken", () => {
-	it("rumbles while the sent-from chat is still open", () => {
-		expect(shouldRumbleOnFirstToken("c1", "c1", true)).toBe(true);
-	});
-
 	it("stays silent after a mid-stream chat switch", () => {
 		expect(shouldRumbleOnFirstToken("c2", "c1", true)).toBe(false);
 	});

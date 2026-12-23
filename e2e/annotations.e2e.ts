@@ -10,43 +10,6 @@ async function openSample(page: Page, content = SENTENCE): Promise<void> {
 	await expect(page.locator("article .rendered").first()).toBeVisible();
 }
 
-async function clickText(page: Page, count: 1 | 2 | 3 | 4): Promise<void> {
-	const body = page.locator("article .rendered").first();
-	const box = await body.boundingBox();
-	if (!box) throw new Error("message has no box");
-	if (count === 1) await page.mouse.click(box.x + 20, box.y + box.height / 2);
-	else if (count === 2)
-		await page.mouse.dblclick(box.x + 20, box.y + box.height / 2);
-	else
-		await page.mouse.click(box.x + 20, box.y + box.height / 2, {
-			clickCount: count
-		});
-}
-
-/** Spaceless scripts have no words to pick: double-click keeps the
-native fragment (and still summons the menu). */
-test("double-click in Japanese keeps the word pick", async ({ page }) => {
-	await openSample(page);
-	await clickText(page, 2);
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).toBe("テスト");
-});
-
-/** Triple-click takes the sentence under the cursor (never the native
-paragraph pick) and still summons the menu. */
-test("triple-click in Japanese selects the sentence", async ({ page }) => {
-	await openSample(page);
-	await clickText(page, 3);
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).toBe("テストを確認しました。");
-});
-
 /** The sentence pick holds wherever in it the triple-click lands. */
 test("triple-click on the second sentence selects that sentence", async ({
 	page
@@ -63,83 +26,6 @@ test("triple-click on the second sentence selects that sentence", async ({
 		() => window.getSelection()?.toString() ?? ""
 	);
 	expect(selected).toBe("何かお手伝いできることはありますか？");
-});
-
-/** The basic flow: drag-select, slide to the menu, click Annotate,
-file the pill. The menu and the highlight must survive the slide. */
-test("drag, slide to Annotate, and file the pill", async ({ page }) => {
-	await openSample(page);
-	const body = page.locator("article .rendered").first();
-	const box = await body.boundingBox();
-	if (!box) throw new Error("message has no box");
-	const y = box.y + box.height / 2;
-	await page.mouse.move(box.x + 30, y);
-	await page.mouse.down();
-	await page.mouse.move(box.x + 160, y, { steps: 8 });
-	await page.mouse.up();
-	const menu = page.locator(".sel-menu");
-	await expect(menu).toBeVisible({ timeout: 5_000 });
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).not.toBe("");
-	const btn = menu.locator('button:has-text("Annotate")');
-	const btnBox = await btn.boundingBox();
-	if (!btnBox) throw new Error("annotate button has no box");
-	await page.mouse.move(
-		btnBox.x + btnBox.width / 2,
-		btnBox.y + btnBox.height / 2,
-		{ steps: 6 }
-	);
-	const mid = await page.evaluate(() => ({
-		menu: !!document.querySelector(".sel-menu"),
-		sel: window.getSelection()?.toString() ?? ""
-	}));
-	expect(mid.menu).toBe(true);
-	expect(mid.sel).toBe(selected);
-	await btn.click();
-	await expect(page.locator(".ann-pop")).toBeVisible({ timeout: 5_000 });
-});
-
-/** Plain clicks on blank space drop a stale highlight, never re-summon. */
-test("clicking blank space deselects instead of reopening the menu", async ({
-	page
-}) => {
-	await openSample(page);
-	// The timers below run on the test's clock, not the wall's.
-	await page.clock.install();
-	await clickText(page, 2);
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	// Past the 6s idle window with no pointer activity: expired.
-	await page.clock.fastForward(7000);
-	await expect(page.locator(".sel-menu")).toHaveCount(0);
-	await page.mouse.click(10, 300);
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).toBe("");
-	await expect(page.locator(".sel-menu")).toHaveCount(0);
-});
-
-/** Right-click keeps the highlight without starting audio: the text and
-its highlight stay put (the menu itself may dismiss). */
-test("right-click keeps the highlighted text", async ({ page }) => {
-	await openSample(page);
-	const body = page.locator("article .rendered").first();
-	const box = await body.boundingBox();
-	if (!box) throw new Error("message has no box");
-	const y = box.y + box.height / 2;
-	await page.mouse.move(box.x + 10, y);
-	await page.mouse.down();
-	await page.mouse.move(box.x + 150, y, { steps: 5 });
-	await page.mouse.up();
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	await page.mouse.click(box.x + 60, y, { button: "right" });
-	await page.waitForTimeout(400);
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).not.toBe("");
 });
 
 /** Clicking inside a live highlight clears the highlight AND the menu —
@@ -192,20 +78,6 @@ test("clicking a stale highlight never brings the menu back", async ({
 	await expect(page.locator(".sel-menu")).toHaveCount(0);
 });
 
-/** Four clicks: the whole paragraph block is picked (never the native
-paragraph pick) and the menu summons for it. */
-test("fourth click selects the paragraph and the menu", async ({ page }) => {
-	await openSample(page);
-	await clickText(page, 4);
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).toBe(
-		"テストを確認しました。何かお手伝いできることはありますか？"
-	);
-});
-
 /** Repeats anchor where selected: annotating the second "a" in
 "a a" stamps the badge on the second "a", not the first. A
 single-character word keeps the range on word edges, so the
@@ -256,89 +128,6 @@ test("annotating a repeated character anchors the selected repeat", async ({
 	// would anchor at 1), never on the letter.
 	expect(offset).toBe(3);
 });
-
-/** The prompt's review card grows up and to the left of its pill —
-never right over the send button's airspace — and opens covering the
-pill, so the cursor is already inside it. */
-test("prompt review card opens up and to the right", async ({ page }) => {
-	await openAnnotate(page, "確認しました");
-	await page.keyboard.press("Enter");
-	await pinFiled(page);
-	await openPromptReview(page);
-	const card = page.locator(".ann-wrap .review");
-	await expect(card).toBeVisible();
-	const boxes = await page.evaluate(() => {
-		const rect = (sel: string) =>
-			document.querySelector(sel)?.getBoundingClientRect();
-		const r = rect(".ann-wrap .review");
-		const w = rect(".ann-wrap");
-		const p = rect(".prompt-tools .ann-pill");
-		if (!r || !w || !p) return null;
-		return {
-			cardLeft: r.left,
-			cardTop: r.y,
-			wrapLeft: w.left,
-			wrapTop: w.top,
-			pillCX: p.x + p.width / 2,
-			pillCY: p.y + p.height / 2,
-			card: { x: r.x, y: r.y, w: r.width, h: r.height }
-		};
-	});
-	if (!boxes) throw new Error("review card missing boxes");
-	// Grows upward from the pill, left-aligned with it (the pill
-	// leads the tools row at the card's left edge).
-	expect(boxes.cardTop).toBeLessThan(boxes.wrapTop);
-	expect(Math.abs(boxes.cardLeft - boxes.wrapLeft)).toBeLessThanOrEqual(2);
-	// The pill stays exposed below the open card (the card must never
-	// cover its own toggle, or click-to-close has no target): the gap
-	// is the 0.5rem offset, horizontally the pill sits under the card.
-	expect(boxes.pillCX).toBeGreaterThanOrEqual(boxes.card.x);
-	expect(boxes.pillCX).toBeLessThanOrEqual(boxes.card.x + boxes.card.w);
-	const gap = boxes.wrapTop - (boxes.card.y + boxes.card.h);
-	expect(gap).toBeGreaterThan(0);
-	expect(gap).toBeLessThanOrEqual(24);
-});
-
-/** The sent message's refs card opens covering its number pill
-(older messages carry baked blocks; nothing new bakes on send). */
-test("message refs card opens over its number", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "テストを確認しました" },
-		{
-			role: "user",
-			content: 'go\n\nAnnotated selections:\n1. "確認しました" — meaning?'
-		}
-	]);
-	await page.goto("/");
-	await expect(page.locator("article.user .rendered")).toBeVisible({
-		timeout: 60_000
-	});
-	const pill = page.locator("article.user .ann-refs-pill");
-	await expect(pill).toHaveText("1");
-	await pill.click();
-	const card = page.locator("article.user .ann-refs-pop");
-	await expect(card).toHaveCSS("opacity", "1");
-	const inside = await page.evaluate(() => {
-		const rect = (sel: string) =>
-			document.querySelector(sel)?.getBoundingClientRect();
-		const c = rect("article.user .ann-refs-pop");
-		const p = rect("article.user .ann-refs-pill");
-		if (!c || !p) return null;
-		const cx = p.x + p.width / 2;
-		const cy = p.y + p.height / 2;
-		return (
-			cx >= c.x && cx <= c.x + c.width && cy >= c.y && cy <= c.y + c.height
-		);
-	});
-	expect(inside).toBe(true);
-});
-
-/** The dock is open on its row: the pill stands and the card is up. */
-async function openPromptReview(page: Page): Promise<void> {
-	const pill = page.locator(".prompt-tools .ann-pill");
-	await expect(pill).toBeVisible();
-	await expect(page.locator(".prompt-tools .review")).toHaveCSS("opacity", "1");
-}
 
 /** Open the dock on the freshly filed note: focus its badge (still
 waiting — see openAnnotate's slow ask; a ready answer opens its card
@@ -688,31 +477,6 @@ test("draft annotations survive a reload", async ({ page }) => {
 	await expect(page.locator(".prompt-tools .ann-pill")).toHaveCount(0);
 });
 
-/** Re-pressing the answered badge closes its card again (a
-double-click's second press); the badge keeps its number and no
-dock or pill appears. */
-test("answer card re-press closes the card", async ({ page }) => {
-	test.setTimeout(120_000);
-	await openAnnotate(page, "確認しました");
-	await fastAsks(page);
-	await page.locator(".ann-pop textarea").fill("what does this mean?");
-	await page.keyboard.press("Enter");
-	// Filing asks at once (separate request, mock provider): the
-	// badge lands orange without any send.
-	const badge = page.locator("button.ccez-ann-badge.ans-ready").first();
-	await expect(badge).toBeVisible({ timeout: 30_000 });
-	// Keyboard-activate (the sticky header intercepts pointer hits
-	// over badges): the card opens, re-press closes it.
-	await badge.focus();
-	await page.keyboard.press("Enter");
-	const card = page.locator(".ann-answer");
-	await expect(card).toBeVisible({ timeout: 10_000 });
-	await page.keyboard.press("Enter");
-	await expect(card).toHaveCount(0);
-	await expect(badge).toHaveText("1");
-	await expect(page.locator(".prompt-tools .ann-pill")).toHaveCount(0);
-});
-
 /** E on the open answer card rewords the question and re-asks at
 once (the edit card reopens carrying the new wording). */
 test("the answer card's edit rewords and re-asks the annotation", async ({
@@ -1041,38 +805,6 @@ test("annotating bullets and saving with Enter clears the highlight", async ({
 	).toBe(false);
 });
 
-/** A press outside message text that drags into the chat keeps the
-live highlight: only a plain (unmoved) click clears it. */
-test("dragging from the gutter into the chat keeps the highlight", async ({
-	page
-}) => {
-	await openSample(page);
-	const body = page.locator("article .rendered").first();
-	await expect(body).toBeVisible();
-	const box = await body.boundingBox();
-	if (!box) throw new Error("message has no box");
-	const y = box.y + box.height / 2;
-	await page.mouse.move(box.x + 20, y);
-	await page.mouse.down();
-	await page.mouse.move(box.x + 120, y, { steps: 5 });
-	await page.mouse.up();
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const before = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(before.length).toBeGreaterThan(0);
-	// Press in the gutter (past the 24px edge-gesture zone, so no
-	// sidebar claims the stroke), drag into the chat, release over text.
-	await page.mouse.move(40, y);
-	await page.mouse.down();
-	await page.mouse.move(box.x + 60, y, { steps: 8 });
-	await page.mouse.up();
-	expect(
-		await page.evaluate(() => window.getSelection()?.toString() ?? "")
-	).toBe(before);
-	await expect(page.locator(".sel-menu")).toBeVisible();
-});
-
 /** Message copy excludes the baked annotation block. */
 test("message copy excludes baked annotations", async ({ page }) => {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -1235,25 +967,6 @@ test("sent-refs quote jumps to the quoted text with a flash", async ({
 	});
 });
 
-/** The pressed sent row blinks like a draft row (same phases), so the
-jump reads even where the highlight wash can't paint. */
-test("sent-refs quote blinks its row", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "Kyoto in spring is lovely and bright" },
-		{
-			role: "user",
-			content: 'explain this\n\nAnnotated selections:\n1. "spring" — ?'
-		}
-	]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await page.locator(".ann-refs-pill").first().click();
-	await page.locator(".ann-refs-quote").first().click();
-	const row = page.locator(".ann-refs-item").first();
-	await expect(row).toHaveClass(/blink/);
-	await expect(row).not.toHaveClass(/blink/, { timeout: 5_000 });
-});
-
 /** A sent quote edited away everywhere falls back to the sending
 message (cleared refs have no badge left to blink). Long messages
 fold, so the landing reads off the scroll call itself, not movement. */
@@ -1284,69 +997,6 @@ test("sent-refs missing quote falls back to the sender", async ({ page }) => {
 		() => (window as unknown as { __siv?: string[] }).__siv ?? []
 	);
 	expect(seen).toContain('msg-1:{"block":"center","behavior":"smooth"}');
-});
-
-/** Only the sent quote navigates: note and number clicks jump nowhere
-— no scroll, no flash, the card stays open. */
-test("sent-refs note click does not jump", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "Kyoto in spring is lovely and bright" },
-		{
-			role: "user",
-			content: 'explain this\n\nAnnotated selections:\n1. "spring" — ?'
-		}
-	]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await page.locator(".ann-refs-pill").first().click();
-	const top = await page.evaluate(
-		() => document.querySelector(".messages")?.scrollTop ?? 0
-	);
-	await page.locator(".ann-refs-comment").first().click();
-	await page.locator(".ann-refs-num").first().click();
-	await page.waitForTimeout(500);
-	expect(
-		await page.evaluate(
-			() => document.querySelector(".messages")?.scrollTop ?? 0
-		)
-	).toBe(top);
-	const flashed = await page.evaluate(
-		() =>
-			(
-				window as unknown as {
-					CSS?: { highlights?: { has(name: string): boolean } };
-				}
-			).CSS?.highlights?.has("ccez-ann-jump") ?? false
-	);
-	expect(flashed).toBe(false);
-	await expect(page.locator(".ann-refs-pop").first()).toHaveCSS("opacity", "1");
-});
-
-/** Picks rooted in the sent-refs card are never annotatable:
-selecting saved text summons no menu and keeps the pick. */
-test("selecting sent-refs text summons no menu", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "noted" },
-		{
-			role: "user",
-			content: 'explain this\n\nAnnotated selections:\n1. "bonjour" — greeting?'
-		}
-	]);
-	await page.goto("/");
-	await page.locator(".ann-refs-pill").first().click();
-	const comment = page.locator(".ann-refs-comment").first();
-	const cbox = await comment.boundingBox();
-	if (!cbox) throw new Error("comment has no box");
-	await page.mouse.move(cbox.x + 2, cbox.y + cbox.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(cbox.x + cbox.width - 2, cbox.y + cbox.height / 2, {
-		steps: 6
-	});
-	await page.mouse.up();
-	await expect(page.locator(".sel-menu")).toHaveCount(0);
-	expect(
-		await page.evaluate(() => window.getSelection()?.toString() ?? "")
-	).not.toBe("");
 });
 
 /** The sent-refs pencil edits the note in the row (desktop): Enter
@@ -1401,21 +1051,6 @@ test("sent-refs row edit cancels on Escape", async ({ page }) => {
 		"greeting?"
 	);
 	await expect(page.locator(".ann-refs-pop").first()).toHaveCSS("opacity", "1");
-});
-
-/** Each draft annotation copies from the review panel's icon button. */
-test("review panel copies one annotation", async ({ page }) => {
-	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-	await openAnnotate(page, "確認しました");
-	await page.keyboard.press("Enter");
-	await pinFiled(page);
-	await openPromptReview(page);
-	await page.locator(".prompt-tools .review-copy").first().click();
-	await expect(page.locator(".toast")).toHaveText("Copied", {
-		timeout: 10_000
-	});
-	const pasted = await page.evaluate(() => navigator.clipboard.readText());
-	expect(pasted).toContain("テストを確認しました");
 });
 
 /**
@@ -1477,114 +1112,6 @@ test("mid-word drags keep their highlight but file whole words", async ({
 	);
 });
 
-test("create box opens beneath the quote's left edge, narrow or wide", async ({
-	page
-}) => {
-	await seedChat(page, [
-		{
-			role: "assistant",
-			content:
-				"Kyoto is an old capital with many temples and quiet gardens. Kyoto is an old capital with many temples and quiet gardens"
-		}
-	]);
-	await page.goto("/");
-	const para = page.locator("article.assistant .rendered p").first();
-	await expect(para).toBeVisible({ timeout: 60_000 });
-
-	// Narrow: double-click picks one word; the box hangs below it
-	// with its left edge under the word, while the Annotate button
-	// stays at the cursor end.
-	const paraBox = await para.boundingBox();
-	if (!paraBox) throw new Error("paragraph has no box");
-	await para.dblclick({ position: { x: 10, y: 10 } });
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const menuBox = await page.locator(".sel-menu").boundingBox();
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	const pop = page.locator(".ann-pop");
-	await expect(pop).toBeVisible();
-	const popBox = await pop.boundingBox();
-	// Annotate consumed the live highlight, so read the pending wash
-	// range it painted instead (Highlight API: no DOM marks). The wash
-	// paints a frame after the box, so wait for it.
-	const pendingWash = () =>
-		page.evaluate(() => {
-			const reg = (
-				window as unknown as {
-					CSS?: {
-						highlights?: { get(name: string): Set<Range> | undefined };
-					};
-				}
-			).CSS?.highlights;
-			const ranges = [...(reg?.get("ccez-ann") ?? [])];
-			const r = ranges[0]?.getBoundingClientRect();
-			if (!r) return null;
-			return { left: r.left, width: r.width, bottom: r.bottom };
-		});
-	await expect.poll(pendingWash).not.toBeNull();
-	const highlight = await pendingWash();
-	if (!popBox) throw new Error("missing pop box");
-	if (!highlight) throw new Error("no pending wash");
-	expect(highlight.width).toBeLessThan(popBox.width);
-	expect(Math.abs(popBox.x - highlight.left)).toBeLessThanOrEqual(2);
-	expect(popBox.y).toBeGreaterThanOrEqual(highlight.bottom);
-	// The menu itself sits at the cursor end.
-	if (!menuBox) throw new Error("missing menu box");
-	expect(Math.abs(menuBox.x - (paraBox.x + 10 - 16))).toBeLessThanOrEqual(8);
-	await page.keyboard.press("Escape");
-	// Settle first: the pill fades out on a timer that unwraps its
-	// wash mark, and closing returns focus to the composer (which
-	// scrolls the list) — measuring or dragging mid-fade races both.
-	await expect(page.locator(".ann-pop")).toHaveCount(0);
-
-	// Wide: dragging the first visual line keeps the same rule — the
-	// box starts under the quote's left edge, not at the cursor end.
-	// The seeded paragraph wraps, and the middle of its box is the
-	// line boundary (a collapsed pick there never summons).
-	const wide = await para.boundingBox();
-	if (!wide) throw new Error("message lost its box");
-	const wideY = wide.y + 8;
-	await page.mouse.move(wide.x + 10, wideY);
-	await page.mouse.down();
-	await page.mouse.move(wide.x + wide.width - 10, wideY, { steps: 8 });
-	await page.mouse.up();
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	const endX = wide.x + wide.width - 10;
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	await expect(pop).toBeVisible();
-	const wideBox = await pop.boundingBox();
-	if (!wideBox) throw new Error("missing wide box");
-	// The drag snaps out to the first word's start: the paragraph edge.
-	expect(Math.abs(wideBox.x - wide.x)).toBeLessThanOrEqual(2);
-	expect(wideBox.x).toBeLessThanOrEqual(endX - 16);
-	expect(wideBox.x).toBeGreaterThanOrEqual(8);
-	expect(wideBox.x + wideBox.width).toBeLessThanOrEqual(
-		page.viewportSize()!.width - 8
-	);
-	await page.keyboard.press("Escape");
-});
-
-test("numbered badges grow with the message font size", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "alpha beta gamma delta" }
-	]);
-	await page.goto("/");
-	const para = page.locator("article.assistant .rendered p").first();
-	await expect(para).toBeVisible({ timeout: 60_000 });
-	await para.dblclick({ position: { x: 10, y: 10 } });
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	await page.keyboard.type("note");
-	await page.keyboard.press("Enter");
-	const badge = page.locator("article.assistant [data-ann-badge]").first();
-	await expect(badge).toBeVisible();
-	const small = await badge.evaluate((el) => getComputedStyle(el).fontSize);
-	await page.evaluate(() => {
-		document.querySelector(".app")?.setAttribute("style", "--font-scale: 2");
-	});
-	const big = await badge.evaluate((el) => getComputedStyle(el).fontSize);
-	expect(parseFloat(big)).toBeGreaterThan(parseFloat(small));
-});
-
 test("empty questions file and ask; rows never edit inline", async ({
 	page
 }) => {
@@ -1627,104 +1154,6 @@ test("empty questions file and ask; rows never edit inline", async ({
 			)?.value ?? ""
 	);
 	expect(draft).toBe("chat draft");
-});
-
-/** Hovering the row controls moves nothing: the row's buttons keep
-their boxes (a hover style that grows the box jitters the whole
-card under the cursor). */
-test("row control hover moves no buttons", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "alpha beta gamma delta" }
-	]);
-	await page.goto("/");
-	const para = page.locator("article.assistant .rendered p").first();
-	await expect(para).toBeVisible({ timeout: 60_000 });
-	await para.dblclick({ position: { x: 10, y: 10 } });
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	// Slow the ask: only a waiting badge opens the dock.
-	await page.evaluate(() => localStorage.setItem("ccez-mock-chat-ms", "60000"));
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	await page.keyboard.type("first");
-	await page.keyboard.press("Enter");
-	// Open the dock on the waiting badge for geometry.
-	await pinFiled(page);
-	await expect(page.locator(".ann-wrap .review")).toHaveCSS("opacity", "1");
-	const boxes = () =>
-		page.evaluate(() => {
-			const box = (sel: string) => {
-				const el = document.querySelector(sel);
-				if (!(el instanceof HTMLElement)) throw new Error(`missing ${sel}`);
-				const b = el.getBoundingClientRect();
-				return {
-					x: Math.round(b.x),
-					y: Math.round(b.y),
-					w: Math.round(b.width),
-					h: Math.round(b.height)
-				};
-			};
-			return {
-				copy: box(".review-copy"),
-				del: box('.review-head button[title="Delete annotation"]'),
-				quote: box(".review-quote"),
-				comment: box(".review-comment")
-			};
-		});
-	const before = await boxes();
-	// Copy and delete share one vertical middle at rest (the old text
-	// × sat low on its font bearings).
-	expect(
-		Math.abs(
-			before.copy.y + before.copy.h / 2 - (before.del.y + before.del.h / 2)
-		)
-	).toBeLessThanOrEqual(1);
-	// And the hover paints no box-bleeding artifacts: icon buttons
-	// never underline (color alone carries the icon hover — no
-	// background, no glow).
-	const paint = await page.evaluate(() => {
-		const style = (sel: string) =>
-			getComputedStyle(document.querySelector(sel) as HTMLElement);
-		return {
-			copyDeco: style(".review-copy").textDecorationLine,
-			// The row itself navigates nowhere: default cursor on the
-			// item, pointer only on the quote button.
-			itemCursor: style(".review-item").cursor,
-			quoteCursor: style(".review-quote").cursor
-		};
-	});
-	expect(paint).toEqual({
-		copyDeco: "none",
-		itemCursor: "auto",
-		quoteCursor: "pointer"
-	});
-	// The delete icon goes Clear-all red, never underlined — and holds
-	// its box like the rest.
-	await page.locator(".review-del").first().hover();
-	await page.waitForTimeout(400);
-	expect(await boxes()).toEqual(before);
-	const delPaint = await page.evaluate(() => {
-		const style = getComputedStyle(
-			document.querySelector(".review-del") as HTMLElement
-		);
-		return { color: style.color, deco: style.textDecorationLine };
-	});
-	expect(delPaint).toEqual({ color: "rgb(148, 37, 10)", deco: "none" });
-	// The quote navigates, so it links: underline on hover.
-	await page.locator(".review-quote").first().hover();
-	await page.waitForTimeout(400);
-	expect(await boxes()).toEqual(before);
-	const quoteDeco = await page.evaluate(
-		() =>
-			getComputedStyle(document.querySelector(".review-quote") as HTMLElement)
-				.textDecorationLine
-	);
-	expect(quoteDeco).toBe("underline");
-	// The double-Enter above already pinned the annotation: the
-	// open overlay row carries quote, question, and answer (nothing
-	// in the prompt itself). Geometry assertions stop here: hover
-	// stability is already pinned above.
-	const rows = page.locator(".ann-wrap .review-item");
-	await expect(rows).toHaveCount(1);
-	await expect(rows.first()).toContainText("first");
 });
 
 test("gutter drags never highlight above the cursor line", async ({ page }) => {

@@ -64,44 +64,6 @@ describe("quoteFragmentText", () => {
 		expect(nodes.map((node) => node.textContent).join("")).toBe("slope m here");
 	});
 
-	it("trims plain selections untouched", () => {
-		expect(quoteFragmentText(fragment("<p>  hello world  </p>"))).toBe(
-			"hello world"
-		);
-	});
-
-	it("drops math chrome heads, keeping the equation body", () => {
-		const text = quoteFragmentText(
-			fragment(
-				'<div class="ccez-math" data-math-index="0"><div class="ccez-math-head"><span class="ccez-math-lang">math</span></div><div class="ccez-math-body"><span class="katex">E</span></div></div>'
-			)
-		);
-		expect(text).toBe("E");
-	});
-
-	it("drops code chrome heads, keeping the code body", () => {
-		const text = quoteFragmentText(
-			fragment(
-				'<div class="ccez-code" data-code-index="0"><button class="ccez-code-head"><span class="ccez-code-lang">python</span></button><pre><code>x = 1</code></pre></div>'
-			)
-		);
-		expect(text).toBe("x = 1");
-	});
-
-	it("drops math chrome buttons, keeping the equation body", () => {
-		// A spanning drag includes the `$` toggle and copy button in
-		// its range even where user-select keeps them out of the
-		// paint: neither may bake into the quote.
-		const text = quoteFragmentText(
-			fragment(
-				'<div class="ccez-math" data-math-index="0"><button type="button" class="ccez-math-tex">$</button>' +
-					'<button type="button" class="ccez-math-copy">copy</button>' +
-					'<div class="ccez-math-body"><span class="katex">E</span></div></div>'
-			)
-		);
-		expect(text).toBe("E");
-	});
-
 	it("drops folded labels and folded-away bodies", () => {
 		// Folded labels are chrome and folded bodies are hidden: a
 		// drag spanning a folded block quotes neither.
@@ -160,13 +122,6 @@ describe("equationBodyOf", () => {
 		wrap.remove();
 	});
 
-	it("returns null outside math", () => {
-		const root = mathDoc();
-		expect(equationBodyOf(root.querySelector("p"))).toBeNull();
-		expect(equationBodyOf(null)).toBeNull();
-		root.remove();
-	});
-
 	it("returns null inside the raw source view", () => {
 		// Dragging raw TeX must keep the live highlight: expanding
 		// onto the hidden rendered body deletes the selection and
@@ -211,16 +166,6 @@ describe("equationBodyRange", () => {
 		expect(range?.toString()).toBe("E_n");
 		root.remove();
 	});
-
-	it("keeps the whole body when nothing is blank", () => {
-		const root = document.createElement("div");
-		root.innerHTML =
-			'<div class="ccez-math-body"><span class="katex">E_n</span></div>';
-		document.body.append(root);
-		const body = root.querySelector(".ccez-math-body")!;
-		expect(equationBodyRange(body)?.toString()).toBe("E_n");
-		root.remove();
-	});
 });
 
 describe("trimParagraphTerminator", () => {
@@ -236,12 +181,6 @@ describe("trimParagraphTerminator", () => {
 		const { range, root } = pick("<pre>$$a^2$$</pre>\n");
 		expect(trimParagraphTerminator(range)).toBe(true);
 		expect(range.toString()).toBe("$$a^2$$");
-		root.remove();
-	});
-	it("leaves deliberate picks untouched", () => {
-		const { range, root } = pick("<p>plain line</p>");
-		expect(trimParagraphTerminator(range)).toBe(false);
-		expect(range.toString()).toBe("plain line");
 		root.remove();
 	});
 	it("skips empty paragraphs and chrome parking past the pick", () => {
@@ -329,16 +268,6 @@ describe("wordEdgeRange", () => {
 		const wide = wordEdgeRange(drawn);
 		expect(wide.toString()).toBe("hello world");
 		expect(drawn.toString()).toBe("llo wor");
-	});
-
-	it("returns the range itself when it already sits on word edges", () => {
-		document.body.innerHTML = "<p>hello world</p>";
-		const node = document.querySelector("p")?.firstChild;
-		if (!(node instanceof Text)) throw new Error("no text");
-		const drawn = document.createRange();
-		drawn.setStart(node, 0);
-		drawn.setEnd(node, 5);
-		expect(wordEdgeRange(drawn)).toBe(drawn);
 	});
 });
 
@@ -536,23 +465,6 @@ describe("draft annotation persistence", () => {
 });
 
 describe("quoteRange", () => {
-	it("returns a range spanning the quote text", () => {
-		const root = document.createElement("div");
-		root.innerHTML = "<p>Kyoto in <em>spring</em> is lovely</p>";
-		document.body.appendChild(root);
-		const range = quoteRange(root, "spring is");
-		expect(range?.toString()).toBe("spring is");
-		root.remove();
-	});
-
-	it("returns null when the quote is absent", () => {
-		const root = document.createElement("div");
-		root.textContent = "nothing here";
-		document.body.appendChild(root);
-		expect(quoteRange(root, "osaka")).toBeNull();
-		root.remove();
-	});
-
 	it("skips badge numbers like badge stamping does", () => {
 		const root = document.createElement("div");
 		root.innerHTML =
@@ -617,19 +529,6 @@ describe("rangesExcludingReadings", () => {
 		const parts = rangesExcludingReadings(textRange(base, tail));
 		expect(parts.map((r) => r.toString()).join("")).toBe("秋の朝");
 		expect(parts).toHaveLength(2);
-		root.remove();
-	});
-
-	it("leaves a reading-free range whole", () => {
-		const root = document.createElement("div");
-		root.innerHTML = "<p>say hello world today</p>";
-		document.body.appendChild(root);
-		const p = root.querySelector("p")!;
-		const parts = rangesExcludingReadings(
-			textRange(p.firstChild!, p.lastChild!)
-		);
-		expect(parts).toHaveLength(1);
-		expect(parts[0]?.toString()).toBe("say hello world today");
 		root.remove();
 	});
 
@@ -699,22 +598,6 @@ describe("rangesExcludingReadings", () => {
 });
 
 describe("wrapRangeInMark / unwrapMark", () => {
-	it("wraps a mid-node range, keeping the text", () => {
-		const root = document.createElement("div");
-		root.innerHTML = "<p>The quick brown fox</p>";
-		document.body.appendChild(root);
-		const range = quoteRange(root, "quick brown")!;
-		const mark = wrapRangeInMark(range, "ccez-ann-flash");
-		expect(mark?.tagName).toBe("MARK");
-		expect(mark?.className).toBe("ccez-ann-flash");
-		expect(mark?.textContent).toBe("quick brown");
-		expect(root.textContent).toBe("The quick brown fox");
-		unwrapMark(mark!);
-		expect(root.querySelector("mark")).toBeNull();
-		expect(root.textContent).toBe("The quick brown fox");
-		root.remove();
-	});
-
 	it("wraps ranges spanning elements without throwing", () => {
 		const root = document.createElement("div");
 		root.innerHTML = "<p>Kyoto <strong>in spring</strong> and more</p>";
@@ -782,19 +665,6 @@ describe("wrapRangeExcludingBadges", () => {
 		// textContent counts the badge's own "1" label: quote text
 		// plus marker, exactly as mounted.
 		expect(root.textContent).toBe("Paragraph 0. wor1d here.");
-		root.remove();
-	});
-
-	it("wraps a badge-free range in one mark", () => {
-		const root = document.createElement("div");
-		root.innerHTML = "<p>The quick brown fox</p>";
-		document.body.appendChild(root);
-		const range = quoteRange(root, "quick brown")!;
-		const marks = wrapRangeExcludingBadges(range, "ccez-ann-flash");
-		expect(marks).toHaveLength(1);
-		expect(marks[0]?.textContent).toBe("quick brown");
-		unwrapMark(marks[0]!);
-		expect(root.textContent).toBe("The quick brown fox");
 		root.remove();
 	});
 

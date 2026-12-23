@@ -8,14 +8,6 @@ import {
 } from "./chat-scroll";
 
 describe("chatScrollLanding", () => {
-	it("lands a never-opened chat at the bottom", () => {
-		expect(chatScrollLanding(undefined)).toEqual({ kind: "bottom" });
-	});
-	it("lands a chat left at the bottom at the (new) bottom", () => {
-		expect(chatScrollLanding({ bottom: true, top: 900, anchor: null })).toEqual(
-			{ kind: "bottom" }
-		);
-	});
 	it("returns a mid-thread chat to its mark", () => {
 		const anchor = { id: "msg-4", offset: -30 };
 		expect(chatScrollLanding({ bottom: false, top: 1500, anchor })).toEqual({

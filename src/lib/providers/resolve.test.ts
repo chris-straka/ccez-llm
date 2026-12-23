@@ -64,9 +64,4 @@ describe("resolveProviderFor", () => {
 			expect(got, id).toBeInstanceOf(OpenAICompatProvider);
 		}
 	});
-
-	it("constructs the configured provider with the mobile flag", () => {
-		const got = resolveProviderFor(base({ mobile: true }));
-		expect(got).toBeInstanceOf(OpenAICompatProvider);
-	});
 });

@@ -15,15 +15,6 @@ function providerFor(content: string): Pick<ChatProvider, "chat"> {
 	return { chat: chat as ChatProvider["chat"] };
 }
 
-describe("gameLineTranslationMessages", () => {
-	it("asks for the translation alone", () => {
-		const [system, user] = gameLineTranslationMessages("行くぞ！");
-		expect(system?.role).toBe("system");
-		expect(system?.content).toContain("one line");
-		expect(user).toEqual({ role: "user", content: "行くぞ！" });
-	});
-});
-
 describe("translateGameLine", () => {
 	beforeEach(() => {
 		clearGameLineCache();

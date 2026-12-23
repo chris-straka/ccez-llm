@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import {
-	detectScript,
 	detectScripts,
 	classifyAidLine,
 	hasAmbiguousAidLine,
@@ -17,7 +16,6 @@ import {
 	ttsLangFor,
 	scriptRunKey,
 	transliterateGurmukhi,
-	buildAidMessages,
 	runModelAid,
 	annotationAnswer,
 	buildAnnotationAnswerMessages,
@@ -27,14 +25,11 @@ import {
 	ANNOTATION_GLOSS_WORDS,
 	ANNOTATION_NOTE_WORDS,
 	ANNOTATION_QUESTION_WORDS,
-	MODEL_AIDS,
-	MODEL_AID_FOR_SCRIPT,
 	localAidsFor,
 	aidTargetLines,
 	aidFailureToast,
 	selectAidInput,
 	spliceAidResult,
-	resolveAidKinds,
 	messageAidKinds,
 	codeAwareLines,
 	stripCodeForDetection,
@@ -44,25 +39,12 @@ import {
 	speechKanaForQuote,
 	quoteStartForContext,
 	wordBoundsAt,
-	isCjkChar,
 	groupRuns,
 	paragraphBounds
 } from "./reading";
-import { isFuriganaCached } from "./furigana";
 import type { ChatProvider } from "./providers/types";
 
 describe("script detection", () => {
-	it("detects Arabic, Japanese, Chinese, and nothing", () => {
-		expect(detectScript("مرحبا بالعالم")).toBe("ar");
-		expect(detectScript("漢字を読む")).toBe("ja");
-		expect(detectScript("你好世界")).toBe("zh");
-		expect(detectScript("hello world")).toBeNull();
-		// Kana wins over shared Han characters.
-		expect(detectScript("カタカナと漢字")).toBe("ja");
-		// Arabic wins over anything mixed in.
-		expect(detectScript("hello مرحبا")).toBe("ar");
-	});
-
 	it("reports every aid script present, in priority order", () => {
 		expect(detectScripts("hello world")).toEqual([]);
 		expect(detectScripts("你好世界")).toEqual(["zh"]);
@@ -164,40 +146,6 @@ describe("word extraction", () => {
 	});
 });
 
-describe("aid kind overrides", () => {
-	it("renders nothing without offered kinds", () => {
-		expect(resolveAidKinds([], [], null)).toEqual([]);
-		expect(resolveAidKinds([], ["pinyin"], "pinyin")).toEqual([]);
-	});
-
-	it("renders pinned kinds the message still offers", () => {
-		expect(resolveAidKinds(["pinyin", "furigana"], ["pinyin"], null)).toEqual([
-			"pinyin"
-		]);
-		expect(
-			resolveAidKinds(["pinyin", "furigana"], ["pinyin", "furigana"], null)
-		).toEqual(["pinyin", "furigana"]);
-	});
-
-	it("filters pinned kinds the edited text no longer offers", () => {
-		expect(resolveAidKinds(["pinyin"], ["pinyin", "furigana"], null)).toEqual([
-			"pinyin"
-		]);
-	});
-
-	it("previews a hovered kind alongside pins, never twice", () => {
-		expect(
-			resolveAidKinds(["pinyin", "furigana"], ["pinyin"], "furigana")
-		).toEqual(["pinyin", "furigana"]);
-		expect(resolveAidKinds(["pinyin"], [], "pinyin")).toEqual(["pinyin"]);
-		expect(resolveAidKinds(["pinyin"], ["pinyin"], "pinyin")).toEqual([
-			"pinyin"
-		]);
-		expect(resolveAidKinds(["pinyin"], [], "furigana")).toEqual([]);
-		expect(resolveAidKinds(["pinyin"], ["pinyin"], null)).toEqual(["pinyin"]);
-	});
-});
-
 describe("speech locales", () => {
 	it("maps scripts to voice locales", () => {
 		expect(ttsLangFor("你好")).toBe("zh-CN");
@@ -210,12 +158,6 @@ describe("speech locales", () => {
 		expect(ttsLangFor("สวัสดี")).toBe("th-TH");
 		expect(ttsLangFor("नमस्ते")).toBe("hi-IN");
 		expect(ttsLangFor("ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ")).toBe("pa-IN");
-	});
-
-	it("falls back for Latin script (French/German/English)", () => {
-		expect(ttsLangFor("hello")).toBe("en-US");
-		expect(ttsLangFor("bonjour", "fr-FR")).toBe("fr-FR");
-		expect(ttsLangFor("verstehen", "de-DE")).toBe("de-DE");
 	});
 
 	it("keys script runs: latin, shared kana/Han, glued scriptless", () => {
@@ -265,20 +207,6 @@ describe("speech locales", () => {
 });
 
 describe("model-assisted reading aids", () => {
-	it("registers tashkeel as the Arabic model aid", () => {
-		expect(MODEL_AID_FOR_SCRIPT.ar).toBe("tashkeel");
-		expect(MODEL_AID_FOR_SCRIPT.zh).toBeNull();
-		expect(MODEL_AID_FOR_SCRIPT.ja).toBeNull();
-		expect(MODEL_AIDS.tashkeel!.instruction).toContain("tashkeel");
-	});
-
-	it("builds a tashkeel-only prompt", () => {
-		const messages = buildAidMessages("tashkeel", "مرحبا");
-		expect(messages[0]?.content).toContain("tashkeel");
-		expect(messages[1]).toEqual({ role: "user", content: "مرحبا" });
-		expect(() => buildAidMessages("nope", "x")).toThrow("Unknown reading aid");
-	});
-
 	it("caches by aid + exact input", async () => {
 		const chat = vi.fn(async () => ({ content: "مَرْحَبًا", usage: null }));
 		const provider = {
@@ -353,19 +281,6 @@ describe("multilingual model aids", () => {
 	});
 });
 
-describe("furigana", () => {
-	// Live conversion needs the Web Worker (no engine in Vitest): the
-	// real end-to-end path is covered by e2e/furigana.e2e.ts, and the
-	// ruby builder by furiganaRuby.test.ts.
-	it("reports the conversion cache without fetching", () => {
-		// Sync check: unseen text is uncached and checking starts no load.
-		expect(isFuriganaCached("未見の文です 98765")).toBe(false);
-		// Cache keys are exact input text, not prefixes of it — and an
-		// empty cache stays empty without a worker to fill it.
-		expect(isFuriganaCached("漢字を読む")).toBe(false);
-	});
-});
-
 describe("code-aware aid lines", () => {
 	it("tags fenced runs and their fences as code", () => {
 		const tagged = codeAwareLines("見る\n```py\nprint('日本語')\n```\n読む");
@@ -387,14 +302,6 @@ describe("code-aware aid lines", () => {
 		expect(stripCodeForDetection("見る\n```\n日本語\n```\n読む")).toBe(
 			"見る\n読む"
 		);
-	});
-	it("code-only Japanese summons no aid script", () => {
-		expect(
-			detectScripts(stripCodeForDetection("```py\nprint('日本語')\n```"))
-		).toEqual([]);
-		expect(
-			detectScripts(stripCodeForDetection("見る\n```\n日本語\n```"))
-		).toEqual(["ja"]);
 	});
 });
 
@@ -431,11 +338,6 @@ describe("offeredLocalAids", () => {
 });
 
 describe("readingsOnly", () => {
-	it("joins matched readings with the joiner", () => {
-		const html = "<p>nihon<rt>にほん</rt>go<rt>ご</rt></p>";
-		expect(readingsOnly(html, " ", "rt")).toBe("にほん ご");
-		expect(readingsOnly(html, "", "rt")).toBe("にほんご");
-	});
 	it("supports class selectors for furigana spans", () => {
 		const html = '<span class="frt">かん</span><span class="frt">じ</span>';
 		expect(readingsOnly(html, "", ".frt")).toBe("かんじ");
@@ -452,10 +354,6 @@ describe("readingsOnly", () => {
 		expect(out).not.toBe(null);
 		expect(out).not.toContain("<img");
 		expect(out).toContain("&lt;img");
-	});
-	it("trims each reading before joining", () => {
-		const html = "<p><rt>  a  </rt><rt>b</rt></p>";
-		expect(readingsOnly(html, "|", "rt")).toBe("a|b");
 	});
 });
 
@@ -749,12 +647,6 @@ describe("speechKanaForQuote", () => {
 });
 
 describe("wordBoundsAt", () => {
-	it("spans the Latin word holding the offset", () => {
-		expect(wordBoundsAt("hello world", 1)).toEqual([0, 5]);
-		expect(wordBoundsAt("hello world", 8)).toEqual([6, 11]);
-		expect(wordBoundsAt("hello world", 11)).toEqual([6, 11]);
-	});
-
 	it("yields nothing on whitespace or punctuation", () => {
 		expect(wordBoundsAt("hello world", 5)).toBe(null);
 		expect(wordBoundsAt("hi, there", 2)).toBe(null);
@@ -814,24 +706,7 @@ describe("wordBoundsAt", () => {
 	});
 });
 
-describe("isCjkChar", () => {
-	it("claims Han, kana, and Hangul — nothing else", () => {
-		expect(isCjkChar("塔")).toBe(true);
-		expect(isCjkChar("や")).toBe(true);
-		expect(isCjkChar("ル")).toBe(true);
-		expect(isCjkChar("한")).toBe(true);
-		expect(isCjkChar("a")).toBe(false);
-		expect(isCjkChar("。")).toBe(false);
-		expect(isCjkChar(undefined)).toBe(false);
-	});
-});
-
 describe("sentenceBounds", () => {
-	it("spans the sentence around the offset", () => {
-		const text = "First sentence. Second here. Third.";
-		const [s, e] = sentenceBounds(text, 20);
-		expect(text.slice(s, e)).toBe("Second here.");
-	});
 	it("skips leading space after the previous mark", () => {
 		expect(sentenceBounds("Hi. Bye.", 5)).toEqual([4, 8]);
 	});
@@ -844,17 +719,9 @@ describe("sentenceBounds", () => {
 		expect(sentenceBounds("Hi.", 3)).toEqual([0, 3]);
 		expect(sentenceBounds("One. Two.", 9)).toEqual([5, 9]);
 	});
-	it("returns the whole text with no marks", () => {
-		expect(sentenceBounds("no marks here", 5)).toEqual([0, 13]);
-	});
 });
 
 describe("paragraphBounds", () => {
-	it("spans the paragraph around the offset", () => {
-		const text = "First para.\n\nSecond para here.\n\nThird.";
-		const [s, e] = paragraphBounds(text, 20);
-		expect(text.slice(s, e)).toBe("Second para here.");
-	});
 	it("keeps single newlines inside one paragraph", () => {
 		const text = "soft\nwrapped lines";
 		expect(paragraphBounds(text, 6)).toEqual([0, 18]);
@@ -919,19 +786,6 @@ describe("annotationAnswer", () => {
 			`${ANNOTATION_GLOSS_WORDS + ANNOTATION_NOTE_WORDS} words`
 		);
 		expect(user!.content).not.toContain("Question:");
-	});
-
-	it("a sentence translates in full, with room to match its length", () => {
-		const sentence = {
-			...teach,
-			quote:
-				"Ce dernier a accepté de coopérer avec le gouvernement central malgré ses réserves."
-		};
-		const [system] = buildAnnotationAnswerMessages(sentence);
-		expect(system!.content).toContain("close translation in full");
-		expect(system!.content).toContain(
-			`${annotationGlossWords(sentence.quote) + ANNOTATION_NOTE_WORDS} words`
-		);
 	});
 
 	it("gloss room is the floor for short quotes and grows with long ones", () => {

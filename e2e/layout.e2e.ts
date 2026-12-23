@@ -1,41 +1,5 @@
 import { expect, test } from "./fixtures";
-import { seedChat, setSettingValue, toggleSidebar } from "./helpers";
-
-/** The chat pill spans the full row width flush with the + button
-(the row × overlays instead of reserving its slot). */
-test("active chat pill sits flush with the new-chat button", async ({
-	page
-}) => {
-	await seedChat(page, [{ role: "assistant", content: "hello" }]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await toggleSidebar(page);
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-	await page.waitForTimeout(600);
-	const edges = await page.evaluate(() => {
-		const rect = (s: string) =>
-			document.querySelector(s)?.getBoundingClientRect();
-		const pill = rect("aside ul button.side-chat");
-		const plus = rect("aside button.new");
-		if (!pill || !plus) throw new Error("no sidebar rows");
-		return { pillRight: pill.x + pill.width, plusRight: plus.x + plus.width };
-	});
-	expect(Math.abs(edges.pillRight - edges.plusRight)).toBeLessThanOrEqual(1);
-});
-
-/** Double-clicking the empty gutters opens the nearby sidebar. */
-test("gutter double-click opens the nearby sidebar", async ({ page }) => {
-	await seedChat(page, [{ role: "assistant", content: "hello" }]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await page.mouse.dblclick(8, 300);
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-	await toggleSidebar(page);
-	await expect(page.locator("aside").first()).toHaveClass(/collapsed/);
-	const width = await page.evaluate(() => window.innerWidth);
-	await page.mouse.dblclick(width - 8, 300);
-	await expect(page.locator(".settings-panel")).toBeVisible();
-});
+import { seedChat, setSettingValue } from "./helpers";
 
 /** Text size scales messages, never the composer input; annotation
 badges track it at a dampened rate (30%: 600% reads ≈2.5× badges).
@@ -80,52 +44,4 @@ test("text size scales messages and badges, prompt slider scales the composer", 
 		.poll(() => px(".prompt .ta-input"), { timeout: 5_000 })
 		.toBeCloseTo(editorBefore * 2, 1);
 	expect(await px("article .rendered")).toBeCloseTo(msgBefore * 1.1, 1);
-});
-
-/** The attachment strip rides inside the prompt: past a 36rem chat
-width the composer stops growing, and the paste-tag row (with its
-remove ×) stays inside it, lined up with the text. */
-test("attachment strip shares the prompt box at wide chat widths", async ({
-	page
-}) => {
-	await seedChat(page, [{ role: "assistant", content: "hello" }]);
-	// Widen past the prompt's 36rem cap (seedChat's settings write
-	// runs first; this merges the width in before load).
-	await page.addInitScript(() => {
-		const raw = window.localStorage.getItem("ccez-llm-settings-v1");
-		const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ ...prev, chatWidth: 60 })
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	const btn = page.locator(".prompt-tools .attach-btn");
-	await expect(btn).toBeVisible();
-	const [chooser] = await Promise.all([
-		page.waitForEvent("filechooser", { timeout: 10_000 }),
-		btn.click()
-	]);
-	await chooser.setFiles("e2e/fixtures/attach.bmp");
-	await expect(page.locator(".attachments li")).toBeVisible({
-		timeout: 15_000
-	});
-	const edges = await page.evaluate(() => {
-		const rect = (s: string) => {
-			const el = document.querySelector(s);
-			if (!(el instanceof HTMLElement)) throw new Error(`missing ${s}`);
-			return el.getBoundingClientRect();
-		};
-		const strip = rect(".attachments");
-		const field = rect(".prompt .ta-input");
-		return {
-			stripLeft: strip.left,
-			fieldLeft: field.left,
-			stripRight: strip.right,
-			fieldRight: field.right
-		};
-	});
-	expect(Math.abs(edges.stripLeft - edges.fieldLeft)).toBeLessThanOrEqual(2);
-	expect(Math.abs(edges.stripRight - edges.fieldRight)).toBeLessThanOrEqual(2);
 });

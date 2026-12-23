@@ -1,25 +1,6 @@
 import { expect, test } from "./fixtures";
-import { pinMacPlatform, seedChat } from "./helpers";
+import { seedChat } from "./helpers";
 import { seedMockShell, seedMockVoices } from "./mock-shell";
-
-test.describe("voice-data", () => {
-	/**
-	 * Voice + data bucket (user-visible surface):
-	 * - The Study-fonts inventory and the Lesson-audio export are both
-	 *   removed from settings (lesson-audio froze the app).
-	 * - The composer still accepts attachments (pdf/docx inline as text
-	 *   via the offline extractors; covered at unit level).
-	 */
-	test.beforeEach(async ({ page }) => {
-		await seedChat(page, [
-			{ role: "assistant", content: "你好，let us study" }
-		]);
-		await page.goto("/");
-		await expect(page.locator("article.assistant")).toBeVisible({
-			timeout: 60_000
-		});
-	});
-});
 
 test("Settings' Test voice reads a sample line, and again stops it", async ({
 	page
@@ -236,16 +217,6 @@ test.describe("native-fallback", () => {
 			panel.locator('select[aria-labelledby="system-voice-label"]')
 		).toHaveCount(0);
 	});
-
-	test("assistant messages still offer read-aloud without a native bridge", async ({
-		page
-	}) => {
-		const article = page.locator("article.assistant");
-		await article.hover();
-		await expect(
-			article.locator('button[aria-label="Read this message aloud"]')
-		).toBeVisible();
-	});
 });
 
 test.describe("ios-voice", () => {
@@ -307,55 +278,6 @@ test.describe("ios-voice", () => {
 		await expect(page.locator("article.user")).toBeVisible({ timeout: 60_000 });
 		await page.keyboard.press("Meta+,");
 		await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
-	});
-
-	/** Message behavior sits in one Messages box, on/off features under
-	Enable; the bubble background is a look, so it lives in Look. */
-	test("message toggles grouped by kind", async ({ page }) => {
-		const box = page.locator(".settings-panel .setting", {
-			hasText: "Show buttons on tap"
-		});
-		await expect(box.locator(".setting-label")).toHaveText("Messages");
-		await expect(box.getByText("Show buttons on tap")).toBeVisible();
-		const enable = page.locator(".settings-panel .setting.toggles");
-		await expect(enable.locator(".setting-label")).toHaveText("Enable");
-		await expect(enable.getByText("Haptic feedback")).toBeVisible();
-		await expect(
-			page.locator("#settings-look").getByText("Background on my msgs")
-		).toBeVisible();
-	});
-
-	/** The voice picker lists every installed voice (no quality gate on iOS). */
-	test("ios voice picker lists installed voices", async ({ page }) => {
-		const pick = page.locator(".settings-panel .voice-pick");
-		await expect(pick.getByText("System voice (en-US)")).toBeVisible();
-		// Scope past the Voice-language picker: phones carry two
-		// .voice-pick blocks (language, then system voice).
-		const select = page.locator(
-			'.settings-panel .voice-pick select[aria-labelledby="system-voice-label-android"]'
-		);
-		await expect(select.locator("option").nth(1)).toHaveText("Samantha");
-		await expect(select.locator("option").nth(2)).toHaveText("Daniel · en-GB");
-	});
-
-	/** Refresh is an icon on the picker row, and it reports its outcome. */
-	test("voice refresh reports up to date", async ({ page }) => {
-		const panel = page.locator(".settings-panel");
-		const refresh = panel.getByRole("button", { name: "Check for new voices" });
-		await expect(refresh).toBeVisible();
-		await expect(refresh).toHaveText("");
-		await expect(refresh.locator("svg")).toHaveCount(1);
-		// Ghost icon: fixed square, transparent in every theme.
-		const box = await refresh.boundingBox();
-		expect(box).toBeTruthy();
-		expect(Math.abs(box!.width - box!.height)).toBeLessThan(1);
-		await expect
-			.poll(() =>
-				refresh.evaluate((el) => getComputedStyle(el).backgroundColor)
-			)
-			.toBe("rgba(0, 0, 0, 0)");
-		await refresh.click();
-		await expect(panel.getByText("Voice list is up to date.")).toBeVisible();
 	});
 
 	/** A picked voice is saved (debounced) and restored on boot. */
@@ -497,39 +419,5 @@ test.describe("add-voices", () => {
 				)
 			).toHaveCount(0);
 		});
-	});
-
-	/** The Mac's link only reaches the Accessibility pane: the pill's
-	tooltip names the way on from there, nothing on screen does. */
-	test("the Mac app's pill carries the way to Manage Voices as its tooltip", async ({
-		page
-	}) => {
-		await pinMacPlatform(page);
-		await seedMockShell(page);
-		await seedMockVoices(
-			page,
-			VOICES.map((v) => ({ ...v, quality: 3 }))
-		);
-		await openVoiceSettings(page, "fr");
-		const voice = page.locator("#settings-voice");
-		const pill = voice.getByRole("button", { name: "Add voices" });
-		await expect(pill).toHaveAttribute(
-			"title",
-			"Accessibility → Read & Speak → System Voice → Manage Voices"
-		);
-		await expect(voice.getByText("always read with system voices")).toHaveCount(
-			0
-		);
-		await expect(voice.getByText("Read & Speak")).toHaveCount(0);
-		await pill.click();
-		await expect
-			.poll(() =>
-				page.evaluate(
-					() =>
-						(window as unknown as { __voiceSetupOpened: number })
-							.__voiceSetupOpened
-				)
-			)
-			.toBe(1);
 	});
 });

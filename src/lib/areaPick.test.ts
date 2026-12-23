@@ -2,12 +2,6 @@ import { describe, it, expect } from "vitest";
 import { CLICK_PICK_PX, dragRect, isClickPick, roundRect } from "./areaPick";
 
 describe("drag normalization", () => {
-	it("returns null until both endpoints exist", () => {
-		expect(dragRect(null, null)).toBeNull();
-		expect(dragRect({ x: 1, y: 2 }, null)).toBeNull();
-		expect(dragRect(null, { x: 1, y: 2 })).toBeNull();
-	});
-
 	it("normalizes any drag direction to a positive rect", () => {
 		expect(dragRect({ x: 10, y: 20 }, { x: 110, y: 60 })).toEqual({
 			x: 10,

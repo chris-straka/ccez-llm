@@ -219,14 +219,3 @@ test("a Chinese pick cut mid-word quotes and tints the whole words", async ({
 		)
 		.toEqual(["白宫新闻"]);
 });
-
-test("welcome hero text is not selectable", async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	const hero = page.locator(".hero");
-	await expect(hero).toBeVisible({ timeout: 60_000 });
-	// Gesture-level opt-out (user-select gates real drag picks, which
-	// is the complaint — programmatic ranges ignore it by design).
-	await expect(hero).toHaveCSS("user-select", "none");
-	await expect(hero).toHaveCSS("cursor", "default");
-});

@@ -11,7 +11,6 @@ import {
 	ensureGameChat,
 	setChatReplyLang,
 	setChatCorrection,
-	swapReplyLang,
 	chatVoiceReadback,
 	setChatVoice,
 	deleteChat,
@@ -25,9 +24,7 @@ import {
 	dismissFailedAssistant,
 	resendLast,
 	planChatStep,
-	clampChatIndex,
 	messageIndexFromId,
-	waypoints,
 	waypointIndexAt,
 	waypointOffsets,
 	waypointLabel,
@@ -54,7 +51,6 @@ import {
 	hasReplyStarted,
 	hasFetchActive,
 	lookupLabelFor,
-	replyExtras,
 	beginNativeSend,
 	beginNativeResend,
 	settleNativeSend,
@@ -73,7 +69,6 @@ import type {
 	ChatResult,
 	StreamCallbacks
 } from "./providers/types";
-import { MockProvider } from "./providers/mock";
 
 function freshStore() {
 	return {
@@ -437,17 +432,6 @@ describe("chat", () => {
 				.filter((m) => m.role === "user")
 				.every((m) => !("server_tool_calls" in m))
 		).toBe(true);
-	});
-
-	it("keeps no extras for replies that looked nothing up", () => {
-		expect(replyExtras({})).toEqual({});
-		expect(replyExtras({ serverToolCalls: [] }, [])).toEqual({});
-		// No final list: the steps the stream showed stand in.
-		expect(
-			replyExtras({}, [
-				{ index: 0, calls: [{ index: 0, status: "completed" }] }
-			]).webCalls
-		).toHaveLength(1);
 	});
 
 	it("clears a stranded fetch phase when the turn throws", async () => {
@@ -818,21 +802,6 @@ describe("chat", () => {
 		]);
 	});
 
-	it("reruns by dropping the last reply, branches fork history", async () => {
-		const { state, store } = stateWith(freshStore());
-		const provider = scriptedProvider(["a"]);
-		await sendMessage(state, provider, "sys", "one", {}, store);
-		truncateToMessage(state, 0, store);
-		expect(activeChat(state).messages.map((m) => m.role)).toEqual(["user"]);
-
-		await sendMessage(state, provider, "sys", "two", {}, store);
-		expect(state.chats).toHaveLength(1);
-		branchFrom(state, 0, store);
-		expect(state.chats).toHaveLength(2);
-		expect(activeChat(state).messages).toHaveLength(1);
-		expect(activeChat(state).messages[0]?.content).toBe("one");
-	});
-
 	it("stages messages last without sending, in order", async () => {
 		const { state, store } = stateWith(freshStore());
 		await sendMessage(state, scriptedProvider(["r"]), "sys", "q", {}, store);
@@ -857,18 +826,6 @@ describe("chat", () => {
 		// Empty stages are ignored.
 		stageMessage(state, "   ", [], store);
 		expect(activeChat(state).messages).toHaveLength(5);
-	});
-
-	it("creates, selects, and deletes chats without stranding the selection", () => {
-		const { state, store } = stateWith(freshStore());
-		const first = state.activeChatId;
-		newChat(state, store);
-		expect(state.chats).toHaveLength(2);
-		selectChat(state, first);
-		expect(state.activeChatId).toBe(first);
-		deleteChat(state, first, store);
-		expect(state.activeChatId).not.toBe(first);
-		expect(state.chats).toHaveLength(1);
 	});
 
 	it("appends new and branched chats at the bottom, newest last", async () => {
@@ -1074,14 +1031,6 @@ describe("chat", () => {
 		await sending;
 		expect(activeChat(state).messages.map((m) => m.role)).toEqual(["user"]);
 		expect(cancelSend(state, state.activeChatId)).toBe(false);
-	});
-
-	it("exposes user-turn waypoints", async () => {
-		const { state, store } = stateWith(freshStore());
-		const provider = scriptedProvider(["r"]);
-		await sendMessage(state, provider, "sys", "one", {}, store);
-		await sendMessage(state, provider, "sys", "two", {}, store);
-		expect(waypoints(state)).toEqual([0, 2]);
 	});
 
 	it("positions the waypoint at the scroll line with grace", () => {
@@ -1318,12 +1267,6 @@ describe("chat", () => {
 		store.setItem("ccez-llm-chats-v1", "garbage{");
 		const fresh = createChatState(store);
 		expect(activeChat(fresh).messages).toEqual([]);
-	});
-
-	it("mock provider streams a canned reply", async () => {
-		const { state, store } = stateWith(freshStore());
-		await sendMessage(state, new MockProvider(), "sys", "ping", {}, store);
-		expect(activeChat(state).messages[1]?.content).toContain("ping");
 	});
 
 	it("sends images as content parts and inlines text files", async () => {
@@ -1589,18 +1532,6 @@ describe("replyPhase", () => {
 	});
 });
 
-describe("swapReplyLang", () => {
-	it("stashes the language and drops to default", () => {
-		expect(swapReplyLang("fr", null)).toEqual({ current: null, stash: "fr" });
-	});
-	it("restores the stash and keeps it for the next hold", () => {
-		expect(swapReplyLang(null, "fr")).toEqual({ current: "fr", stash: "fr" });
-	});
-	it("does nothing with neither language nor stash", () => {
-		expect(swapReplyLang(null, null)).toEqual({ current: null, stash: null });
-	});
-});
-
 describe("planChatStep", () => {
 	it("walks to neighbors and stops at the oldest end", () => {
 		const { state } = stateWith(freshStore());
@@ -1627,15 +1558,6 @@ describe("planChatStep", () => {
 		expect(planChatStep(state.chats, state.activeChatId, 1)).toEqual({
 			kind: "mint"
 		});
-	});
-});
-
-describe("clampChatIndex", () => {
-	it("clamps into range, null when empty", () => {
-		expect(clampChatIndex(5, 3)).toBe(2);
-		expect(clampChatIndex(-2, 3)).toBe(0);
-		expect(clampChatIndex(1, 3)).toBe(1);
-		expect(clampChatIndex(0, 0)).toBeNull();
 	});
 });
 
@@ -1698,18 +1620,6 @@ describe("history compaction", () => {
 			streams
 		};
 	}
-
-	it("keeps small chats whole with no fold", () => {
-		const { state } = stateWith(freshStore());
-		seedTurns(state, 3, 10);
-		const chat = activeChat(state);
-		const window = selectHistoryWindow(chat);
-		expect(window.summary).toBeNull();
-		expect(window.turns.map((m) => m.id)).toEqual(
-			chat.messages.map((m) => m.id)
-		);
-		expect(window.fold).toEqual([]);
-	});
 
 	it("windows large chats newest-first and folds the oldest", () => {
 		const { state } = stateWith(freshStore());

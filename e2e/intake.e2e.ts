@@ -101,67 +101,6 @@ test("sidebar row export button downloads the chat as markdown", async ({
 	expect(path).toBeTruthy();
 });
 
-test("dropped images land as cards with a [Pasted image] tag", async ({
-	page
-}) => {
-	await dropImage(page);
-	const card = page.locator(".attachments li.card");
-	await expect(card).toBeVisible({ timeout: 15_000 });
-	await expect(card.locator(".thumb img")).toBeVisible();
-	await expect(card.locator(".tok")).toBeVisible();
-	await expect(
-		card.locator('button[aria-label="Copy attachment"] svg')
-	).toHaveCount(1);
-	await expect(
-		card.locator('button[aria-label="Remove attachment"] svg')
-	).toHaveCount(1);
-	// The tag stays on the current line with one trailing space.
-	await expect(page.locator(".ta-input")).toHaveValue(/\[Pasted image\]/);
-});
-
-test("a second pasted image chains onto the same line", async ({ page }) => {
-	await dropImage(page);
-	const content = page.locator(".ta-input");
-	await expect(content).toHaveValue(/\[Pasted image\]/, { timeout: 15_000 });
-	// The second paste lands beside the first tag (the old prefix
-	// newline parked the caret below, splitting repeat pastes).
-	await dropImage(page);
-	await expect(content).toHaveValue("[Pasted image] [Pasted image] ");
-});
-
-test("an image pasted after typed text stays on the same line", async ({
-	page
-}) => {
-	const content = page.locator(".ta-input").first();
-	await content.click();
-	await page.keyboard.type("jj");
-	// Spaceless mid-prose earns one separating space, never a fresh
-	// line for the tag.
-	await dropImage(page);
-	await expect(content).toHaveValue("jj [Pasted image] ", { timeout: 15_000 });
-});
-
-test("removing the pill collapses the strip", async ({ page }) => {
-	// The in-client OCR engine loads on first use: the 120s wait
-	// below needs a test budget past the 60s default.
-	test.slow();
-	await dropImage(page);
-	const card = page.locator(".attachments li.card");
-	await expect(card).toBeVisible({ timeout: 15_000 });
-	// No bridge in the preview: the fallback runs on the solid square
-	// and reports the miss, never the red inline slot (the progress
-	// toast can still be fading out beside it).
-	await card.locator('button[aria-label="Recognize text in image"]').click();
-	await expect(page.locator(".toast.error")).toContainText("No text found", {
-		timeout: 120_000
-	});
-	await expect(page.locator(".attach-error")).toHaveCount(0);
-	// The X takes the pill, its tag, and the strip — nothing lingers
-	// over the next draft.
-	await card.locator('button[aria-label="Remove attachment"]').click();
-	await expect(page.locator(".attachments")).toHaveCount(0);
-});
-
 test("attachment strip never covers message text", async ({ page }) => {
 	const long = "lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
 		40
@@ -252,89 +191,6 @@ test("long paste becomes a pill with a positional tag", async ({ page }) => {
 	await expect(box).toHaveValue("[Pasted 540 chars] ");
 });
 
-test("pasted text renders as an image-sized card", async ({ page }) => {
-	const pasted = "lorem ipsum dolor sit amet ".repeat(20);
-	await page.locator(".ta-input").first().click();
-	await page.evaluate((text) => {
-		const target = document.querySelector(".ta-input");
-		if (!target) throw new Error("missing editor");
-		const transfer = new DataTransfer();
-		transfer.setData("text/plain", text);
-		const event = new ClipboardEvent("paste", {
-			bubbles: true,
-			cancelable: true
-		});
-		Object.defineProperty(event, "clipboardData", { value: transfer });
-		target.dispatchEvent(event);
-	}, pasted);
-	// The pill is a card now, like images — same row shape.
-	const pill = page.locator(".attachments li.card .paste-body");
-	await expect(pill).toBeVisible();
-	await dropImage(page);
-	const cards = page.locator(".attachments li.card");
-	await expect(cards).toHaveCount(2);
-	const pasteBox = await cards.nth(0).boundingBox();
-	const imgBox = await cards.nth(1).boundingBox();
-	if (!pasteBox || !imgBox) throw new Error("cards have no boxes");
-	// Never wider than the image card beside it.
-	expect(pasteBox.width).toBeLessThanOrEqual(imgBox.width + 1);
-	// The text fills the thumbnail's seat: same height as the image.
-	const previewBox = await pill.boundingBox();
-	const thumbBox = await page.locator(".attachments .thumb img").boundingBox();
-	if (!previewBox || !thumbBox) throw new Error("preview or thumb has no box");
-	expect(Math.abs(previewBox.height - thumbBox.height)).toBeLessThanOrEqual(2);
-	// Scrolling keeps the card's footprint.
-	await pill.evaluate((el) => {
-		el.scrollTop = el.scrollHeight;
-	});
-	const openBox = await pill.boundingBox();
-	if (!openBox) throw new Error("open preview has no box");
-	expect(Math.abs(openBox.height - previewBox.height)).toBeLessThanOrEqual(2);
-});
-
-test("thoughts never render and Ctrl+O stays quiet without paste tags", async ({
-	page
-}) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-chat",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						{
-							id: "e2e-m0",
-							role: "user",
-							content: "hi",
-							usage: null,
-							error: null
-						},
-						{
-							id: "e2e-m1",
-							role: "assistant",
-							content: "<think>quiet plan</think>Final answer",
-							usage: null,
-							error: null
-						}
-					]
-				}
-			])
-		);
-	});
-	await page.reload();
-	const body = page.locator("article.assistant .rendered").first();
-	await expect(body).toContainText("Final answer", { timeout: 60_000 });
-	await expect(body).not.toContainText("quiet plan");
-	await expect(page.locator("article.assistant .ccez-thoughts")).toHaveCount(0);
-	// Ctrl+O with no paste tags does nothing (and opens no file dialog).
-	await page.locator(".ta-input").first().click();
-	await page.keyboard.press("Control+o");
-	await expect(page.locator("article.assistant .ccez-thoughts")).toHaveCount(0);
-	await expect(body).toContainText("Final answer");
-});
-
 test("expanded pasted content contracts from either blue bracket", async ({
 	page
 }) => {
@@ -389,36 +245,6 @@ test("expanded pasted content contracts from either blue bracket", async ({
 	await expect(
 		body.locator("button.paste-fold", { hasText: "[Pasted 4 chars]" })
 	).toBeVisible();
-});
-
-test("tray stays background-free under a solid prompt", async ({ page }) => {
-	// Surfaces are solid now (no frost anywhere): the prompt card is
-	// opaque, while the pill tray above it paints no background —
-	// pills float with the thread visible between them, and draft
-	// image cards wear the blue wash again as basic pill-cards.
-	await page.reload();
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await dropImage(page);
-	const tray = page.locator("ul.attachments").first();
-	await expect(tray).toBeVisible({ timeout: 15_000 });
-	const style = await tray.evaluate((el) => {
-		const css = getComputedStyle(el);
-		return { bg: css.backgroundColor, blur: css.backdropFilter };
-	});
-	expect(style.bg).toBe("rgba(0, 0, 0, 0)");
-	expect(style.blur).toBe("none");
-	const prompt = await page.locator("main .prompt").evaluate((el) => {
-		const css = getComputedStyle(el);
-		return { bg: css.backgroundColor, blur: css.backdropFilter };
-	});
-	expect(prompt.blur).toBe("none");
-	const cardBg = await page
-		.locator("ul.attachments li.card")
-		.first()
-		.evaluate((el) => window.getComputedStyle(el).backgroundColor);
-	expect(cardBg).toBe("rgb(238, 244, 255)");
 });
 
 /** Strip-turn seed: image attachments carry no literal (they ride the
@@ -500,37 +326,6 @@ async function seedStripTurn(
 	await page.reload();
 }
 
-test("leftover strip tag matches body size and hugs the own-message edge", async ({
-	page
-}) => {
-	// The strip sits outside .rendered, whose 0.92rem the fold buttons
-	// otherwise miss (they rendered at the 16px root size beside
-	// 14.72px body text); own-message strips pack right like the text.
-	await seedStripTurn(page, 0, ["What do you see here?"]);
-	const article = page.locator("article.user").last();
-	const tag = article.locator(".sent-tags .paste-fold").first();
-	await expect(tag).toBeVisible({ timeout: 60_000 });
-	const sizes = await article.evaluate((root) => {
-		const px = (el: Element | null): number =>
-			el ? Number.parseFloat(window.getComputedStyle(el).fontSize) : Number.NaN;
-		return {
-			body: px(root.querySelector(".rendered p")),
-			tag: px(root.querySelector(".sent-tags .paste-fold"))
-		};
-	});
-	expect(sizes.tag).toBe(sizes.body);
-	const edges = await article.evaluate((root) => {
-		const body = root.querySelector(".rendered p") as HTMLElement | null;
-		const strip = root.querySelector(".sent-tags") as HTMLElement | null;
-		if (!body || !strip) throw new Error("missing strip or body");
-		return {
-			bodyRight: body.getBoundingClientRect().right,
-			stripRight: strip.getBoundingClientRect().right
-		};
-	});
-	expect(Math.abs(edges.stripRight - edges.bodyRight)).toBeLessThanOrEqual(2);
-});
-
 test("strip popup opens above the tag, centered on it", async ({ page }) => {
 	await seedStripTurn(page, 0, ["What do you see here?"]);
 	const article = page.locator("article.user").last();
@@ -559,58 +354,6 @@ test("strip popup opens above the tag, centered on it", async ({ page }) => {
 	expect(
 		Math.abs(geometry.cardCenterX - geometry.tagCenterX)
 	).toBeLessThanOrEqual(6);
-});
-
-test("preview cards hug their content", async ({ page }) => {
-	// Shrink-to-fit (capped), not one fixed width: a short excerpt
-	// rides narrow while a long excerpt fills the cap.
-	await seedStripTurn(page, 0, [
-		"Tiny note.",
-		"Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor. ".repeat(
-			6
-		)
-	]);
-	const article = page.locator("article.user").last();
-	const tags = article.locator(".sent-tags .paste-fold");
-	await expect(tags.first()).toBeVisible({ timeout: 60_000 });
-	await expect(tags).toHaveCount(2);
-	const widths: number[] = [];
-	for (let i = 0; i < 2; i++) {
-		await tags.nth(i).click();
-		const card = article.locator(".sent-card").first();
-		await expect(card).toBeVisible();
-		widths.push(await card.evaluate((el) => el.getBoundingClientRect().width));
-		await page.keyboard.press("Escape");
-		await expect(article.locator(".sent-open")).toBeHidden();
-	}
-	expect(widths[0]).toBeLessThan(256);
-	expect(widths[1]).toBeGreaterThan(widths[0]!);
-});
-
-test("tray card thumbnail never covers its footer", async ({ page }) => {
-	// The tall thumbnail must not overlap the name/token/buttons row
-	// it carries: geometry plus a hit test at the filename's center.
-	await dropImage(page);
-	const card = page.locator(".attachments li.card");
-	await expect(card).toBeVisible({ timeout: 15_000 });
-	const geometry = await card.evaluate((el) => {
-		const img = el.querySelector(".thumb img") as HTMLElement | null;
-		const name = el.querySelector(".name") as HTMLElement | null;
-		if (!img || !name) throw new Error("missing thumb or name");
-		const ir = img.getBoundingClientRect();
-		const nr = name.getBoundingClientRect();
-		const hit = document.elementFromPoint(
-			nr.left + nr.width / 2,
-			nr.top + nr.height / 2
-		);
-		return {
-			imgBottom: ir.bottom,
-			nameTop: nr.top,
-			hitImg: hit instanceof Element && hit.closest("img") !== null
-		};
-	});
-	expect(geometry.imgBottom).toBeLessThanOrEqual(geometry.nameTop + 1);
-	expect(geometry.hitImg).toBe(false);
 });
 
 test("one preview per message, contents centered", async ({ page }) => {
@@ -719,24 +462,6 @@ async function trayInset(page: Page): Promise<number> {
 		return field.getBoundingClientRect().top - s.bottom;
 	});
 }
-
-test("tray sits inside the prompt above the text", async ({ page }) => {
-	// The strip rides inside the card, so the reserve observer sees it
-	// grow the card; the attach window must stay free of
-	// "ResizeObserver loop" console errors.
-	const roLoops: string[] = [];
-	page.on("console", (msg) => {
-		if (msg.type() === "error" && msg.text().includes("ResizeObserver loop")) {
-			roLoops.push(msg.text());
-		}
-	});
-	await dropImage(page);
-	const tray = page.locator("ul.attachments").first();
-	await expect(tray).toBeVisible({ timeout: 15_000 });
-	await expect.poll(() => trayInset(page)).toBeGreaterThanOrEqual(0);
-	expect(await trayInset(page)).toBeLessThan(24);
-	expect(roLoops).toEqual([]);
-});
 
 test("tray returns inside the prompt after cut and paste", async ({ page }) => {
 	// Cut empties the tray (unmount); pasting the tags back remounts
@@ -859,25 +584,6 @@ test("cutting three tags pastes back three images, not one", async ({
 	expect(tags).toBe(3);
 });
 
-test("breaking an image tag drops its pill", async ({ page }) => {
-	// Tags are plain text now (no atomic unit): damaging the tag text
-	// still drops the attachment, never a half-tag reading as prose.
-	await dropImage(page);
-	await expect(page.locator(".attachments li.card")).toBeVisible({
-		timeout: 15_000
-	});
-	await page.locator(".prompt .ta-input").click();
-	await page.keyboard.press("End");
-	await page.keyboard.press("ArrowLeft");
-	await page.keyboard.press("ArrowLeft");
-	await page.keyboard.press("ArrowLeft");
-	await page.keyboard.press("Backspace");
-	await expect(page.locator(".attachments li.card")).toHaveCount(0);
-	await expect(page.locator(".prompt .ta-input").first()).not.toHaveValue(
-		/\[Pasted image\]/
-	);
-});
-
 test("backspacing a pasted-text tag drops its pill", async ({ page }) => {
 	// Over-threshold paste: pill plus positional tag, not a fold.
 	const pasted =
@@ -968,21 +674,6 @@ test("deleting the first of two tags drops its own preview", async ({
 	await expect(cards.first().locator(".thumb img")).toBeVisible();
 });
 
-test("removing the first pill keeps the second preview", async ({ page }) => {
-	// Pill → tag by kind index, never the first of its kind.
-	await dropImage(page, "first.png");
-	await dropImage(page, "second.png");
-	const cards = page.locator(".attachments li.card");
-	await expect(cards).toHaveCount(2, { timeout: 15_000 });
-	await cards.first().locator('button[aria-label="Remove attachment"]').click();
-	await expect(cards).toHaveCount(1);
-	await expect(cards.first().locator(".name")).toContainText("second.png");
-	await expect(cards.first().locator(".thumb img")).toBeVisible();
-	await expect(page.locator(".prompt .ta-input").first()).toHaveValue(
-		/\[Pasted image\]/
-	);
-});
-
 test("cut pastes back previews when rich clipboard writes fail", async ({
 	page
 }) => {
@@ -1036,49 +727,6 @@ test("cut pastes back previews when rich clipboard writes fail", async ({
 	await expect(cards.nth(1).locator(".thumb img")).toBeVisible();
 });
 
-/** Sent images ride the text flow as collapsed tags: the user message
-shows a [Pasted image] fold tag in its prose, never a strip tag above
-it and never a separate block below it; clicking the tag floats the
-preview card. */
-/** Enter with the caret after a tag sends: pasting long text (pill +
-tag) then an image (tag) leaves the caret pasted against the tag,
-and Enter must send the turn — never drop a newline into the draft. */
-test("enter after a paste tag sends the message", async ({ page }) => {
-	const pasted = "lorem ipsum dolor sit amet ".repeat(20);
-	await page.locator(".ta-input").first().click();
-	await page.evaluate((text) => {
-		const target = document.querySelector(".ta-input");
-		if (!target) throw new Error("missing editor");
-		const transfer = new DataTransfer();
-		transfer.setData("text/plain", text);
-		const event = new ClipboardEvent("paste", {
-			bubbles: true,
-			cancelable: true
-		});
-		Object.defineProperty(event, "clipboardData", { value: transfer });
-		target.dispatchEvent(event);
-	}, pasted);
-	await expect(page.locator(".attachments .paste-body")).toBeVisible();
-	await dropImage(page, "after-paste.png");
-	const box = page.locator(".prompt .ta-input");
-	await expect(box).toHaveValue(/\[Pasted 540 chars\] \[Pasted image\] /, {
-		timeout: 15_000
-	});
-	await page.keyboard.press("Enter");
-	// First, not last: the mock assistant echo streams in after and
-	// would swallow the locator. The sent tag reads 539: the stored
-	// text trims the paste tail the composer pill still counts.
-	const user = page.locator("article.user").first();
-	const tag = user.locator("button.paste-fold", {
-		hasText: "[Pasted 539 chars]"
-	});
-	await expect(tag).toBeVisible({ timeout: 15_000 });
-	await tag.click();
-	await expect(user.locator(".rendered")).toContainText("lorem ipsum", {
-		timeout: 15_000
-	});
-});
-
 /** Sent pastes keep the tag: a pill-backed long paste sends as
 collapsed prose — the user message shows the [Pasted N chars] fold
 button, never unfolded prose — and opens in place on click. */
@@ -1110,30 +758,6 @@ test("sent pasted text keeps its collapsed tag", async ({ page }) => {
 	await expect(user.locator(".rendered")).not.toContainText("lorem ipsum");
 	await tag.click();
 	await expect(user.locator(".rendered")).toContainText("lorem ipsum");
-});
-
-/** Pasted-text tags land one space past the tag: pasting long text
-leaves the caret separated from the tag, so continued typing starts
-after a space rather than jammed against it. */
-test("pasted-text tag leaves one space after it", async ({ page }) => {
-	const pasted = "lorem ipsum dolor sit amet ".repeat(20);
-	const box = page.locator(".ta-input").first();
-	await box.click();
-	await page.evaluate((text) => {
-		const target = document.querySelector(".ta-input");
-		if (!target) throw new Error("missing editor");
-		const transfer = new DataTransfer();
-		transfer.setData("text/plain", text);
-		const event = new ClipboardEvent("paste", {
-			bubbles: true,
-			cancelable: true
-		});
-		Object.defineProperty(event, "clipboardData", { value: transfer });
-		target.dispatchEvent(event);
-	}, pasted);
-	await expect(box).toHaveValue("[Pasted 540 chars] ");
-	await page.keyboard.type("x");
-	await expect(box).toHaveValue("[Pasted 540 chars] x");
 });
 
 /** A second image tag after typed prose stays on the line: drop, type

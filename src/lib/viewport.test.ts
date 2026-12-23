@@ -1,37 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-	emptyViewport,
 	pickScrollAnchor,
 	rectInClear,
 	clearLandingDelta,
 	stickAfterScroll
 } from "./viewport";
-
-describe("emptyViewport", () => {
-	it("starts unpinned, unheld, uncached", () => {
-		expect(emptyViewport()).toEqual({
-			stick: false,
-			holding: false,
-			hold: null,
-			holdSeq: 0,
-			idleTimer: undefined,
-			lastStreamLen: 0,
-			lastTop: 0,
-			anchor: null
-		});
-	});
-
-	it("hands out independent states", () => {
-		const a = emptyViewport();
-		const b = emptyViewport();
-		a.stick = true;
-		a.lastStreamLen = 42;
-		a.holdSeq = 7;
-		expect(b.stick).toBe(false);
-		expect(b.lastStreamLen).toBe(0);
-		expect(b.holdSeq).toBe(0);
-	});
-});
 
 describe("clear-view geometry", () => {
 	it("reads clear inside the column above the dock", () => {

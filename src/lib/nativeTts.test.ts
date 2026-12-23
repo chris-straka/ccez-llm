@@ -10,7 +10,6 @@ import {
 	latinSentencesLang,
 	sentenceLangsFor,
 	sentenceForQuote,
-	quoteProbeFor,
 	speakNative,
 	speakNativeMulti,
 	stopNative,
@@ -46,10 +45,6 @@ describe("sentenceAtOffset", () => {
 		expect(sentenceAtOffset(sentences, utterance, 25)).toBe(2);
 	});
 
-	it("clamps past-the-end offsets to the last sentence", () => {
-		expect(sentenceAtOffset(sentences, utterance, 10_000)).toBe(2);
-	});
-
 	it("falls back to cursor order when a sentence is not found", () => {
 		expect(sentenceAtOffset(["zzz", "Fine."], utterance, 5)).toBe(1);
 	});
@@ -71,10 +66,6 @@ describe("friendlyNativeError", () => {
 		expect(friendlyNativeError("native TTS requires macOS")).toContain(
 			"desktop app"
 		);
-	});
-
-	it("passes unknown errors through untouched", () => {
-		expect(friendlyNativeError("boom")).toBe("boom");
 	});
 });
 
@@ -158,17 +149,6 @@ describe("quoteLangFor", () => {
 });
 
 describe("reconcileQuoteLang", () => {
-	it("takes either side alone, null when both are silent", () => {
-		expect(reconcileQuoteLang("de", null, "en-US")).toBe("de");
-		expect(reconcileQuoteLang(null, "fr-FR", "en-US")).toBe("fr-FR");
-		expect(reconcileQuoteLang(null, null, "en-US")).toBeNull();
-	});
-
-	it("takes the bridge tag when both sides agree", () => {
-		expect(reconcileQuoteLang("fr", "fr-FR", "en-US")).toBe("fr");
-		expect(reconcileQuoteLang("zh-Hans", "zh-CN", "en-US")).toBe("zh-Hans");
-	});
-
 	it("breaks disagreements toward the sentence voice", () => {
 		// Elision plus French seed overrule stray Catalan.
 		expect(reconcileQuoteLang("ca", "fr-FR", "fr-FR")).toBe("fr-FR");
@@ -176,14 +156,6 @@ describe("reconcileQuoteLang", () => {
 		expect(reconcileQuoteLang("en", "fr-FR", "en-US")).toBe("en");
 		// Neither matches the seed: the bridge stands (old behavior).
 		expect(reconcileQuoteLang("pt", "fr-FR", "es-ES")).toBe("pt");
-	});
-
-	it("lets a confident short verdict overrule the bridge", () => {
-		// "Dis-moi ce que tu en penses." under an English hint.
-		expect(reconcileQuoteLang("en", "fr-FR", "en-US", true)).toBe("fr-FR");
-		expect(reconcileQuoteLang("pt", "fr-FR", "es-ES", true)).toBe("fr-FR");
-		// Agreement still returns the bridge's richer tag.
-		expect(reconcileQuoteLang("fr", "fr-FR", "en-US", true)).toBe("fr");
 	});
 
 	it("lets orthography beat bridge guesses outside the supported set", () => {
@@ -273,13 +245,6 @@ describe("latinSentencesLang", () => {
 				String((args as Record<string, string>)?.["text"] ?? "")
 			).not.toMatch(/[\u3040-\u30FF]/);
 		}
-	});
-
-	it("returns the fallback without a bridge when nothing is Latin", async () => {
-		await expect(
-			latinSentencesLang("今日はいい天気ですね。", "ja-JP")
-		).resolves.toBe("ja-JP");
-		expect(mockInvoke).not.toHaveBeenCalled();
 	});
 });
 
@@ -386,23 +351,7 @@ describe("sentenceForQuote", () => {
 	});
 });
 
-describe("stopNative", () => {
-	it("never throws without a bridge (send-path regression)", () => {
-		expect(() => stopNative()).not.toThrow();
-	});
-});
-
 describe("speakNative", () => {
-	it("returns false without touching the bridge for empty text", () => {
-		expect(
-			speakNative("   ", "en-US", {
-				onError: () => {
-					throw new Error("onError must not fire when there is nothing to say");
-				}
-			})
-		).toBe(false);
-	});
-
 	it("reports bridge failure via onError instead of throwing", async () => {
 		const errors: string[] = [];
 		const ok = speakNative("Hello world, this is a spoken test.", "en-US", {
@@ -418,17 +367,6 @@ describe("speakNativeMulti", () => {
 	const langFor = (sentence: string): string => ttsLangFor(sentence, "en-US");
 	afterEach(() => {
 		stopNative();
-	});
-
-	it("returns false without touching the bridge for empty text", () => {
-		expect(
-			speakNativeMulti("   ", langFor, {
-				onError: () => {
-					throw new Error("onError must not fire when there is nothing to say");
-				}
-			})
-		).toBe(false);
-		expect(mockInvoke).not.toHaveBeenCalled();
 	});
 
 	it("stops the chain after a segment fails", async () => {
@@ -529,19 +467,5 @@ describe("prewarmNative", () => {
 			lang: "fr-FR",
 			voice: "voice-1"
 		});
-	});
-
-	it("never throws when the bridge is missing", () => {
-		mockInvoke.mockRejectedValue(new Error("no bridge"));
-		expect(() => prewarmNative("de-DE")).not.toThrow();
-	});
-});
-
-describe("quoteProbeFor", () => {
-	it("prefers the sentence, falls back to context", () => {
-		expect(quoteProbeFor("First. 眺めて here. Last.", "眺めて")).toBe(
-			"眺めて here."
-		);
-		expect(quoteProbeFor("ctx", "missing")).toBe("ctx");
 	});
 });

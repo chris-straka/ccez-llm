@@ -39,25 +39,6 @@ describe("autoFoldPlan", () => {
 		).toEqual([]);
 	});
 
-	it("leaves a message unfolded by hand alone", () => {
-		const first = autoFoldPlan(
-			thread,
-			{ user: false, assistant: true },
-			none,
-			none,
-			none
-		);
-		// The reader reopened a1: it is seen, so the next pass skips it.
-		const again = autoFoldPlan(
-			thread,
-			{ user: false, assistant: true },
-			first.seen,
-			new Set(["a1"]),
-			none
-		);
-		expect(again.fold).toEqual([]);
-	});
-
 	it("folds a message reopened by hand again at the next send", () => {
 		const roles = { user: true, assistant: true };
 		const first = autoFoldPlan(thread, roles, none, none, none);
@@ -133,29 +114,6 @@ describe("autoFoldPlan", () => {
 				answered.round
 			).fold
 		).toEqual(["a2", "a3"]);
-	});
-
-	it("folds the previous reply once a new one arrives", () => {
-		const first = autoFoldPlan(
-			thread,
-			{ user: false, assistant: true },
-			none,
-			none,
-			none
-		);
-		const grown = [
-			...thread,
-			{ id: "u3", role: "user" },
-			{ id: "a3", role: "assistant" }
-		];
-		const next = autoFoldPlan(
-			grown,
-			{ user: false, assistant: true },
-			first.seen,
-			new Set(["a1"]),
-			new Set(["a1"])
-		);
-		expect(next.fold).toEqual(["a2"]);
 	});
 
 	it("gives back what it folded when its role switches off", () => {

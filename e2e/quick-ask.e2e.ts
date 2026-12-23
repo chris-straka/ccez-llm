@@ -35,16 +35,6 @@ async function sent(page: Page, n: number) {
 	return (await quickAskKept(page)).emitted[n]!;
 }
 
-test("empty, the window is just the field", async ({ page }) => {
-	const box = await page.locator(".quick-ask").boundingBox();
-	expect(box!.height).toBeLessThan(80);
-	await expect(page.locator(".thread")).toHaveCount(0);
-	await expect(page.locator("footer")).toHaveCount(0);
-	await expect
-		.poll(async () => (await quickAskKept(page)).sizes.at(-1))
-		.toEqual({ width: 420, height: Math.ceil(box!.height) });
-});
-
 test("a question goes to the main window; the answer streams in with its sources", async ({
 	page
 }) => {

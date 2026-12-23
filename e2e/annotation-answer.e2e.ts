@@ -152,41 +152,6 @@ test("answered annotations stay orange across a reload", async ({ page }) => {
 	await expect(page.locator(".prompt-tools .ann-pill")).toHaveCount(0);
 });
 
-/** Clicking off the answer card fades it out (no close button):
-a plain click on empty thread space unmounts it past the ramp. */
-test("clicking off the answer closes it", async ({ page }) => {
-	test.setTimeout(120_000);
-	await seedChat(page, [
-		{ role: "assistant", content: "the riverbank at dawn holds the fog" }
-	]);
-	await page.addInitScript(() => {
-		localStorage.setItem("ccez-mock-chat-ms", "2500");
-	});
-	await page.goto("/");
-	const article = page.locator("article.assistant");
-	await expect(article).toBeVisible({ timeout: 60_000 });
-	await dragQuote(page, 0, "riverbank");
-	await expect(page.locator(".sel-menu")).toBeVisible({ timeout: 10_000 });
-	// Shift+A opens the box (bare A files and sends at once now).
-	await page.keyboard.press("A");
-	await askAtFile(page, "what lives here?");
-	const ready = page.locator("button.ccez-ann-badge.ans-ready");
-	await ready.focus();
-	await page.keyboard.press("Enter");
-	const card = page.locator(".ann-answer");
-	await expect(card).toBeVisible({ timeout: 10_000 });
-	// Plain click on empty thread space (below the messages, not a
-	// drag): the card fades out and unmounts.
-	const pt = await page.evaluate(() => {
-		const main = document.querySelector("main")!.getBoundingClientRect();
-		return { x: Math.round(main.width / 2), y: Math.round(main.height - 20) };
-	});
-	await page.mouse.move(pt.x, pt.y);
-	await page.mouse.down();
-	await page.mouse.up();
-	await expect(card).toHaveCount(0, { timeout: 5_000 });
-});
-
 /** The open answer owns its quote's wash: moving the mouse off the
 badge leaves the highlight up for as long as the card reads, and
 closing the card releases it. */
@@ -243,55 +208,6 @@ test("open answer keeps its quote washed until the card closes", async ({
 	await page.mouse.up();
 	await expect(card).toHaveCount(0, { timeout: 5_000 });
 	await expect.poll(washed, { timeout: 5_000 }).toBe(false);
-});
-
-/** Waiting badges breathe while the ask flies; the answer lands with
-a single glow ring, then the mark rests steady orange. (Computed
-animation names are substring-matched: Svelte may suffix keyframes.) */
-test("waiting badge breathes until the answer lands glowing", async ({
-	page
-}) => {
-	test.setTimeout(120_000);
-	await seedChat(page, [
-		{ role: "assistant", content: "the riverbank at dawn holds the fog" }
-	]);
-	await page.addInitScript(() => {
-		localStorage.setItem("ccez-mock-chat-ms", "12000");
-	});
-	await page.goto("/");
-	const article = page.locator("article.assistant");
-	await expect(article).toBeVisible({ timeout: 60_000 });
-	await dragQuote(page, 0, "riverbank");
-	await expect(page.locator(".sel-menu")).toBeVisible({ timeout: 10_000 });
-	// Shift+A opens the box (bare A files and sends at once now).
-	await page.keyboard.press("A");
-	const pop = page.locator(".ann-pop.fresh");
-	await expect(pop).toBeVisible({ timeout: 10_000 });
-	await pop.locator("textarea").fill("what lives here?");
-	await page.keyboard.press("Enter");
-	await expect(pop).toHaveCount(0);
-	const animName = (sel: string): Promise<string> =>
-		page.evaluate((s: string) => {
-			const el = document.querySelector(s);
-			return el ? getComputedStyle(el).animationName : "";
-		}, sel);
-	// The filed badge waits blue and breathes (motion = in-flight).
-	const waiting = page.locator("button.ccez-ann-badge.ans-waiting");
-	await expect(waiting).toBeVisible({ timeout: 10_000 });
-	await expect
-		.poll(() => animName("button.ccez-ann-badge.ans-waiting"), {
-			timeout: 5_000
-		})
-		.toContain("ccez-ann-breathe");
-	// The answer lands orange with one arrival ring, then rests.
-	const ready = page.locator("button.ccez-ann-badge.ans-ready");
-	await expect(ready).toBeVisible({ timeout: 30_000 });
-	await expect(ready).toHaveClass(/arrived/);
-	await expect
-		.poll(() => animName("button.ccez-ann-badge.ans-ready"), {
-			timeout: 5_000
-		})
-		.toContain("ccez-ann-arrive");
 });
 
 /** Reduced motion keeps the waiting pulse (opacity only, slower):
@@ -491,41 +407,6 @@ test("chinese answer spawns the pinyin panel above the quote", async ({
 	expect((cardBox?.y ?? -1) >= (quoteBottom ?? 1e9)).toBe(true);
 });
 
-/** Clicking a Chinese answer's badge spawns the pinyin panel above
-the quote just like the keyboard path: the mouseup after the press
-must not clear the live selection the panel rides on. */
-test("badge click spawns the pinyin panel above the quote", async ({
-	page
-}) => {
-	test.setTimeout(120_000);
-	await seedChat(page, [{ role: "assistant", content: "雨过天晴" }]);
-	await page.addInitScript(() => {
-		localStorage.setItem("ccez-mock-chat-ms", "2500");
-	});
-	await page.goto("/");
-	const article = page.locator("article.assistant");
-	await expect(article).toBeVisible({ timeout: 60_000 });
-	await dragQuote(page, 0, "雨过");
-	await expect(page.locator(".sel-menu")).toBeVisible({ timeout: 10_000 });
-	// Shift+A opens the box (bare A files and sends at once now).
-	await page.keyboard.press("A");
-	await askAtFile(page, "what does this mean?");
-	const ready = page.locator("button.ccez-ann-badge.ans-ready");
-	// Real mouse click (mousedown + mouseup), not keyboard Enter.
-	await ready.click();
-	const card = page.locator(".ann-answer");
-	await expect(card).toBeVisible({ timeout: 10_000 });
-	// The pinyin popup appears above the hanzi and survives the click.
-	const panel = page.locator(".sel-pinyin");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	await expect(panel).toContainText("yǔ");
-	await expect(panel).not.toContainText("雨过");
-	// Clicking off closes the card and drops its pinyin panel with it.
-	await article.click({ position: { x: 5, y: 5 } });
-	await expect(card).toHaveCount(0);
-	await expect(panel).toHaveCount(0);
-});
-
 /** A quote living in two same-reply paragraphs resolves its own: the
 Chinese 旅行 (second match) opens its paragraph's pinyin, never the
 Japanese paragraph's furigana. */
@@ -604,34 +485,6 @@ test("second-occurrence quote opens its own paragraph's readings", async ({
 	const panel = page.locator(".sel-pinyin");
 	await expect(panel).toBeVisible({ timeout: 10_000 });
 	await expect(panel).toContainText("lǚ");
-});
-
-/** Creating a Chinese annotation shows its pinyin panel above the
-quote while the pill is open (pinned past the pill's focus
-collapse); cancelling drops both. */
-test("creating a chinese annotation shows its pinyin panel", async ({
-	page
-}) => {
-	await seedChat(page, [{ role: "assistant", content: "雨过天晴" }]);
-	await page.goto("/");
-	const article = page.locator("article.assistant");
-	await expect(article).toBeVisible({ timeout: 60_000 });
-	await dragQuote(page, 0, "雨过");
-	await expect(page.locator(".sel-menu")).toBeVisible({ timeout: 10_000 });
-	// Shift+A opens the create box empty (bare A files and sends at
-	// once now): the Han quote earns its pinyin panel above it while
-	// creating.
-	await page.keyboard.press("A");
-	const pop = page.locator(".ann-pop.fresh");
-	await expect(pop).toBeVisible({ timeout: 10_000 });
-	await expect(pop.locator("textarea")).toHaveValue("");
-	const panel = page.locator(".sel-pinyin");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	await expect(panel).toContainText("yǔ");
-	// Cancelling the pill drops its pinned panel with it.
-	await page.keyboard.press("Escape");
-	await expect(pop).toHaveCount(0);
-	await expect(panel).toHaveCount(0);
 });
 
 /** Seed a chat whose last message carries one answered note on

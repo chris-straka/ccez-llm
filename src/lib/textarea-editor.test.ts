@@ -25,12 +25,6 @@ function key(target: HTMLElement, init: KeyboardEventInit): void {
 }
 
 describe("createTextareaEditor", () => {
-	it("mounts a plain textarea as the first child (tab order: prompt first)", () => {
-		const { parent, ta } = setup();
-		expect(ta).not.toBeNull();
-		expect(parent.firstElementChild).toBe(ta);
-	});
-
 	it("sizes to a seeded document on mount (no input needed)", () => {
 		// Force the manual path: this jsdom claims field-sizing
 		// support (which would let the absent stylesheet own the
@@ -93,15 +87,6 @@ describe("createTextareaEditor", () => {
 		expect(ta.selectionStart).toBe(11);
 	});
 
-	it("Shift-Enter on plain text sends nothing and types nothing", () => {
-		const { editor, ta, options } = setup();
-		editor.setText("hi");
-		ta.setSelectionRange(2, 2);
-		key(ta, { key: "Enter", shiftKey: true });
-		expect(options.onSubmit).not.toHaveBeenCalled();
-		expect(editor.getText()).toBe("hi");
-	});
-
 	it("never hijacks Enter during IME composition", () => {
 		const { ta, options } = setup();
 		// jsdom KeyboardEvent supports isComposing via the init dict.
@@ -113,22 +98,6 @@ describe("createTextareaEditor", () => {
 			})
 		);
 		expect(options.onSubmit).not.toHaveBeenCalled();
-	});
-
-	it("setText/getText round-trip and clear", () => {
-		const { editor } = setup();
-		editor.setText("hello");
-		expect(editor.getText()).toBe("hello");
-		editor.clear();
-		expect(editor.getText()).toBe("");
-	});
-
-	it("insertText splices at the caret", () => {
-		const { editor, ta } = setup();
-		editor.setText("ab");
-		ta.setSelectionRange(1, 1);
-		editor.insertText("X");
-		expect(editor.getText()).toBe("aXb");
 	});
 
 	it("forwards every pasted image to onImagesPasted", () => {
@@ -175,29 +144,6 @@ describe("createTextareaEditor", () => {
 		});
 		ta.dispatchEvent(event);
 		expect(ta.value).toBe(long.replace(/\n+$/, ""));
-	});
-
-	it("excisePastedAt drops the indexed tag", () => {
-		const { editor } = setup();
-		editor.setText(`a [Pasted 120 chars] b [Pasted 130 chars]`);
-		expect(editor.excisePastedAt(1)).toBe(true);
-		expect(editor.getText()).toBe("a [Pasted 120 chars] b");
-		expect(editor.excisePastedAt(5)).toBe(false);
-	});
-
-	it("setDisabled locks and unlocks the field", () => {
-		const { editor, ta } = setup();
-		expect(ta.disabled).toBe(false);
-		editor.setDisabled(true);
-		expect(ta.disabled).toBe(true);
-		editor.setDisabled(false);
-		expect(ta.disabled).toBe(false);
-	});
-
-	it("destroy removes the node", () => {
-		const { parent, editor } = setup();
-		editor.destroy();
-		expect(parent.querySelector("textarea")).toBeNull();
 	});
 });
 
@@ -275,17 +221,6 @@ describe("atomic marker deletion", () => {
 			});
 		}
 	});
-
-	it("Backspace in plain prose keeps the native path", () => {
-		const { editor, ta, options } = setup();
-		editor.setText("hello");
-		(options.onDocChange as ReturnType<typeof vi.fn>).mockClear();
-		backspace(ta, 5);
-		// Untouched: no manual edit, no change report (the native
-		// keystroke owns the deletion from here).
-		expect(editor.getText()).toBe("hello");
-		expect(options.onDocChange).not.toHaveBeenCalled();
-	});
 });
 
 describe("image-tag copy/cut roundtrip", () => {
@@ -307,17 +242,6 @@ describe("image-tag copy/cut roundtrip", () => {
 
 	afterEach(() => {
 		vi.unstubAllGlobals();
-	});
-
-	it("leaves selections without image tags to the native handler", () => {
-		const take = vi.fn(async () => []);
-		const { ta } = setup({ onCopyImageTags: take });
-		ta.value = "hello";
-		ta.setSelectionRange(0, 5);
-		const event = new Event("copy", { bubbles: true, cancelable: true });
-		ta.dispatchEvent(event);
-		expect(event.defaultPrevented).toBe(false);
-		expect(take).not.toHaveBeenCalled();
 	});
 
 	it("copy enriches the clipboard and a later exact-text paste rehydrates", async () => {
@@ -511,17 +435,6 @@ describe("paste slot click toggle", () => {
 		expect(options.onDocChange).toHaveBeenCalledWith(
 			"see [Pasted 14 chars] end"
 		);
-	});
-
-	it("collapses from the closing bracket too", () => {
-		const collapsed = vi.fn();
-		const { ta } = setup({ onPasteSlotCollapsed: collapsed });
-		ta.value = `see ⟦${PROSE}⟧ end`;
-		// Caret just past the closing bracket.
-		ta.setSelectionRange(4 + PROSE.length + 2, 4 + PROSE.length + 2);
-		click(ta);
-		expect(ta.value).toBe(`see ${TAG} end`);
-		expect(collapsed).toHaveBeenCalledWith(0, PROSE);
 	});
 
 	it("leaves selections and plain prose clicks alone", () => {

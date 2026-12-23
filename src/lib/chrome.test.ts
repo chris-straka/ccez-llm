@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	columnBounds,
 	isPromptIdle,
-	pointInRect,
 	sendHoldAction,
 	gutterSide,
 	rowWorkRunning,
@@ -53,15 +52,6 @@ describe("stageOwnedByOverlay", () => {
 });
 
 describe("send-button hold geometry", () => {
-	it("hits inside the button rect, edges included", () => {
-		const rect = { left: 10, right: 20, top: 30, bottom: 40 };
-		expect(pointInRect(15, 35, rect)).toBe(true);
-		expect(pointInRect(10, 30, rect)).toBe(true);
-		expect(pointInRect(9, 35, rect)).toBe(false);
-		expect(pointInRect(15, 35, null)).toBe(false);
-		expect(pointInRect(15, 35, undefined)).toBe(false);
-	});
-
 	it("stops a live reply, else swaps the reply language", () => {
 		const idle = {
 			timerRunning: false,

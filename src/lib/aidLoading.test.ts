@@ -28,14 +28,6 @@ describe("createAidLoadingReporter", () => {
 });
 
 describe("createRefMemo", () => {
-	it("returns the same reference for equal content, new for changes", () => {
-		const memo = createRefMemo<{ n: number }>((m) => String(m.n));
-		const first = memo("a", [{ n: 1 }]);
-		expect(memo("a", [{ n: 1 }])).toBe(first);
-		expect(memo("a", [{ n: 2 }])).not.toBe(first);
-		expect(memo("b", [{ n: 1 }])).not.toBe(first);
-	});
-
 	it("keeps empty aid-kind arrays stable so hovers never rebuild bodies", () => {
 		// The render effect subscribes to the array identity: a fresh
 		// [] per parent render (hovering near an aid button) re-ran

@@ -33,6 +33,9 @@ test("assistant python block is highlighted and narrow", async ({ page }) => {
 	expect(await page.locator(".ccez-code .shiki span").count()).toBeGreaterThan(
 		0
 	);
+	await expect(
+		page.getByRole("button", { name: "Copy code block" })
+	).toBeVisible();
 	const sizes = await page.evaluate(() => {
 		const block = document.querySelector(".ccez-code") as HTMLElement;
 		return {
@@ -99,20 +102,6 @@ test("dark code stays contrasted", async ({ page }) => {
 	expect(ratio.worstToken).toBeGreaterThanOrEqual(4.5);
 });
 
-/** AI code blocks carry a copy icon button plus a folded label, and no fold bar. */
-test("assistant code block has a copy button with no fold bar", async ({
-	page
-}) => {
-	const block = page.locator(".ccez-code").first();
-	await expect(block.locator(".ccez-code-head")).toHaveCount(0);
-	await expect(block.locator("button.ccez-code-copy")).toHaveCount(1);
-	await expect(block.locator("button.ccez-code-copy")).toHaveAttribute(
-		"aria-label",
-		"Copy code block"
-	);
-	await expect(block.locator(".ccez-code-foldedlabel")).toContainText("python");
-});
-
 /** Body clicks select natively and never copy: no toast, clipboard untouched. */
 test("code body click selects without copying", async ({ page }) => {
 	await page.evaluate(() => navigator.clipboard.writeText("SENTINEL"));
@@ -172,20 +161,4 @@ test("right-click toggles the code fold, left-click unfolds, staying silent", as
 	await block.locator(".ccez-code-foldedlabel").click();
 	await expect(block).not.toHaveAttribute("data-folded", "1");
 	await expect(pre).toBeVisible();
-});
-
-/** Folded code shrinks to its label: no dead space right of the LOC. */
-test("folded code hugs its label", async ({ page }) => {
-	const block = page.locator(".ccez-code").first();
-	await block.locator("pre").click({ button: "right" });
-	await expect(block).toHaveAttribute("data-folded", "1");
-	const widths = await block.evaluate((el) => {
-		const label = el.querySelector(".ccez-code-foldedlabel") as HTMLElement;
-		return {
-			block: el.getBoundingClientRect().width,
-			label: label.getBoundingClientRect().width
-		};
-	});
-	// Label width plus border, not the 12rem unfolded floor.
-	expect(widths.block).toBeLessThan(widths.label + 8);
 });

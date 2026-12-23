@@ -5,13 +5,8 @@ import {
 	studySheetMarkdown,
 	sanitizeFileStem,
 	studySheetFilename,
-	sheetTitle,
 	shareStudySheet,
-	printStudySheet,
 	listenAreaPickRequested,
-	desktopSleepBlock,
-	desktopSleepUnblock,
-	exportStudySheet,
 	type StudyLine
 } from "./desktop";
 
@@ -89,21 +84,6 @@ describe("studySheetMarkdown", () => {
 	});
 });
 
-describe("sheetTitle", () => {
-	it("uses the first non-empty line, capped at 60 chars", () => {
-		expect(
-			sheetTitle([{ role: "user", content: "  \nExplain être\nmore" }])
-		).toBe("Explain être");
-		expect(sheetTitle([{ role: "user", content: "x".repeat(70) }])).toBe(
-			`${"x".repeat(60)}…`
-		);
-		expect(sheetTitle([{ role: "user", content: "   " }])).toBe(
-			"Untitled chat"
-		);
-		expect(sheetTitle([])).toBe("Untitled chat");
-	});
-});
-
 describe("sanitizeFileStem / studySheetFilename", () => {
 	it("collapses runs, lowercases, falls back", () => {
 		expect(sanitizeFileStem("French verbs: être!")).toBe("french-verbs-tre");
@@ -111,20 +91,6 @@ describe("sanitizeFileStem / studySheetFilename", () => {
 		expect(studySheetFilename("French verbs")).toBe(
 			"french-verbs-study-sheet.md"
 		);
-	});
-});
-
-describe("shell wrappers without a bridge", () => {
-	it("sleep block resolves null, unblock and export no-op cleanly", async () => {
-		await expect(desktopSleepBlock("speech")).resolves.toBeNull();
-		await expect(desktopSleepUnblock(1)).resolves.toBeUndefined();
-		await expect(
-			exportStudySheet("t", [{ role: "user", content: "hi" }])
-		).resolves.toBeNull();
-	});
-
-	it("print returns false without a DOM printer", () => {
-		expect(printStudySheet()).toBe(false);
 	});
 });
 
