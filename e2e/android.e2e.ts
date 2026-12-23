@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
 import { seedChat } from "./helpers";
-import { pressAndroidBack, seedMockShell } from "./mock-shell";
+import { emitShellEvent, pressAndroidBack, seedMockShell } from "./mock-shell";
 
 test.use({
 	hasTouch: true,
@@ -9,70 +9,34 @@ test.use({
 	viewport: { width: 412, height: 915 }
 });
 
-async function seedEmpty(page: Page): Promise<void> {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem("ccez-llm-settings-v1", JSON.stringify({}));
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{ id: "e2e-chat", createdAt: 1, replyLang: null, messages: [] }
-			])
-		);
-	});
+test("a shared draft stays editable and sends once as the first message", async ({
+	page
+}) => {
+	await seedMockShell(page);
+	await seedChat(page, []);
 	await page.goto("/");
-	await expect(page.locator(".lang-menus")).toBeVisible();
-}
+	const box = page.locator(".prompt .ta-input");
+	await expect(box).toBeVisible({ timeout: 60_000 });
 
-test.describe("share", () => {
-	/**
-	 * Share-into-chat (Android ACTION_SEND): the system Share sheet lists
-	 * the app via the MainActivity SEND filter, MainActivity forwards
-	 * EXTRA_TEXT through the annotate-external bridge, and the frontend
-	 * prefills the composer (see MainActivity.handleSend and the
-	 * annotate-external listener in +page.svelte). The native intent half
-	 * is device-only and NOT covered here — no Android toolchain runs in
-	 * this harness, so verify on a real device/CI with: share a URL from
-	 * Chrome into the app cold (killed) and warm (running), and confirm
-	 * the composer prefills exactly once each time. These specs pin the
-	 * user-visible end state the bridge produces, through the
-	 * web-reachable equivalent: shared text arriving in the phone
-	 * composer lands verbatim, stays editable, and sends as a message.
-	 */
-	const SHARE = "Look at this\nhttps://example.com/menu";
-
-	test("shared text lands verbatim in an empty phone composer", async ({
-		page
-	}) => {
-		await seedEmpty(page);
-		// The bridge prefills an empty draft with the share as-is.
-		const box = page.locator(".prompt .ta-input");
-		await box.click();
-		await box.fill(SHARE);
-		await expect(box).toHaveValue(SHARE);
-		// Still editable: the user can add a question above the share.
-		await box.evaluate((el) => {
-			if (el instanceof HTMLTextAreaElement) el.setSelectionRange(0, 0);
-		});
-		await page.keyboard.type("what is this? ");
-		await expect(box).toHaveValue(`what is this? ${SHARE}`);
-	});
-
-	test("a share into an empty app sends as the first message", async ({
-		page
-	}) => {
-		await seedEmpty(page);
-		// Cold-start share outcome: the app opens on a chat whose first
-		// user message carries the shared text.
-		const box = page.locator(".prompt .ta-input");
-		await box.click();
-		await box.fill(SHARE);
-		await page.locator(".send-btn").click();
-		const sent = page
-			.locator("article.user")
-			.filter({ hasText: "example.com/menu" });
-		await expect(sent).toBeVisible({ timeout: 15000 });
-	});
+	// Android forwards ACTION_SEND through this event, with no menu action.
+	const text = "Look at this\nhttps://example.com/menu";
+	await emitShellEvent(page, "annotate-external", { text, action: null });
+	await expect(box).toHaveValue(text);
+	await expect(box).toBeFocused();
+	await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+	const question = "what is this? ";
+	await page.keyboard.type(question);
+	await expect(box).toHaveValue(question + text);
+	await page.locator(".send-btn").click();
+	// The renderer represents the shared newline with a line break.
+	await expect(page.locator("article.user .rendered")).toHaveText(
+		question + text,
+		{ useInnerText: true }
+	);
+	await expect(page.locator("article.assistant .rendered")).toContainText(
+		"Mock reply"
+	);
+	await expect(page.locator("article.user")).toHaveCount(1);
 });
 
 test.describe("touch", () => {
@@ -271,9 +235,12 @@ test.describe("touch", () => {
 	}
 
 	test("swipes summon and fold on a phone", async ({ page }) => {
-		await seedEmpty(page);
+		await seedChat(page, []);
+		await page.goto("/");
 		const aside = page.locator("aside:has(button.new)");
 		const panel = page.locator(".settings-panel");
+		await expect(panel).toHaveClass(/closed/, { timeout: 60_000 });
+		await expect(aside).toHaveClass(/collapsed/);
 		// A one-finger swipe from the right edge opens settings
 		// (anything off a message or the prompt does)...
 		await swipeX(page, 408, 268);

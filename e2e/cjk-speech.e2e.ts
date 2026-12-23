@@ -7,10 +7,10 @@ async function armSpeechSpy(page: Page): Promise<void> {
 		const seen: string[] = [];
 		(window as unknown as Record<string, unknown>).__spoken = seen;
 		const synth = window.speechSynthesis;
-		const real = synth.speak.bind(synth);
+		// Keep speech independent of the host's installed voices and silent.
+		Object.defineProperty(synth, "getVoices", { value: () => [] });
 		synth.speak = (u: SpeechSynthesisUtterance) => {
 			seen.push(u.text);
-			real(u);
 		};
 	});
 }
@@ -81,6 +81,7 @@ test("right-click speaks ruby-wrapped pinyin words", async ({ page }) => {
 });
 
 test("right-click speaks ruby-wrapped furigana words", async ({ page }) => {
+	test.setTimeout(120_000);
 	await seedChat(page, [
 		{ role: "assistant", content: "どうぞお気軽にお知らせください。" }
 	]);
@@ -91,16 +92,12 @@ test("right-click speaks ruby-wrapped furigana words", async ({ page }) => {
 	await page
 		.locator('article.assistant .actions button[data-tip="Add furigana"]')
 		.click();
-	await expect(body.locator(".frb, .frt").first()).toBeVisible({
-		timeout: 30_000
-	});
+	// Wait through the first dictionary load for the target's reading.
+	const reading = body.locator(".frb", { hasText: "知" }).locator(".frt");
+	await expect(reading).toHaveText("し", { timeout: 60_000 });
 	const at = await charCenter(page, "article.assistant", "知");
 	await rightClick(page, at.x, at.y);
 	await expect
-		.poll(() => spoken(page).then((lines) => lines.length), {
-			timeout: 10_000
-		})
-		.toBeGreaterThan(0);
-	// The word speaks its sentence reading: 知 in お知らせ is し.
-	expect((await spoken(page)).join("")).toContain("し");
+		.poll(() => spoken(page).then((lines) => lines.join("")))
+		.toContain("し");
 });

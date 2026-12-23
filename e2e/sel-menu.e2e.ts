@@ -2,19 +2,18 @@ import { expect, test, type Page } from "./fixtures";
 import { dragQuote, seedChat } from "./helpers";
 
 test.describe("desktop", () => {
-	const SENTENCE = "テストを確認しました。何かお手伝いできることはありますか？";
-
-	async function openSample(page: Page): Promise<void> {
-		await seedChat(page, [{ role: "assistant", content: SENTENCE }]);
+	// Select in the second paragraph so the sticky toolbar cannot cover
+	// the menu. Keep a real drag and click for WebKit's selection handling.
+	async function selectSample(page: Page): Promise<void> {
+		const content =
+			"日本語の練習です。\n\nテストを確認しました。何かお手伝いできることはありますか？";
+		await seedChat(page, [{ role: "assistant", content }]);
 		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
-	}
-
-	async function selectWord(page: Page): Promise<void> {
-		const body = page.locator("article .rendered").first();
-		const box = await body.boundingBox();
-		if (!box) throw new Error("message has no box");
-		await page.mouse.dblclick(box.x + 20, box.y + box.height / 2);
+		await expect(page.locator("article .rendered")).toBeVisible({
+			timeout: 60_000
+		});
+		await waitForToastToFade(page);
+		await dragQuote(page, 0, "テスト");
 		await expect(page.locator(".sel-menu")).toBeVisible();
 	}
 
@@ -30,9 +29,7 @@ test.describe("desktop", () => {
 	/** An IME's own Enter (picking kanji) and Esc (dropping the
 	candidate list) never save or close the pill. */
 	test("the pill leaves IME keys to the IME", async ({ page }) => {
-		await openSample(page);
-		await waitForToastToFade(page);
-		await selectWord(page);
+		await selectSample(page);
 		await page.locator('.sel-menu button:has-text("Annotate")').click();
 		const pop = page.locator(".ann-pop");
 		await expect(pop).toBeVisible();
@@ -94,9 +91,7 @@ test.describe("desktop", () => {
 	container — empty, collapsed, contained. The menu must stand on
 	its stored quote anyway, and Annotate still files the pill. */
 	test("menu survives a body swap under the highlight", async ({ page }) => {
-		await openSample(page);
-		await waitForToastToFade(page);
-		await selectWord(page);
+		await selectSample(page);
 		const after = await page
 			.locator("article .rendered")
 			.first()
