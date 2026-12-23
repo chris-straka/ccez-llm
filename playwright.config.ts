@@ -28,10 +28,8 @@ export default defineConfig({
 	//   E2E_PORT=5222 bunx playwright test --shard=2/2
 	// Parallel checkouts on one box follow the same rule (one E2E_PORT
 	// per agent/suite; 5213 stays the default for a lone run).
-	// One retry absorbs cold-compile flakes (two workers contending on the
-	// first Vite compile can exceed the timeout once, then pass warm).
-	// Persistent failures still fail twice, so retries never hide signal.
-	retries: 1,
+	// Surface intermittent failures on the first attempt locally and in CI.
+	retries: 0,
 	use: {
 		baseURL: `http://127.0.0.1:${PORT}`,
 		trace: "retain-on-failure"
