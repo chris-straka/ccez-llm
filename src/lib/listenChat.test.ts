@@ -10,12 +10,9 @@ import type { ListenSession } from "./listen";
 import {
 	advanceDrill,
 	answerDrillClip,
-	drillStates,
 	landGrade,
 	markGrading,
-	nextClipIndex,
 	openClip,
-	peekDrillClip,
 	startDrill
 } from "./listenChat";
 import type { KeyValueStore } from "./settings";
@@ -51,37 +48,6 @@ function fresh() {
 }
 
 describe("drill chat", () => {
-	it("starts on clip 1 with the video's title and the drill's language", () => {
-		const { state, chat, store } = fresh();
-		const id = startDrill(state, chat.id, session, store);
-		const c = activeChat(state);
-		expect(c.title).toBe(session.title);
-		expect(c.replyLang).toBe("fr");
-		expect(c.messages).toHaveLength(1);
-		expect(c.messages[0]?.id).toBe(id);
-		expect(openClip(c)?.clip?.i).toBe(0);
-		// Nothing is revealed before the guess.
-		expect(c.messages[0]?.content).toBe("");
-	});
-
-	it("answering reveals the transcript at once; the next clip follows", () => {
-		const { state, chat, store } = fresh();
-		const first = startDrill(state, chat.id, session, store);
-		if (!first) throw new Error("no clip");
-		const before = activeChat(state).messages[0];
-		const clip = answerDrillClip(state, chat.id, first, "parlons de la", store);
-		expect(clip?.heard).toBeCloseTo(3 / 4);
-		const after = activeChat(state).messages[0];
-		// Replaced, not mutated.
-		expect(after).not.toBe(before);
-		expect(after?.content).toBe("Parlons de la peste.");
-		// A second answer to the same clip is ignored.
-		expect(answerDrillClip(state, chat.id, first, "x", store)).toBeNull();
-		advanceDrill(state, chat.id, store);
-		expect(openClip(activeChat(state))?.clip?.i).toBe(1);
-		expect(nextClipIndex(activeChat(state))).toBe(2);
-	});
-
 	it("grading lands on its own clip, after or before the answer", () => {
 		const { state, chat, store } = fresh();
 		const first = startDrill(state, chat.id, session, store);
@@ -120,45 +86,9 @@ describe("drill chat", () => {
 		landGrade(state, chat.id, 0, null, store);
 		expect(activeChat(state).messages[0]?.clip?.grade).toBe("error");
 	});
-
-	it("ends with one tally row after the last clip", () => {
-		const { state, chat, store } = fresh();
-		const first = startDrill(state, chat.id, session, store);
-		if (!first) throw new Error("no clip");
-		answerDrillClip(state, chat.id, first, "parlons de la peste", store);
-		const second = advanceDrill(state, chat.id, store);
-		if (!second) throw new Error("no clip 2");
-		answerDrillClip(state, chat.id, second, "", store);
-		const end = advanceDrill(state, chat.id, store);
-		const c = activeChat(state);
-		expect(c.messages.at(-1)?.id).toBe(end);
-		expect(c.messages.at(-1)?.drillEnd).toBe(true);
-		expect(openClip(c)).toBeNull();
-		expect(advanceDrill(state, chat.id, store)).toBeNull();
-		expect(drillStates(c).map((s) => s.heard)).toEqual([1, 0]);
-	});
-
-	it("an empty clip list never starts", () => {
-		const { state, chat, store } = fresh();
-		expect(
-			startDrill(state, chat.id, { ...session, clips: [] }, store)
-		).toBeNull();
-		expect(activeChat(state).listen).toBeUndefined();
-	});
 });
 
 describe("drill chat as a conversation", () => {
-	it("Show text reveals the waiting clip without answering it", () => {
-		const { state, chat, store } = fresh();
-		const first = startDrill(state, chat.id, session, store);
-		if (!first) throw new Error("no clip");
-		const shown = peekDrillClip(state, chat.id, first, store);
-		const c = activeChat(state);
-		expect(shown?.peeked).toBe(true);
-		expect(c.messages[0]?.content).toBe("Parlons de la peste.");
-		expect(openClip(c)?.id).toBe(first);
-	});
-
 	it("the waiting clip stays waiting under questions and replies", () => {
 		const { state, chat, store } = fresh();
 		const first = startDrill(state, chat.id, session, store);

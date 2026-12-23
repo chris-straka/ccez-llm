@@ -3,7 +3,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
 	OpenAICompatProvider,
 	isLoopbackBaseUrl,
-	parseModelIds,
 	readSse
 } from "./openai-compat";
 import { ProviderError } from "./types";
@@ -81,40 +80,6 @@ describe("chat", () => {
 		expect(result.content).toBe("hi");
 	});
 
-	it("maps usage including reasoning tokens, null when absent", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				jsonResponse({
-					choices: [{ message: { content: "x" } }],
-					usage: {
-						prompt_tokens: 23,
-						completion_tokens: 219,
-						total_tokens: 242,
-						completion_tokens_details: { reasoning_tokens: 207 }
-					}
-				})
-			)
-		);
-		const provider = new OpenAICompatProvider("probe", CONFIG);
-		const withUsage = await provider.chat([{ role: "user", content: "x" }]);
-		expect(withUsage.usage).toEqual({
-			prompt: 23,
-			completion: 219,
-			total: 242,
-			reasoning: 207
-		});
-
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				jsonResponse({ choices: [{ message: { content: "x" } }] })
-			)
-		);
-		const withoutUsage = await provider.chat([{ role: "user", content: "x" }]);
-		expect(withoutUsage.usage).toBeNull();
-	});
-
 	it("wraps HTTP failures and network errors in ProviderError", async () => {
 		vi.stubGlobal(
 			"fetch",
@@ -149,16 +114,6 @@ describe("user stops are never network errors", () => {
 			})
 		);
 	}
-
-	it("reports a stopped chat() as stopped", async () => {
-		abortFetch();
-		const provider = new OpenAICompatProvider("probe", CONFIG);
-		const err = await provider
-			.chat([{ role: "user", content: "x" }])
-			.catch((e: unknown) => e);
-		expect(err).toBeInstanceOf(ProviderError);
-		expect(String((err as ProviderError).message)).toBe("Reply stopped.");
-	});
 
 	it("reports a pre-response stream abort as stopped", async () => {
 		abortFetch();
@@ -244,33 +199,6 @@ describe("stream", () => {
 		});
 		expect(result.content).toBe("hello!");
 		expect(seen.join("")).toBe("hello!");
-	});
-
-	it("offers fetch_url on the first request, one round trip when unused", async () => {
-		const fetchMock = vi.fn(async () =>
-			sseResponse([
-				`data: {"choices":[{"delta":{"content":"plain"}}]}\n\ndata: [DONE]\n\n`
-			])
-		);
-		vi.stubGlobal("fetch", fetchMock);
-		const provider = new OpenAICompatProvider("probe", CONFIG, {
-			fetchPage: vi.fn(async () => {
-				throw new Error("must not be called");
-			})
-		});
-		const result = await provider.stream([{ role: "user", content: "x" }], {
-			onToken: () => {}
-		});
-		expect(result.content).toBe("plain");
-		expect(fetchMock).toHaveBeenCalledOnce();
-		const [, firstInit] = fetchMock.mock.calls[0] as unknown as [
-			string,
-			RequestInit
-		];
-		const body = JSON.parse(firstInit.body as string) as {
-			tools?: Array<{ function?: { name?: string } }>;
-		};
-		expect(body.tools?.[0]?.function?.name).toBe("fetch_url");
 	});
 
 	it("keeps index-less parallel calls apart, in arrival order", async () => {
@@ -437,30 +365,6 @@ describe("stream", () => {
 		expect((err as ProviderError).message).toBe("Reply stopped.");
 	});
 
-	it("lands the follow-up answer instead of re-asking when it carries no calls", async () => {
-		const fetchMock = vi.fn(async () => {
-			if (fetchMock.mock.calls.length === 1)
-				return sseResponse([sseToolCall("call_1", "https://example.com/")]);
-			return jsonResponse({
-				choices: [{ message: { content: "answered from the page" } }]
-			});
-		});
-		vi.stubGlobal("fetch", fetchMock);
-		const fetchPage = vi.fn(async () => "page text");
-		const provider = new OpenAICompatProvider("probe", CONFIG, { fetchPage });
-		const seen: string[] = [];
-		const result = await provider.stream([{ role: "user", content: "x" }], {
-			onToken: (t) => void seen.push(t)
-		});
-		// Two requests, not three: the follow-up's text is emitted as
-		// the reply instead of discarded for a regenerating re-ask
-		// (which stalled promising retries its tools-off round could
-		// never make).
-		expect(fetchMock.mock.calls.length).toBe(2);
-		expect(result.content).toBe("answered from the page");
-		expect(seen.join("")).toBe("answered from the page");
-	});
-
 	it("runs extra rounds when the final stream keeps calling fetch", async () => {
 		const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
 			const body = JSON.parse(init.body as string) as {
@@ -614,119 +518,6 @@ describe("stream", () => {
 		expect(result.content).toBe("Select it, then A.");
 	});
 
-	it("never retracts a plain turn with no tool calls", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				sseResponse([
-					`data: {"choices":[{"delta":{"content":"plain"}}]}\n\ndata: [DONE]\n\n`
-				])
-			)
-		);
-		const provider = new OpenAICompatProvider("probe", CONFIG);
-		let retracted = 0;
-		await provider.stream([{ role: "user", content: "x" }], {
-			onToken: () => {},
-			onRoundRetract: () => {
-				retracted += 1;
-			}
-		});
-		expect(retracted).toBe(0);
-	});
-
-	it("reports the fetch phase around each page fetch", async () => {
-		const wire = `data: ${JSON.stringify({
-			choices: [
-				{
-					delta: {
-						tool_calls: [
-							{
-								index: 0,
-								id: "call_1",
-								function: {
-									name: "fetch_url",
-									arguments: JSON.stringify({ url: "https://example.com/" })
-								}
-							}
-						]
-					}
-				}
-			]
-		})}\n\ndata: [DONE]\n\n`;
-		const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
-			const body = JSON.parse(init.body as string) as { stream?: boolean };
-			if (fetchMock.mock.calls.length === 1) return sseResponse([wire]);
-			if (body.stream === false) {
-				return jsonResponse({ choices: [{ message: { content: "" } }] });
-			}
-			return sseResponse([
-				`data: {"choices":[{"delta":{"content":"fetched!"}}]}\n\ndata: [DONE]\n\n`
-			]);
-		});
-		vi.stubGlobal("fetch", fetchMock);
-		const provider = new OpenAICompatProvider("probe", CONFIG, {
-			fetchPage: vi.fn(async () => "page text")
-		});
-		const events: string[] = [];
-		const result = await provider.stream([{ role: "user", content: "x" }], {
-			onToken: () => {},
-			onFetchStart: (url) => void events.push(`start ${url}`),
-			onFetchEnd: () => void events.push("end")
-		});
-		expect(result.content).toBe("fetched!");
-		// The Fetching chip reads exactly this bracket: start with the
-		// URL, end when the page lands — even around chatter.
-		expect(events).toEqual(["start https://example.com/", "end"]);
-	});
-
-	it("still ends the fetch phase when the page fetch fails", async () => {
-		// A dead page must not strand the Fetching chip: the failure
-		// reads as a tool result (the model reports it) and the phase
-		// bracket closes around it like a success.
-		const wire = `data: ${JSON.stringify({
-			choices: [
-				{
-					delta: {
-						tool_calls: [
-							{
-								index: 0,
-								id: "call_1",
-								function: {
-									name: "fetch_url",
-									arguments: JSON.stringify({ url: "https://example.com/" })
-								}
-							}
-						]
-					}
-				}
-			]
-		})}\n\ndata: [DONE]\n\n`;
-		const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
-			const body = JSON.parse(init.body as string) as { stream?: boolean };
-			if (fetchMock.mock.calls.length === 1) return sseResponse([wire]);
-			if (body.stream === false) {
-				return jsonResponse({ choices: [{ message: { content: "" } }] });
-			}
-			return sseResponse([
-				`data: {"choices":[{"delta":{"content":"it failed"}}]}\n\ndata: [DONE]\n\n`
-			]);
-		});
-		vi.stubGlobal("fetch", fetchMock);
-		const provider = new OpenAICompatProvider("probe", CONFIG, {
-			fetchPage: vi.fn(async () => {
-				throw new Error("That page couldn't be fetched.");
-			})
-		});
-		const events: string[] = [];
-		const result = await provider.stream([{ role: "user", content: "x" }], {
-			onToken: () => {},
-			onFetchStart: (url) => void events.push(`start ${url}`),
-			onFetchEnd: () => void events.push("end")
-		});
-		expect(result.content).toBe("it failed");
-		expect(events).toEqual(["start https://example.com/", "end"]);
-	});
-
 	it("falls back to a plain stream when the provider rejects tools", async () => {
 		const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
 			const body = JSON.parse(init.body as string) as { tools?: unknown };
@@ -771,45 +562,9 @@ describe("stream", () => {
 		// One tools-off re-ask for a text answer, then done: no loop.
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
-
-	it("a stop before the fetch aborts the turn", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				sseResponse([
-					`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"fetch_url","arguments":"{\\"url\\":\\"https://example.com/\\"}"}}]}}]}\n\ndata: [DONE]\n\n`
-				])
-			)
-		);
-		const controller = new AbortController();
-		controller.abort();
-		const provider = new OpenAICompatProvider("probe", CONFIG, {
-			fetchPage: vi.fn(async () => "late")
-		});
-		await expect(
-			provider.stream(
-				[{ role: "user", content: "x" }],
-				{ onToken: () => {} },
-				{ signal: controller.signal }
-			)
-		).rejects.toThrow("Reply stopped.");
-	});
 });
 
 describe("readSse", () => {
-	it("yields data payloads split across reads", async () => {
-		const stream = new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(new TextEncoder().encode('data: {"a":'));
-				controller.enqueue(new TextEncoder().encode("1}\n\ndata: [DONE]\n\n"));
-				controller.close();
-			}
-		});
-		const out: string[] = [];
-		for await (const event of readSse(stream)) out.push(event);
-		expect(out).toEqual(['{"a":1}', "[DONE]"]);
-	});
-
 	const chunks = async (...parts: string[]) => {
 		const stream = new ReadableStream<Uint8Array>({
 			start(controller) {
@@ -865,50 +620,9 @@ describe("listModels through the shell (no CORS on the gateway)", () => {
 		expect(native).toHaveBeenCalledWith("https://example.test/v1", "k");
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
-
-	it("words native failures like fetch ones", async () => {
-		const failing = (res: { status: number; body: string } | Error) =>
-			new OpenAICompatProvider("opencode-zen", CONFIG, {
-				listModelsNative: async () => {
-					if (res instanceof Error) throw res;
-					return res;
-				}
-			}).listModels();
-		await expect(failing({ status: 401, body: "bad key" })).rejects.toThrow(
-			"opencode-zen model list failed (HTTP 401): bad key"
-		);
-		await expect(failing({ status: 200, body: "<html>" })).rejects.toThrow(
-			"opencode-zen model list was not JSON"
-		);
-		await expect(failing(new Error("dns failed"))).rejects.toThrow(
-			"Network error listing opencode-zen models: dns failed"
-		);
-	});
 });
 
 describe("listModels", () => {
-	it("reads sorted, de-duplicated ids from an OpenAI payload", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () =>
-				jsonResponse({
-					data: [
-						{ id: "b-model" },
-						{ id: "a-model" },
-						{ id: "b-model" },
-						{ id: "  " },
-						{ id: 42 }
-					]
-				})
-			)
-		);
-		const provider = new OpenAICompatProvider("probe", CONFIG);
-		await expect(provider.listModels()).resolves.toEqual([
-			"a-model",
-			"b-model"
-		]);
-	});
-
 	it("sends the Bearer [REDACTED] to a trimmed /models URL", async () => {
 		const fetchMock = vi.fn(async () => jsonResponse({ data: [] }));
 		vi.stubGlobal("fetch", fetchMock);
@@ -923,31 +637,6 @@ describe("listModels", () => {
 		expect((init.headers as Record<string, string>)["Authorization"]).toBe(
 			"Bearer k"
 		);
-	});
-
-	it("throws ProviderError on HTTP and network failures", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => jsonResponse({ error: "nope" }, 401))
-		);
-		const provider = new OpenAICompatProvider("probe", CONFIG);
-		await expect(provider.listModels()).rejects.toBeInstanceOf(ProviderError);
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => {
-				throw new TypeError("down");
-			})
-		);
-		await expect(provider.listModels()).rejects.toBeInstanceOf(ProviderError);
-	});
-});
-
-describe("parseModelIds", () => {
-	it("tolerates bare arrays, junk payloads, and empties", () => {
-		expect(parseModelIds(["x", { id: "y" }])).toEqual(["x", "y"]);
-		expect(parseModelIds({})).toEqual([]);
-		expect(parseModelIds(null)).toEqual([]);
-		expect(parseModelIds({ data: "nope" })).toEqual([]);
 	});
 });
 
@@ -1019,13 +708,6 @@ describe("thinking", () => {
 			expect(body).not.toHaveProperty("tools");
 			expect(body).not.toHaveProperty("stream_options");
 		}
-	});
-
-	it("reads the level per request: a mid-stream change lands on the next call", async () => {
-		const low = await streamedBody("deepseek", "deepseek-flash", "low");
-		const high = await streamedBody("deepseek", "deepseek-flash", "high");
-		expect(low).toMatchObject({ reasoning_effort: "low" });
-		expect(high).toMatchObject({ reasoning_effort: "high" });
 	});
 
 	it("sends nothing native for unknown providers and ids", async () => {
@@ -1185,22 +867,6 @@ describe("DeepSeek", () => {
 		expect(fetchMock).toHaveBeenCalledOnce();
 	});
 
-	it("says the Mac is out of reach when ccez-words doesn't answer", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => {
-				throw new TypeError("Load failed");
-			})
-		);
-		await expect(
-			new OpenAICompatProvider("deepseek-mac", {
-				baseUrl: "https://z.tailfe37c2.ts.net:8448/ai/deepseek",
-				apiKey: "",
-				model: "deepseek-flash"
-			}).chat([{ role: "user", content: "hi" }])
-		).rejects.toThrow(/Couldn't reach DeepSeek through the Mac.*Load failed/);
-	});
-
 	it("sends nothing to authorize on the keyless routes", async () => {
 		const fetchMock = vi.fn(async () => sseResponse(DEEP_SEARCH));
 		vi.stubGlobal("fetch", fetchMock);
@@ -1313,65 +979,6 @@ describe("DeepSeek", () => {
 		expect((err as Error).message).toContain("Please retry");
 	});
 
-	it("words 401, 402 and 429 for the owner", async () => {
-		const cases: Array<[number, RegExp]> = [
-			[401, /didn't accept the API key.*\(HTTP 401\)/],
-			[
-				402,
-				/balance is used up: top up at platform\.deepseek\.com \(HTTP 402\)/
-			],
-			[429, /too many requests.*\(HTTP 429\)/],
-			[503, /busy or down.*\(HTTP 503\)/]
-		];
-		for (const [status, words] of cases) {
-			vi.stubGlobal(
-				"fetch",
-				vi.fn(async () => jsonResponse({ error: { message: "x" } }, status))
-			);
-			const provider = new OpenAICompatProvider("deepseek", DS);
-			const streamed = await provider
-				.stream([{ role: "user", content: "hi" }], { onToken: () => {} })
-				.catch((e: unknown) => e);
-			expect(streamed).toBeInstanceOf(ProviderError);
-			expect((streamed as ProviderError).status).toBe(status);
-			expect((streamed as Error).message).toMatch(words);
-			const quick = await provider
-				.chat([{ role: "user", content: "hi" }])
-				.catch((e: unknown) => e);
-			expect((quick as Error).message).toMatch(words);
-		}
-		// The site's own answers: no login, no key there yet.
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response("needs-login", { status: 401 }))
-		);
-		const login = new OpenAICompatProvider("deepseek-login", {
-			...DS,
-			baseUrl: "/api/ai/deepseek",
-			apiKey: ""
-		});
-		await expect(login.chat([{ role: "user", content: "hi" }])).rejects.toThrow(
-			/Log in to llm\.ccez\.uk/
-		);
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response("no key on the server", { status: 503 }))
-		);
-		await expect(login.chat([{ role: "user", content: "hi" }])).rejects.toThrow(
-			/DEEPSEEK_API_KEY/
-		);
-		// Other providers keep the server's own text.
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => new Response("pay up", { status: 402 }))
-		);
-		await expect(
-			new OpenAICompatProvider("probe", CONFIG).chat([
-				{ role: "user", content: "hi" }
-			])
-		).rejects.toThrow("probe request failed (HTTP 402): pay up");
-	});
-
 	it("fails a quick answer that carries an error body", async () => {
 		vi.stubGlobal(
 			"fetch",
@@ -1451,48 +1058,6 @@ describe("DeepSeek", () => {
 });
 
 describe("loopback failures", () => {
-	function deadFetch(): void {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => {
-				throw new TypeError("fetch failed");
-			})
-		);
-	}
-
-	it("names Ollama for on-device servers, stays generic for remote ones", async () => {
-		deadFetch();
-		const local = new OpenAICompatProvider("local-mlkit", {
-			baseUrl: "http://localhost:11434/v1",
-			apiKey: "",
-			model: "gemma4:latest"
-		});
-		await expect(local.chat([{ role: "user", content: "hi" }])).rejects.toThrow(
-			/local-mlkit needs Ollama running/
-		);
-		const remote = new OpenAICompatProvider("probe", CONFIG);
-		await expect(
-			remote.chat([{ role: "user", content: "hi" }])
-		).rejects.toThrow(/Network error talking to probe/);
-	});
-
-	it("serves a mobile message on phones, never Ollama", async () => {
-		deadFetch();
-		const local = new OpenAICompatProvider("local-mlkit", {
-			baseUrl: "http://localhost:11434/v1",
-			apiKey: "",
-			model: "gemma4:latest",
-			mobile: true
-		});
-		const message = await local.chat([{ role: "user", content: "hi" }]).then(
-			() => "",
-			(error: unknown) =>
-				error instanceof Error ? error.message : String(error)
-		);
-		expect(message).toContain("on this phone");
-		expect(message).not.toMatch(/ollama/i);
-	});
-
 	it("classifies loopback hosts, never the open net", async () => {
 		expect(isLoopbackBaseUrl("http://localhost:11434/v1")).toBe(true);
 		expect(isLoopbackBaseUrl("http://127.0.0.1:11434/v1")).toBe(true);

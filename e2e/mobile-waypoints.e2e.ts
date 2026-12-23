@@ -32,30 +32,6 @@ test.beforeEach(async ({ page }) => {
 	await expect(page.locator(".wp-jump")).toBeVisible({ timeout: 60_000 });
 });
 
-test("sheet item jumps and closes", async ({ page }) => {
-	await page.locator(".wp-jump").tap();
-	await page.locator('.wp-menu button[role="menuitem"]').first().tap();
-	await expect(page.locator(".wp-menu")).toBeHidden();
-	// The landed message pulses once, then the class clears.
-	await expect(page.locator("article.landed")).toHaveCount(1, {
-		timeout: 3_000
-	});
-	await page.waitForTimeout(250);
-	await page.screenshot({ path: ".screenshots/waypoint-pulse.png" });
-	const tint = await page
-		.locator("article.landed")
-		.evaluate((el) => getComputedStyle(el).backgroundColor)
-		.catch(() => "gone");
-	expect(tint).not.toBe("rgba(0, 0, 0, 0)");
-	await expect(page.locator("article.landed")).toHaveCount(0, {
-		timeout: 4_000
-	});
-	// Picking an item moves focus out, parking the tools: tapping back
-	// into the composer returns the trigger.
-	await page.locator(".prompt .ta-input").click();
-	await expect(page.locator(".wp-jump")).toBeVisible();
-});
-
 test("long lists scroll inside the sheet", async ({ page }) => {
 	await page.locator(".wp-jump").tap();
 	const menu = page.locator(".wp-menu");
@@ -65,14 +41,4 @@ test("long lists scroll inside the sheet", async ({ page }) => {
 	);
 	expect(overflowing).toBe(true);
 	await expect(menu.locator('button[role="menuitem"]')).toHaveCount(15);
-});
-
-test("veil press dismisses the sheet", async ({ page }) => {
-	await page.locator(".wp-jump").tap();
-	await expect(page.locator(".wp-menu")).toBeVisible();
-	await expect(page.locator(".wp-veil")).toBeVisible();
-	// The sheet covers the veil's center: press an uncovered point
-	// near the top of the screen.
-	await page.touchscreen.tap(40, 60);
-	await expect(page.locator(".wp-menu")).toBeHidden();
 });

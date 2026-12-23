@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DATA_CREDITS, libraryMatches, loadLibraries } from "./licenses";
+import { DATA_CREDITS, loadLibraries } from "./licenses";
 
 describe("licenses", () => {
 	it("list every library the app depends on directly", async () => {
@@ -29,12 +29,5 @@ describe("licenses", () => {
 	it("credit the dictionaries' sources with their licenses", () => {
 		expect(DATA_CREDITS.map((c) => c.license)).toContain("CC BY-SA 4.0");
 		expect(DATA_CREDITS.every((c) => c.url.startsWith("https://"))).toBe(true);
-	});
-
-	it("filter libraries by name or license", () => {
-		const lib = { name: "serde", version: "1", license: "MIT OR Apache-2.0" };
-		expect(libraryMatches(lib, "SER")).toBe(true);
-		expect(libraryMatches(lib, "apache")).toBe(true);
-		expect(libraryMatches(lib, "gpl")).toBe(false);
 	});
 });

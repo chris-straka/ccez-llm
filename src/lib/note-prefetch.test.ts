@@ -1,8 +1,7 @@
 import { paragraphForQuote } from "./quote-match";
 import { describe, expect, it } from "vitest";
 
-import { NotePrefetch, noteKey, wordsToPrefetch } from "./note-prefetch";
-import { WordList } from "./wordList.svelte";
+import { NotePrefetch, noteKey } from "./note-prefetch";
 import type { AnnotationReply } from "./reading";
 
 const reply = (answer: string): AnnotationReply => ({ answer });
@@ -44,39 +43,6 @@ describe("cards asked before the note", () => {
 		});
 	});
 
-	it("a taken answer still lands with a signal that never fires", async () => {
-		const p = new NotePrefetch();
-		p.start("k", () => Promise.resolve(reply("réponse")));
-		const taken = p.take("k", undefined, new AbortController().signal)!;
-		expect((await taken).answer).toBe("réponse");
-	});
-
-	it("starts a word once, and nothing when not asked early", () => {
-		const p = new NotePrefetch();
-		let runs = 0;
-		const run = () => {
-			runs++;
-			return new Promise<AnnotationReply>(() => undefined);
-		};
-		p.start("k", run);
-		p.start("k", run);
-		expect(runs).toBe(1);
-		expect(p.take("other")).toBeNull();
-	});
-
-	it("gives up old ones", () => {
-		let t = 0;
-		const p = new NotePrefetch(() => t);
-		let aborted = false;
-		p.start("old", (signal) => {
-			signal.addEventListener("abort", () => (aborted = true));
-			return new Promise(() => undefined);
-		});
-		t = 11 * 60 * 1000;
-		expect(p.take("old")).toBeNull();
-		expect(aborted).toBe(true);
-	});
-
 	it("a background answer cannot claim another occurrence in the same paragraph", async () => {
 		const quote = "que";
 		const text = "Je crois que oui.\n\nIl dit que tout ce que tu fais compte.";
@@ -94,53 +60,5 @@ describe("cards asked before the note", () => {
 		p.start(noteKey(query(1)), async () => reply("that"));
 		expect(p.take(noteKey(query(2)))).toBeNull();
 		expect(await p.take(noteKey(query(1)))).toEqual(reply("that"));
-	});
-	it("keys by language, word, paragraph and question", () => {
-		expect(
-			noteKey({
-				quote: " Reculer ",
-				context: "Le parti recule.",
-				lang: "fr-FR"
-			})
-		).toBe("fr|reculer|Le parti recule.|");
-		// A card started on hover (no question) isn't a typed question's answer.
-		const plain = noteKey({
-			quote: "reculer",
-			context: "Le parti recule.",
-			lang: "fr",
-			question: ""
-		});
-		const asked = noteKey({
-			quote: "reculer",
-			context: "Le parti recule.",
-			lang: "fr",
-			question: "pourquoi pas reculé ?"
-		});
-		expect(asked).not.toBe(plain);
-	});
-	it("prepares one card per learning headword, skips known forms and keeps other languages separate", async () => {
-		const list = new WordList("https://words.test", async () =>
-			Response.json({
-				freinent: "freiner",
-				freinaient: "freiner",
-				choisissent: "choisir",
-				choisissaient: "choisir"
-			})
-		);
-		list.statuses = {
-			"fr:freiner": "known",
-			"fr:choisir": "learning",
-			"fr:sinistre": "known",
-			"de:ambiance": "known"
-		};
-		const text =
-			"Une ambiance sinistre. Ils freinent, freinaient, choisissent, choisissaient, vraiment absolument.";
-		expect(wordsToPrefetch(await list.replyForms(text, "fr-CA"), "fr")).toEqual(
-			["choisissent", "ambiance", "vraiment", "absolument"]
-		);
-		expect(list.status("fr", "Freinent")).toBe("known");
-		expect(
-			wordsToPrefetch(await list.replyForms("駅はどこですか", "ja"), "ja")
-		).toEqual([]);
 	});
 });

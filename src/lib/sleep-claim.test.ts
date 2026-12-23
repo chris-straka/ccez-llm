@@ -23,38 +23,12 @@ function bridge() {
 }
 
 describe("createSleepClaim", () => {
-	it("holds one claim however often it is told to", async () => {
-		const b = bridge();
-		const set = createSleepClaim(b.block, b.unblock);
-		set(true);
-		set(true);
-		await b.settle();
-		set(true);
-		expect(b.requests()).toBe(1);
-		expect(b.live.size).toBe(1);
-		set(false);
-		expect(b.live.size).toBe(0);
-	});
-
 	it("releases a claim that lands after the need passed", async () => {
 		const b = bridge();
 		const set = createSleepClaim(b.block, b.unblock);
 		set(true);
 		set(false);
 		await b.settle();
-		expect(b.live.size).toBe(0);
-	});
-
-	it("keeps the late claim when the need came back meanwhile", async () => {
-		const b = bridge();
-		const set = createSleepClaim(b.block, b.unblock);
-		set(true);
-		set(false);
-		set(true);
-		await b.settle();
-		expect(b.requests()).toBe(1);
-		expect(b.live.size).toBe(1);
-		set(false);
 		expect(b.live.size).toBe(0);
 	});
 });

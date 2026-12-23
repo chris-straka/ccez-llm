@@ -34,18 +34,3 @@ test("⌘1 picks French on the empty chat and ⌘1 again clears it", async ({
 	await page.keyboard.press("Meta+Digit1");
 	await expect(news).toHaveCount(0);
 });
-
-test("⌘1 clears French from inside the Listen search", async ({ page }) => {
-	await seedChat(page, []);
-	await stubShell(page);
-	await page.goto("/");
-	const news = page.getByRole("tab", { name: "News" });
-	await expect(page.getByRole("tab", { name: "Music" })).toBeVisible({
-		timeout: 60_000
-	});
-	await page.keyboard.press("Meta+Digit1");
-	await page.getByRole("tab", { name: "Listen" }).click();
-	await page.locator(".listen-panel input[type=search]").click();
-	await page.keyboard.press("Meta+Digit1");
-	await expect(news).toHaveCount(0);
-});

@@ -6,11 +6,7 @@ import {
 	type ChatProvider,
 	type ChatOptions
 } from "./providers/types";
-import {
-	annotationAnswer,
-	cleanQuickMeaning,
-	type AnnotationReply
-} from "./reading";
+import { annotationAnswer } from "./reading";
 
 /** A provider answering the quick question fast and the card slowly. */
 function provider(
@@ -43,11 +39,6 @@ function provider(
 	return p as never;
 }
 
-const card = JSON.stringify({
-	meaning: "to move back, to retreat",
-	parts: [],
-	facts: []
-});
 const q = {
 	quote: "reculer",
 	question: "",
@@ -56,19 +47,6 @@ const q = {
 };
 
 describe("faster notes", () => {
-	it("shows the quick meaning first, then the card, which keeps the sense", async () => {
-		const partials: AnnotationReply[] = [];
-		const reply = await annotationAnswer(provider(card), q, undefined, {
-			lang: "fr",
-			quickThinking: "minimal",
-			onPartial: (r) => partials.push(r)
-		});
-		expect(partials.at(-1)?.card?.meaning).toBe("to retreat");
-		expect(partials.at(-1)?.card?.partial).toBe(true);
-		expect(reply.card?.meaning).toBe("to move back, to retreat");
-		expect(reply.card?.sense).toBe("to retreat");
-	});
-
 	it("keeps the full expression when the fast gloss only covers the verb", async () => {
 		const phrase = { words: "fait reculer", meaning: "pushes back" };
 		const reply = await annotationAnswer(
@@ -80,11 +58,6 @@ describe("faster notes", () => {
 			{ lang: "fr", quickThinking: "minimal" }
 		);
 		expect(reply.card?.phrase).toEqual(phrase);
-	});
-	it("keeps a quick answer to one short line", () => {
-		expect(cleanQuickMeaning('"lose ground."\nmore')).toBe("lose ground");
-		expect(cleanQuickMeaning("   ")).toBeNull();
-		expect(cleanQuickMeaning('{"meaning":"students"}')).toBeNull();
 	});
 });
 

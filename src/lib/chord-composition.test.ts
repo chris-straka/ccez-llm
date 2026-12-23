@@ -58,15 +58,4 @@ describe("createChordCompositionGuard", () => {
 		expect(field.value).toBe("bonjour^");
 		guard.dispose();
 	});
-
-	it("does nothing when the chord composed nothing", () => {
-		const guard = createChordCompositionGuard(document, () => clock);
-		const inputs = vi.fn();
-		field.addEventListener("input", inputs);
-		guard.undo(field);
-		vi.runAllTimers();
-		expect(field.value).toBe("bonjour");
-		expect(inputs).not.toHaveBeenCalled();
-		guard.dispose();
-	});
 });

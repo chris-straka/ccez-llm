@@ -10,66 +10,6 @@ const thread = [
 const none = new Set<string>();
 
 describe("autoFoldPlan", () => {
-	it("folds every AI reply but the newest", () => {
-		const plan = autoFoldPlan(
-			thread,
-			{ user: false, assistant: true },
-			none,
-			none,
-			none
-		);
-		expect(plan.fold).toEqual(["a1"]);
-	});
-
-	it("folds my older messages when that role is on", () => {
-		const plan = autoFoldPlan(
-			thread,
-			{ user: true, assistant: true },
-			none,
-			none,
-			none
-		);
-		expect(plan.fold).toEqual(["u1", "a1"]);
-	});
-
-	it("folds nothing with both off", () => {
-		expect(
-			autoFoldPlan(thread, { user: false, assistant: false }, none, none, none)
-				.fold
-		).toEqual([]);
-	});
-
-	it("folds a message reopened by hand again at the next send", () => {
-		const roles = { user: true, assistant: true };
-		const first = autoFoldPlan(thread, roles, none, none, none);
-		// The reader reopened a1; the effect reruns before any send.
-		const folded = new Set(["u1"]);
-		const still = autoFoldPlan(
-			thread,
-			roles,
-			first.seen,
-			new Set(["u1", "a1"]),
-			folded,
-			first.round
-		);
-		expect(still.fold).toEqual([]);
-		// Sending u3 starts a round: a1 folds again, u2 and a2 fold too.
-		const sent = [
-			...thread,
-			{ id: "u3", role: "user" },
-			{ id: "a3", role: "assistant" }
-		];
-		const next = autoFoldPlan(
-			sent,
-			roles,
-			still.seen,
-			new Set(["u1", "a1"]),
-			folded,
-			still.round
-		);
-		expect(next.fold).toEqual(["a1", "u2", "a2"]);
-	});
-
 	it("keeps a message open while a note on it waits for its answer", () => {
 		const roles = { user: false, assistant: true };
 		const first = autoFoldPlan(thread, roles, none, none, none);

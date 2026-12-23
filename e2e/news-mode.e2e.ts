@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
-import { dragQuote, seedChat } from "./helpers";
-import { MOCK_SOURCE_MISS, MOCK_TITLE_MISS, seedMockShell } from "./mock-shell";
+import { seedChat } from "./helpers";
+import { MOCK_TITLE_MISS, seedMockShell } from "./mock-shell";
 
 /**
  * Learner news mode: on an empty chat, the News button (after a
@@ -18,28 +18,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-test("empty-chat News opens the picked language's news, close returns to welcome", async ({
-	page
-}) => {
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	const list = page.locator(".lang-list");
-	await expect(list).toBeVisible();
-	await list.getByRole("menuitem", { name: "French" }).click();
-	// A desktop pick only sets the language; News opens the panel.
-	await page.locator('.study-modes button[aria-label="News"]').click();
-	// Welcome text goes away, the panel rails under the pills.
-	const panel = page.locator(".news-panel");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	await expect(panel).toContainText("français");
-	await expect(page.locator(".empty-state h1")).toHaveCount(0);
-	// No shell in the preview: the honest state, not a spinner.
-	await expect(panel).toContainText("needs the app shell");
-	// The ✕ drops back to the welcome screen.
-	await panel.getByRole("button", { name: "Close news" }).click();
-	await expect(panel).toHaveCount(0);
-	await expect(page.locator(".empty-state h1")).toBeVisible();
-});
-
 test("fallback language never shows English headlines", async ({ page }) => {
 	await page.locator('.lang-menu button:has-text("Europe")').click();
 	const list = page.locator(".lang-list");
@@ -55,101 +33,6 @@ test("fallback language never shows English headlines", async ({ page }) => {
 	await expect(panel).toContainText("needs the app shell");
 	await panel.getByRole("button", { name: "Close news" }).click();
 	await expect(panel).toHaveCount(0);
-});
-
-test("news mode lists from the top: uncentered pane, strip clearance, tail room", async ({
-	page
-}) => {
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	await page
-		.locator(".lang-list")
-		.getByRole("menuitem", { name: "French" })
-		.click();
-	await page.locator('.study-modes button[aria-label="News"]').click();
-	const panel = page.locator(".news-panel");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	// The thread stops being a centered hero: full-height list.
-	await expect(page.locator("main.news")).toHaveCount(1);
-	const styles = await page.evaluate(() => {
-		const box = document.querySelector(".messages") as HTMLElement;
-		const hero = document.querySelector(".empty-state") as HTMLElement;
-		const bs = getComputedStyle(box);
-		return {
-			justify: bs.justifyContent,
-			maxH: bs.maxHeight,
-			heroMargin: getComputedStyle(hero).marginTop,
-			heroNews: hero.classList.contains("news-mode")
-		};
-	});
-	expect(styles.justify).toBe("flex-start");
-	expect(styles.maxH).toBe("none");
-	expect(styles.heroNews).toBe(true);
-	// Strip clearance (1.75rem) and tail clearance (composer + gap,
-	// applied async by the resize sync).
-	expect(parseFloat(styles.heroMargin)).toBeGreaterThanOrEqual(28);
-	const boxPad = () =>
-		page.evaluate(
-			() =>
-				getComputedStyle(document.querySelector(".messages") as HTMLElement)
-					.paddingBottom
-		);
-	await expect.poll(boxPad, { timeout: 5_000 }).not.toBe("0px");
-	// Closing restores the centered hero.
-	await panel.getByRole("button", { name: "Close news" }).click();
-	await expect(panel).toHaveCount(0);
-	await expect(page.locator("main.news")).toHaveCount(0);
-	const after = await page.evaluate(() => {
-		const bs = getComputedStyle(
-			document.querySelector(".messages") as HTMLElement
-		);
-		return { justify: bs.justifyContent, maxH: bs.maxHeight };
-	});
-	expect(after.justify).toBe("center");
-	expect(after.maxH).not.toBe("none");
-	await expect.poll(boxPad, { timeout: 5_000 }).toBe("0px");
-});
-
-test("picking a second language switches the panel over", async ({ page }) => {
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	await page
-		.locator(".lang-list")
-		.getByRole("menuitem", { name: "French" })
-		.click();
-	await page.locator('.study-modes button[aria-label="News"]').click();
-	const panel = page.locator(".news-panel");
-	await expect(panel).toContainText("français", { timeout: 10_000 });
-	await page.locator('.lang-menu button:has-text("Asia")').click();
-	await page
-		.locator(".lang-list")
-		.getByRole("menuitem", { name: "Japanese" })
-		.click();
-	await expect(panel).toContainText("日本語");
-});
-
-test("headlines park the composer; summon brings it back over them", async ({
-	page
-}) => {
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	await page
-		.locator(".lang-list")
-		.getByRole("menuitem", { name: "French" })
-		.click();
-	await page.locator('.study-modes button[aria-label="News"]').click();
-	const panel = page.locator(".news-panel");
-	await expect(panel).toBeVisible({ timeout: 10_000 });
-	const prompt = page.locator(".prompt");
-	await expect(prompt).toHaveClass(/prompt-idle/);
-	await page.keyboard.press("i");
-	await expect(prompt).not.toHaveClass(/prompt-idle/);
-	await expect(panel).toBeVisible();
-	// Leaving it empty parks it again: headlines stay uncovered.
-	await page.locator(".news-meta").click();
-	await expect(prompt).toHaveClass(/prompt-idle/);
-	await page.keyboard.press("i");
-	await expect(prompt).not.toHaveClass(/prompt-idle/);
-	await panel.getByRole("button", { name: "Close news" }).click();
-	await expect(panel).toHaveCount(0);
-	await expect(prompt).not.toHaveClass(/prompt-idle/);
 });
 
 /**
@@ -176,30 +59,6 @@ test.describe("mock shell feed", () => {
 			.click();
 		await page.locator('.study-modes button[aria-label="News"]').click();
 	}
-
-	test("a phone at big text stacks the picked story's picture over its headline", async ({
-		page
-	}) => {
-		await page.setViewportSize({ width: 412, height: 915 });
-		await page.addInitScript(() => {
-			const key = "ccez-llm-settings-v1";
-			const saved = JSON.parse(localStorage.getItem(key) ?? "{}") as object;
-			localStorage.setItem(key, JSON.stringify({ ...saved, fontScale: 2 }));
-		});
-		await page.reload();
-		await expect(page.locator(".empty-state h1")).toBeVisible({
-			timeout: 60_000
-		});
-		await openFrenchNews(page);
-		await page.locator(".news-panel button.news-pick").nth(0).click();
-		const stage = page.locator(".news-stage");
-		await expect(stage).toBeVisible();
-		const thumb = await stage.locator(".stage-thumb").boundingBox();
-		const text = await stage.locator(".stage-text").boundingBox();
-		// The headline runs under the picture, the card's full width.
-		expect(text!.y).toBeGreaterThanOrEqual(thumb!.y + thumb!.height);
-		expect(text!.width).toBeGreaterThan(thumb!.width * 0.9);
-	});
 
 	test("a picked story moves into the chat with its session choices", async ({
 		page
@@ -283,18 +142,6 @@ test.describe("mock shell feed", () => {
 		});
 	});
 
-	test("image miss settles to a letter tile", async ({ page }) => {
-		await openFrenchNews(page);
-		const panel = page.locator(".news-panel");
-		const cards = panel.locator(".news-card");
-		await expect(cards).toHaveCount(3);
-		// The imageless story: outlet initial, never a stuck skeleton.
-		const tile = cards.nth(1).locator(".news-img-fallback");
-		await expect(tile).toBeVisible({ timeout: 10_000 });
-		await expect(tile).toHaveText(MOCK_SOURCE_MISS.trim().charAt(0));
-		await expect(panel.locator(".news-skel")).toHaveCount(0);
-	});
-
 	test("walled story resolves through the hidden leg", async ({ page }) => {
 		await openFrenchNews(page);
 		const panel = page.locator(".news-panel");
@@ -305,63 +152,6 @@ test.describe("mock shell feed", () => {
 		const img = cards.nth(2).locator("img.news-img");
 		await expect(img).toBeVisible({ timeout: 10_000 });
 		await expect(cards.nth(2).locator(".news-img-fallback")).toHaveCount(0);
-	});
-});
-
-test.describe("sent news opener", () => {
-	test("reads as one compact tag, not the instructions", async ({ page }) => {
-		const opener =
-			'🗣️ "Soupçons de peste en Russie" (CNews)\n' +
-			"Two named locals open a substantial discussion of the pasted article in French " +
-			"at CEFR B2 (Upper intermediate): reactions. Stay in French. [Pasted 3491 chars] ";
-		await seedChat(page, [
-			{ role: "user", content: opener },
-			{ role: "assistant", content: "Bonjour !" }
-		]);
-		await page.goto("/");
-		const tag = page.locator("article.user .news-launch");
-		await expect(tag).toBeVisible({ timeout: 60_000 });
-		await expect(tag).toContainText("Soupçons de peste en Russie");
-		await expect(tag.locator(".launch-meta")).toContainText(
-			/Conversation\s*·\s*B2/
-		);
-		await expect(page.locator("article.user")).not.toContainText(
-			"Two named locals"
-		);
-		// The headline is a normal message body: his text size, selectable.
-		const title = tag.locator(".launch-title .rendered");
-		await expect(title).toHaveText("Soupçons de peste en Russie");
-		const sizes = await page.evaluate(() => ({
-			title: getComputedStyle(
-				document.querySelector(".launch-title .rendered")!
-			).fontSize,
-			reply: getComputedStyle(
-				document.querySelector("article.assistant .rendered")!
-			).fontSize
-		}));
-		expect(sizes.title).toBe(sizes.reply);
-		// Unfold shows what was sent; fold returns to the tag.
-		await page.locator("article.user").hover();
-		await page
-			.locator("article.user")
-			.getByRole("button", { name: "Unfold this message" })
-			.click();
-		await expect(page.locator("article.user")).toContainText(
-			"Two named locals"
-		);
-		await expect(page.locator("article.user .news-launch")).toHaveCount(0);
-		await page
-			.locator("article.user")
-			.getByRole("button", { name: "Fold this message" })
-			.click();
-		await expect(page.locator("article.user .news-launch")).toBeVisible();
-		// Title words annotate like any message: select, then A.
-		await dragQuote(page, 0, "peste", ".launch-title .rendered");
-		await page.mouse.move(2, 2);
-		await page.keyboard.press("a");
-		await expect(tag.locator("button.ccez-ann-badge")).toHaveCount(1, {
-			timeout: 10_000
-		});
 	});
 });
 

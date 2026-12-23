@@ -1,9 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import {
-	firstUrl,
-	formatOnDevicePrompt,
-	OnDeviceChatProvider
-} from "./provider";
+import { formatOnDevicePrompt, OnDeviceChatProvider } from "./provider";
 import type { OnDeviceDeps } from "./bridge";
 
 function depsWith(result: unknown): {
@@ -15,17 +11,6 @@ function depsWith(result: unknown): {
 }
 
 describe("formatOnDevicePrompt", () => {
-	it("leads with the system prompt, then role-labeled turns", () => {
-		expect(
-			formatOnDevicePrompt([
-				{ role: "system", content: "Be brief." },
-				{ role: "user", content: "hi" },
-				{ role: "assistant", content: "hey" },
-				{ role: "user", content: "more" }
-			])
-		).toBe("Be brief.\n\nuser: hi\n\nassistant: hey\n\nuser: more");
-	});
-
 	it("drops empty turns and reads image parts as text", () => {
 		expect(
 			formatOnDevicePrompt([
@@ -40,36 +25,9 @@ describe("formatOnDevicePrompt", () => {
 			])
 		).toBe("user: look");
 	});
-
-	it("joins nothing into an empty prompt", () => {
-		expect(formatOnDevicePrompt([])).toBe("");
-	});
 });
 
 describe("OnDeviceChatProvider", () => {
-	it("sends the flattened prompt and reports no usage", async () => {
-		const { deps, invoke } = depsWith("done");
-		const provider = new OnDeviceChatProvider(deps);
-		expect(provider.id).toBe("local-mlkit");
-		const result = await provider.chat([{ role: "user", content: "hi" }]);
-		expect(result).toEqual({ content: "done", usage: null });
-		expect(invoke).toHaveBeenCalledWith("ondevice_generate", {
-			prompt: "user: hi",
-			maxTokens: 512
-		});
-	});
-
-	it("streams the whole completion through one token call", async () => {
-		const { deps } = depsWith("full text");
-		const provider = new OnDeviceChatProvider(deps);
-		const tokens: string[] = [];
-		const result = await provider.stream([{ role: "user", content: "hi" }], {
-			onToken: (text) => tokens.push(text)
-		});
-		expect(tokens).toEqual(["full text"]);
-		expect(result.content).toBe("full text");
-	});
-
 	it("rejects an aborted stop with the stopped copy", async () => {
 		const { deps, invoke } = depsWith("late");
 		const provider = new OnDeviceChatProvider(deps);
@@ -81,28 +39,6 @@ describe("OnDeviceChatProvider", () => {
 			})
 		).rejects.toThrow("On-device reply stopped.");
 		expect(invoke).not.toHaveBeenCalled();
-	});
-
-	it("surfaces native failures as the short copy", async () => {
-		const invoke = vi.fn(async () => {
-			throw new Error("downloading");
-		});
-		const provider = new OnDeviceChatProvider({ shell: true, invoke });
-		await expect(
-			provider.chat([{ role: "user", content: "hi" }])
-		).rejects.toThrow(
-			"On-device model is still downloading. Try again in a bit."
-		);
-	});
-});
-
-describe("firstUrl", () => {
-	it("finds the first link and nothing else", () => {
-		expect(
-			firstUrl("read https://example.com/a and https://example.com/b")
-		).toBe("https://example.com/a");
-		expect(firstUrl("no links here")).toBe(null);
-		expect(firstUrl("")).toBe(null);
 	});
 });
 

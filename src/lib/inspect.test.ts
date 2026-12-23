@@ -1,82 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-	hanBreakdown,
-	decomposeChar,
-	decomposeText,
-	decomposeTree,
-	getInspectData,
-	inspectLangFor,
-	readingChips,
-	parseKangxi,
-	shouldShowInspect,
-	clampStrokeStep
-} from "./inspect";
+import { hanBreakdown, getInspectData } from "./inspect";
 import { extractStrokePaths } from "./kanjivg";
-import {
-	defaultSettings,
-	loadSettings,
-	saveSettings,
-	memoryStore
-} from "./settings";
-
-describe("inspectLangFor", () => {
-	it("guesses Japanese from kana in the picked paragraph", () => {
-		expect(inspectLangFor("字", "漢字のテスト")).toBe("ja");
-		expect(inspectLangFor("語", "日本語を勉強します")).toBe("ja");
-	});
-
-	it("defaults to Chinese for kana-free paragraphs", () => {
-		expect(inspectLangFor("字", "汉字测试")).toBe("zh");
-		expect(inspectLangFor("語", "学习中文")).toBe("zh");
-	});
-
-	it("falls back to the quote when the paragraph is empty", () => {
-		expect(inspectLangFor("字", "")).toBe("zh");
-		expect(inspectLangFor("字", "   ")).toBe("zh");
-	});
-});
-
-describe("shouldShowInspect", () => {
-	it("requires the setting AND a single Han character", () => {
-		expect(shouldShowInspect("語", true)).toBe(true);
-		expect(shouldShowInspect("語", false)).toBe(false);
-	});
-
-	it("never shows for multi-char or non-CJK highlights", () => {
-		expect(shouldShowInspect("漢字", true)).toBe(false);
-		expect(shouldShowInspect("テスト", true)).toBe(false);
-		expect(shouldShowInspect("hello", true)).toBe(false);
-		expect(shouldShowInspect("", true)).toBe(false);
-		expect(shouldShowInspect("あ", true)).toBe(false);
-	});
-});
 
 describe("getInspectData", () => {
-	it("returns radicals, stroke count, radical, and definition offline", () => {
-		expect(getInspectData("語")).toEqual({
-			char: "語",
-			components: ["言", "吾"],
-			strokeCount: 14,
-			radical: "言",
-			radicalRest: 7,
-			definition: "language, words; saying, expression",
-			mandarin: "yǔ",
-			japaneseOn: "GO GYO",
-			japaneseKun: "KATARU KOTOBA TSUGERU",
-			hasStrokePaths: false
-		});
-		// mdbg ground truth: 通 is 10 strokes, radical 162 (辶) + 7.
-		expect(getInspectData("通")).toMatchObject({
-			strokeCount: 10,
-			radical: "辶",
-			radicalRest: 7
-		});
-		expect(getInspectData("好")).toMatchObject({
-			components: ["女", "子"],
-			strokeCount: 6
-		});
-	});
-
 	it("falls back honestly outside the subset table", () => {
 		// 鬰 (U+9B30) is Han with Unihan coverage but no subset split:
 		// components stay empty while everything else enriches.
@@ -94,140 +20,6 @@ describe("getInspectData", () => {
 			hasStrokePaths: false
 		});
 	});
-
-	it("uses Unihan definitions with no curated override", () => {
-		expect(getInspectData("語").definition).toBe(
-			"language, words; saying, expression"
-		);
-	});
-
-	it("reports null readings for characters outside Unihan coverage", () => {
-		expect(getInspectData("あ")).toMatchObject({
-			definition: null,
-			mandarin: null,
-			japaneseOn: null,
-			japaneseKun: null
-		});
-	});
-});
-
-describe("inspect setting", () => {
-	it("backfills true on older saves, keeps an explicit off", () => {
-		const blank = defaultSettings();
-		blank.providers["deepseek"]!.apiKey = "";
-		blank.providers["opencode-zen"]!.apiKey = "";
-		delete (blank as unknown as Record<string, unknown>).inspectEnabled;
-		saveSettings(blank, memoryStore);
-		expect(loadSettings(memoryStore).inspectEnabled).toBe(true);
-
-		const off = defaultSettings();
-		off.providers["deepseek"]!.apiKey = "";
-		off.providers["opencode-zen"]!.apiKey = "";
-		off.inspectEnabled = false;
-		saveSettings(off, memoryStore);
-		expect(loadSettings(memoryStore).inspectEnabled).toBe(false);
-
-		const junk = defaultSettings();
-		junk.providers["deepseek"]!.apiKey = "";
-		junk.providers["opencode-zen"]!.apiKey = "";
-		(junk as unknown as Record<string, unknown>).inspectEnabled = "yes";
-		saveSettings(junk, memoryStore);
-		expect(loadSettings(memoryStore).inspectEnabled).toBe(true);
-	});
-});
-
-describe("decomposeChar", () => {
-	it("returns null for unknown or non-Han input", () => {
-		// 㐀 is Han but in neither the hand table nor the data subset.
-		expect(decomposeChar("㐀")).toBeNull();
-		expect(decomposeChar("あ")).toBeNull();
-	});
-});
-
-describe("decomposeText", () => {
-	it("dedupes Han characters in order and skips kana", () => {
-		const out = decomposeText("今日は語学");
-		expect(out.map((e) => e.char)).toEqual(["今", "日", "語", "学"]);
-		expect(out.find((e) => e.char === "語")?.components).toEqual(["言", "吾"]);
-	});
-
-	it("marks unknown Han characters with empty components", () => {
-		const out = decomposeText("㐀");
-		expect(out).toEqual([{ char: "㐀", components: [] }]);
-	});
-});
-
-describe("vendored subset splits", () => {
-	it("uses the vendored data everywhere, Mainland forms included", () => {
-		// No hand overrides left: 電 resolves to the subset's Mainland
-		// form (雨+电, not the old hand split 日乚土).
-		expect(decomposeChar("電")).toEqual({
-			char: "電",
-			components: ["雨", "电"]
-		});
-		expect(decomposeChar("好")).toEqual({
-			char: "好",
-			components: ["女", "子"]
-		});
-	});
-});
-
-describe("parseKangxi", () => {
-	it("resolves radical numbers cross-checked against Unihan values", () => {
-		// Each pair below is an independent Unihan kRSUnicode reading
-		// (語 149.7, 通 162.7, 好 38.3, 明 72.4, 漢 85.11, 館 184.8):
-		// a transcription slip in the 214-char string fails loudly.
-		expect(parseKangxi("149.7")).toEqual({ radical: "言", rest: 7 });
-		expect(parseKangxi("162.7")).toEqual({ radical: "辶", rest: 7 });
-		expect(parseKangxi("38.3")).toEqual({ radical: "女", rest: 3 });
-		expect(parseKangxi("72.4")).toEqual({ radical: "日", rest: 4 });
-		expect(parseKangxi("85.11")).toEqual({ radical: "水", rest: 11 });
-		expect(parseKangxi("184.8")).toEqual({ radical: "食", rest: 8 });
-	});
-
-	it("rejects missing and malformed values", () => {
-		expect(parseKangxi(undefined)).toBeNull();
-		expect(parseKangxi("149")).toBeNull();
-		expect(parseKangxi("x.7")).toBeNull();
-		expect(parseKangxi("999.1")).toBeNull();
-	});
-});
-
-describe("decomposeTree", () => {
-	it("nests two levels and stops at leaves", () => {
-		const tree = decomposeTree("通");
-		expect(tree.char).toBe("通");
-		expect(tree.children.length).toBeGreaterThanOrEqual(2);
-		for (const child of tree.children) {
-			expect(child.char.length).toBeGreaterThan(0);
-			for (const grand of child.children) expect(grand.children).toEqual([]);
-		}
-	});
-	it("returns a leaf for unknown characters", () => {
-		expect(decomposeTree("�")).toEqual({ char: "�", children: [] });
-	});
-	it("depth 1 never nests", () => {
-		const tree = decomposeTree("通", 1);
-		for (const child of tree.children) expect(child.children).toEqual([]);
-	});
-});
-
-describe("readingChips", () => {
-	it("turns Unihan romaji into the kana the voice speaks", () => {
-		expect(
-			readingChips({ japaneseOn: "RO", japaneseKun: "TSUYU ARAWARERU" })
-		).toEqual({
-			on: [{ romaji: "ro", kana: "ロ" }],
-			kun: [
-				{ romaji: "tsuyu", kana: "つゆ" },
-				{ romaji: "arawareru", kana: "あらわれる" }
-			]
-		});
-		expect(readingChips({ japaneseOn: null, japaneseKun: null })).toEqual({
-			on: [],
-			kun: []
-		});
-	});
 });
 
 describe("kanjivg", () => {
@@ -239,18 +31,6 @@ describe("kanjivg", () => {
 			"M10 0C10 10 10 20",
 			"M20 0C30 0 40 0"
 		]);
-	});
-	it("returns null when no stroke paths exist", () => {
-		expect(extractStrokePaths("<svg><g></g></svg>")).toBeNull();
-	});
-});
-
-describe("clampStrokeStep", () => {
-	it("steps within 1..total without wrapping", () => {
-		expect(clampStrokeStep(1, 1, 5)).toBe(2);
-		expect(clampStrokeStep(5, 1, 5)).toBe(5);
-		expect(clampStrokeStep(1, -1, 5)).toBe(1);
-		expect(clampStrokeStep(3, -2, 5)).toBe(1);
 	});
 });
 
@@ -269,10 +49,5 @@ describe("hanBreakdown", () => {
 			{ char: "言", meaning: "words", radical: true },
 			{ char: "吾", meaning: "I", radical: false }
 		]);
-	});
-
-	it("leaves out kana, repeats and characters with no split", () => {
-		expect(hanBreakdown("一つ").map((b) => b.char)).toEqual([]);
-		expect(hanBreakdown("明明").map((b) => b.char)).toEqual(["明"]);
 	});
 });

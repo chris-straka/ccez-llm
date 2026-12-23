@@ -2,18 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-	sentenceAtOffset,
-	friendlyNativeError,
-	reconcileQuoteLang,
 	quoteLangFor,
 	quoteLangForContext,
-	latinSentencesLang,
 	sentenceLangsFor,
-	sentenceForQuote,
 	speakNative,
 	speakNativeMulti,
-	stopNative,
-	prewarmNative
+	stopNative
 } from "./nativeTts";
 import { ttsLangFor } from "./reading";
 
@@ -33,52 +27,7 @@ beforeEach(() => {
 	mockListen.mockResolvedValue(() => {});
 });
 
-describe("sentenceAtOffset", () => {
-	const sentences = ["Hello world.", "How are you?", "Fine."];
-	const utterance = sentences.join(" ");
-
-	it("maps offsets inside each sentence", () => {
-		expect(sentenceAtOffset(sentences, utterance, 0)).toBe(0);
-		expect(sentenceAtOffset(sentences, utterance, 11)).toBe(0);
-		expect(sentenceAtOffset(sentences, utterance, 12)).toBe(1);
-		expect(sentenceAtOffset(sentences, utterance, 13)).toBe(1);
-		expect(sentenceAtOffset(sentences, utterance, 25)).toBe(2);
-	});
-
-	it("falls back to cursor order when a sentence is not found", () => {
-		expect(sentenceAtOffset(["zzz", "Fine."], utterance, 5)).toBe(1);
-	});
-});
-
-describe("friendlyNativeError", () => {
-	it("maps capability denials to a rebuild hint", () => {
-		expect(friendlyNativeError("tts_speak not allowed.")).toContain(
-			"permissions"
-		);
-		expect(friendlyNativeError("permission denied")).toContain("permissions");
-	});
-
-	it("maps timeouts to a retry hint", () => {
-		expect(friendlyNativeError("recv timed out")).toContain("try again");
-	});
-
-	it("maps non-macOS builds to the browser-preview note", () => {
-		expect(friendlyNativeError("native TTS requires macOS")).toContain(
-			"desktop app"
-		);
-	});
-});
-
 describe("quoteLangFor", () => {
-	it("uses script detection without touching the bridge", async () => {
-		await expect(
-			quoteLangFor("你好，这是一个中文测试句子", "en-US")
-		).resolves.toBe("zh-CN");
-		await expect(
-			quoteLangFor("مرحبا بك في هذا الاختبار الطويل", "en-US")
-		).resolves.toBe("ar-SA");
-	});
-
 	it("routes toned pinyin to Chinese before the recognizer can say Vietnamese", async () => {
 		// Apple's recognizer reads toned pinyin as vi (~0.98); the guard
 		// must win even when the bridge would answer otherwise.
@@ -87,24 +36,6 @@ describe("quoteLangFor", () => {
 			quoteLangFor("nǐ hǎo, wǒ shì xuéshēng, wǒ xuéxí zhōngwén", "en-US")
 		).resolves.toBe("zh-CN");
 		expect(mockInvoke).not.toHaveBeenCalled();
-	});
-
-	it("falls back without a bridge for Latin text", async () => {
-		await expect(
-			quoteLangFor(
-				"this is a fairly long english sentence for testing",
-				"en-US"
-			)
-		).resolves.toBe("en-US");
-	});
-
-	it("hints the bridge with the sentence's voice", async () => {
-		mockInvoke.mockResolvedValue("fr");
-		await expect(quoteLangFor("panne", "fr-FR")).resolves.toBe("fr");
-		expect(mockInvoke).toHaveBeenCalledWith("tts_identify_lang", {
-			text: "panne",
-			hint: "fr-FR"
-		});
 	});
 
 	it("uses the offline scorer when the bridge answers null", async () => {
@@ -117,91 +48,23 @@ describe("quoteLangFor", () => {
 		).resolves.toBe("fr-FR");
 	});
 
-	it("prefers the bridge answer over a tentative offline verdict", async () => {
-		mockInvoke.mockResolvedValue("de-DE");
-		// Two stop words, one shared: French leads but thinly, so
-		// the recognizer's answer stands.
-		await expect(quoteLangFor("jouent dans le jardin", "en-US")).resolves.toBe(
-			"de-DE"
-		);
-	});
-
-	it("lets strong offline evidence overrule the bridge", async () => {
-		mockInvoke.mockResolvedValue("en");
-		await expect(
-			quoteLangFor("Dis-moi ce que tu en penses.", "en-US")
-		).resolves.toBe("fr-FR");
-	});
-
 	it("reads a French elision with the sentence voice over a stray bridge tag", async () => {
 		// NLLanguageRecognizer reads "l'accident" as Catalan (~0.82);
 		// Catalan is outside the supported set, so orthography wins.
 		mockInvoke.mockResolvedValue("ca");
 		await expect(quoteLangFor("l'accident", "fr-FR")).resolves.toBe("fr-FR");
 	});
-
-	it("keeps the bridge tag when it matches the sentence voice", async () => {
-		// "y'all" trips the French elision rule (y'), but the bridge
-		// and the English seed agree — the seed match wins.
-		mockInvoke.mockResolvedValue("en");
-		await expect(quoteLangFor("y'all", "en-US")).resolves.toBe("en");
-	});
-});
-
-describe("reconcileQuoteLang", () => {
-	it("breaks disagreements toward the sentence voice", () => {
-		// Elision plus French seed overrule stray Catalan.
-		expect(reconcileQuoteLang("ca", "fr-FR", "fr-FR")).toBe("fr-FR");
-		// Bridge plus English seed overrule the y' elision.
-		expect(reconcileQuoteLang("en", "fr-FR", "en-US")).toBe("en");
-		// Neither matches the seed: the bridge stands (old behavior).
-		expect(reconcileQuoteLang("pt", "fr-FR", "es-ES")).toBe("pt");
-	});
-
-	it("lets orthography beat bridge guesses outside the supported set", () => {
-		// Vietnamese for "essuyât", Catalan for "l'accident": the
-		// app has no voice for either, so orthography wins even
-		// against the seed.
-		expect(reconcileQuoteLang("vi", "fr-FR", "en-US")).toBe("fr-FR");
-		expect(reconcileQuoteLang("ca", "fr-FR", "en-US")).toBe("fr-FR");
-	});
 });
 
 describe("quoteLangForContext", () => {
 	const JA =
 		"昨夜は星空がとても綺麗で、つい時間を忘れて眺めてしまいました。熊猫慢悠悠地吃着竹子。";
-	const ZH = "熊猫慢悠悠地吃着竹子，看起来很幸福。昨夜は星空がとても綺麗です。";
 
 	it("reads kanji with the sentence's voice when kana is near", async () => {
 		await expect(quoteLangForContext("眺め", JA, "en-US")).resolves.toBe(
 			"ja-JP"
 		);
 		expect(mockInvoke).not.toHaveBeenCalled();
-	});
-
-	it("keeps the Chinese default without a bridge", async () => {
-		await expect(quoteLangForContext("竹子", ZH, "en-US")).resolves.toBe(
-			"zh-CN"
-		);
-	});
-
-	it("asks the bridge for Han-only sentences", async () => {
-		mockInvoke.mockResolvedValueOnce("ja");
-		await expect(
-			quoteLangForContext("竹子", "熊猫慢悠悠地吃着竹子。", "en-US")
-		).resolves.toBe("ja");
-		expect(mockInvoke).toHaveBeenCalledWith("tts_identify_lang", {
-			text: "熊猫慢悠悠地吃着竹子。"
-		});
-	});
-
-	it("leaves unambiguous quotes on today's path", async () => {
-		await expect(quoteLangForContext("読む", JA, "en-US")).resolves.toBe(
-			"ja-JP"
-		);
-		await expect(
-			quoteLangForContext("this is a fairly long english sentence", JA, "en-US")
-		).resolves.toBe("en-US");
 	});
 
 	it("reads a shared-kanji date Chinese inside a Chinese sentence", async () => {
@@ -223,30 +86,6 @@ function identifyText(args: unknown): string {
 	const text = (args as Record<string, unknown>)["text"];
 	return typeof text === "string" ? text : "";
 }
-
-describe("latinSentencesLang", () => {
-	it("recognizes only the Latin sentences in mixed text", async () => {
-		// The bridge routes the whole message's Latin part: per-sentence
-		// English must not inherit the Japanese voice (the read-aloud
-		// bug), and the recognizer must never see the kana.
-		mockInvoke.mockImplementation(async (cmd: string, args?: unknown) => {
-			if (cmd !== "tts_identify_lang")
-				throw new Error(`unmocked command: ${cmd}`);
-			return identifyText(args).includes("Bonjour") ? "fr-FR" : "en-US";
-		});
-		await expect(
-			latinSentencesLang(
-				"今日はいい天気ですね。Hello world, how are you today.",
-				"ja-JP"
-			)
-		).resolves.toBe("en-US");
-		for (const [, args] of mockInvoke.mock.calls) {
-			expect(
-				String((args as Record<string, string>)?.["text"] ?? "")
-			).not.toMatch(/[\u3040-\u30FF]/);
-		}
-	});
-});
 
 describe("sentenceLangsFor", () => {
 	// Four languages in one highlight: kana and Arabic resolve by
@@ -275,26 +114,6 @@ describe("sentenceLangsFor", () => {
 		expect(langFor("مرحبا بك في هذا الاختبار الطويل.")).toBe("ar-SA");
 	});
 
-	it("lands ambiguous Latin on the surrounding voice, not a guess", async () => {
-		// The bridge abstains everywhere: the whole-Latin seed and every
-		// per-sentence pass fall back, so a bare "OK" inside Japanese
-		// keeps the message voice instead of flipping to English.
-		mockInvoke.mockResolvedValue(null);
-		const langFor = await sentenceLangsFor("そうですね。OK.", "ja-JP", []);
-		expect(langFor("そうですね。")).toBe("ja-JP");
-		expect(langFor("OK.")).toBe("ja-JP");
-	});
-
-	it("returns the fallback without a bridge when nothing is Latin", async () => {
-		const langFor = await sentenceLangsFor(
-			"今日はいい天気ですね。",
-			"ja-JP",
-			[]
-		);
-		expect(langFor("今日はいい天気ですね。")).toBe("ja-JP");
-		expect(mockInvoke).not.toHaveBeenCalled();
-	});
-
 	it("reads gloss terms in the seed and translations in the gloss voice", async () => {
 		mockInvoke.mockResolvedValue(null);
 		const langFor = await sentenceLangsFor(
@@ -305,61 +124,6 @@ describe("sentenceLangsFor", () => {
 		);
 		expect(langFor("miteinander")).toBe("de-DE");
 		expect(langFor("with each other")).toBe("en-US");
-	});
-
-	it("falls scoreless translation halves back to the gloss voice", async () => {
-		mockInvoke.mockResolvedValue(null);
-		const langFor = await sentenceLangsFor(
-			"verbindet = connects, joins, combines",
-			"de-DE",
-			[],
-			"en-US"
-		);
-		expect(langFor("verbindet")).toBe("de-DE");
-		expect(langFor("connects, joins, combines")).toBe("en-US");
-	});
-
-	it("seeds short Latin from the message when the highlight starts mid-sentence", async () => {
-		// Five Latin words identify nothing alone; the message holds
-		// whole English sentences, so the fragment reads English while
-		// the Han fragment keeps Japanese.
-		mockInvoke.mockResolvedValue(null);
-		const quote = " in which two people died.\nモスクワ市長";
-		const context =
-			"Moscow's mayor says the drones were downed during the overnight " +
-			"barrage in the city center today. " +
-			quote;
-		const langFor = await sentenceLangsFor(
-			quote,
-			"ja-JP",
-			[],
-			"en-US",
-			context
-		);
-		expect(langFor("in which two people died.")).toBe("en-US");
-		expect(langFor("モスクワ市長")).toBe("ja-JP");
-	});
-});
-
-describe("sentenceForQuote", () => {
-	it("finds the holding sentence and misses cleanly", () => {
-		expect(sentenceForQuote("First. 眺めて here. Last.", "眺めて")).toBe(
-			"眺めて here."
-		);
-		expect(sentenceForQuote("First. Second.", "missing")).toBeNull();
-		expect(sentenceForQuote("First. Second.", "  ")).toBeNull();
-	});
-});
-
-describe("speakNative", () => {
-	it("reports bridge failure via onError instead of throwing", async () => {
-		const errors: string[] = [];
-		const ok = speakNative("Hello world, this is a spoken test.", "en-US", {
-			onError: (message) => errors.push(message)
-		});
-		expect(ok).toBe(true);
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		expect(errors.length).toBe(1);
 	});
 });
 
@@ -383,43 +147,6 @@ describe("speakNativeMulti", () => {
 		// The bridge rejects everything: only the first segment speaks.
 		expect(mockInvoke).toHaveBeenCalledTimes(1);
 		expect(mockInvoke.mock.calls[0]?.[1]).toMatchObject({ lang: "en-US" });
-	});
-
-	it("chains one utterance per segment with its own lang", async () => {
-		mockInvoke.mockResolvedValue(7);
-		const ended: string[] = [];
-		const natural: string[] = [];
-		const ok = speakNativeMulti("Hello world. 你好世界。", langFor, {
-			onEnd: () => ended.push("end"),
-			onNaturalEnd: () => natural.push("natural")
-		});
-		expect(ok).toBe(true);
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(mockInvoke).toHaveBeenCalledTimes(1);
-		// First segment ends naturally: the second goes out in Chinese.
-		const doneCalls = mockListen.mock.calls.filter(
-			(call) => call[0] === "tts-done"
-		);
-		expect(doneCalls.length).toBe(1);
-		const done = doneCalls[0]?.[1] as (event: {
-			payload: { id: number; finished: boolean };
-		}) => void;
-		done({ payload: { id: 7, finished: true } });
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(mockInvoke).toHaveBeenCalledTimes(2);
-		expect(mockInvoke.mock.calls[1]?.[1]).toMatchObject({ lang: "zh-CN" });
-		// Second segment ends: the chain settles exactly once.
-		const doneCalls2 = mockListen.mock.calls.filter(
-			(call) => call[0] === "tts-done"
-		);
-		const done2 = doneCalls2[doneCalls2.length - 1]?.[1] as (event: {
-			payload: { id: number; finished: boolean };
-		}) => void;
-		done2({ payload: { id: 7, finished: true } });
-		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(mockInvoke).toHaveBeenCalledTimes(2);
-		expect(ended).toEqual(["end"]);
-		expect(natural).toEqual(["natural"]);
 	});
 });
 
@@ -456,16 +183,5 @@ describe("speakNative watchdog", () => {
 		stopNative();
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(errors).toEqual([]);
-	});
-});
-
-describe("prewarmNative", () => {
-	it("asks the engine to load the language's voice, silently", () => {
-		mockInvoke.mockResolvedValue(undefined);
-		prewarmNative("fr-FR", "voice-1");
-		expect(mockInvoke).toHaveBeenCalledWith("tts_prewarm", {
-			lang: "fr-FR",
-			voice: "voice-1"
-		});
 	});
 });

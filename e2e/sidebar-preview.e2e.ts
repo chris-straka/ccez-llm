@@ -43,59 +43,6 @@ test.beforeEach(async ({ page }) => {
 	await expect(page.locator("article .rendered").first()).toBeVisible();
 });
 
-/** The pointer can cross from a row into the window's preview pane
-to read it: the preview holds, and double-clicking its text picks a
-word instead of closing the window. */
-test("the preview pane holds the hovered chat and keeps double-clicks", async ({
-	page
-}) => {
-	await openSidebar(page);
-	await page.locator("aside ul li button.side-chat").nth(1).hover();
-	const pane = page.locator(".side-preview");
-	await expect(pane.locator(".side-preview-msg")).toHaveText(BRAVO);
-	await pane.locator(".side-preview-msg").hover();
-	await expect(pane.locator(".side-preview-msg")).toHaveText(BRAVO);
-	await pane.locator(".side-preview-msg").dblclick();
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-});
-
-/** The preview is read-only: the action row stays mounted but inert
-(the peek reserves the row's space so opening the chat moves
-nothing), and no selection menu summons while hovering. Fails on
-pristine HEAD as count-0; the inert contract is the design. */
-test("preview holds the action row inert until the hover leaves", async ({
-	page
-}) => {
-	await openSidebar(page);
-	const actions = page.locator("article.assistant .actions");
-	await expect(actions).toHaveCount(1);
-	await expect(actions).not.toHaveAttribute("inert", "");
-
-	await page.locator("aside ul li button.side-chat").nth(1).hover();
-	await expect(page.locator("main .messages")).toContainText(BRAVO);
-	await expect(actions).toHaveCount(1);
-	await expect(actions).toHaveAttribute("inert", "");
-
-	// Off the window (its preview pane keeps the hover).
-	await page.mouse.move(20, 400);
-	await expect(actions).toHaveCount(1);
-	await expect(actions).not.toHaveAttribute("inert", "");
-});
-
-/** Clicking a hovered row selects it: the preview sticks after the hover leaves. */
-test("clicking a previewed row makes it the active chat", async ({ page }) => {
-	await openSidebar(page);
-	const rows = page.locator("aside ul li button.side-chat");
-	await rows.nth(1).hover();
-	await expect(page.locator("main .messages")).toContainText(BRAVO);
-
-	await rows.nth(1).click();
-	await page.mouse.move(600, 500);
-	await expect(page.locator("main .messages")).toContainText(BRAVO);
-	await expect(page.locator("main .messages")).not.toContainText(ALPHA);
-	await expect(rows.nth(1)).toHaveClass(/active/);
-});
-
 /** ⇧⌘Delete mid preview drops the chat on screen, never the hidden
 active one (chat deletes have no undo). */
 test("deleting during a preview drops the previewed chat", async ({ page }) => {

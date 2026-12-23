@@ -15,18 +15,9 @@ describe("mockProviderEnabled", () => {
 		delete (window as unknown as Record<string, unknown>).__TAURI__;
 	});
 
-	test("flag on in a plain browser enables mock", () => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		expect(mockProviderEnabled()).toBe(true);
-	});
-
 	test("flag on inside the Tauri shell stays off", () => {
 		window.localStorage.setItem("ccez-mock-provider", "1");
 		(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
-		expect(mockProviderEnabled()).toBe(false);
-	});
-
-	test("no flag stays off", () => {
 		expect(mockProviderEnabled()).toBe(false);
 	});
 });

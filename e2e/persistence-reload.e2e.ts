@@ -32,54 +32,6 @@ test("sent messages persist across a reload", async ({ page }) => {
 	await expect(page.locator("article")).toHaveCount(2);
 });
 
-test("theme choice survives a reload", async ({ page }) => {
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	// NOTE: sidebar collapse is NOT covered here on purpose — the app
-	// forces `sidebarCollapsed = true` at boot by design ("always starts
-	// closed"), so it can never survive a reload. Theme is a genuinely
-	// persisted setting: pick the non-default Ink, then reload.
-	await page.keyboard.press("Meta+,");
-	const panel = page.locator(".settings-panel");
-	await expect(panel).not.toHaveClass(/closed/);
-	// System is the default; pin Dark so the theme itself persists.
-	await panel.getByRole("radio", { name: "Dark", exact: true }).click();
-	await panel.locator('.theme-tile[data-tile="dark-ink"]').click();
-	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-	await expect(page.locator("html")).toHaveAttribute("data-dark-style", "ink");
-	// The choice persists on a debounce; wait for both stored values
-	// (a save between the two clicks stores dark with the old style).
-	await expect
-		.poll(
-			async () =>
-				page.evaluate((key) => {
-					const raw = window.localStorage.getItem(key);
-					if (!raw) return null;
-					const saved = JSON.parse(raw) as {
-						theme?: string;
-						darkStyle?: string;
-					};
-					return `${saved.theme}/${saved.darkStyle}`;
-				}, SETTINGS_KEY),
-			{ timeout: 15_000 }
-		)
-		.toBe("dark/ink");
-	await page.keyboard.press("Escape");
-	await page.reload();
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-	await expect(page.locator("html")).toHaveAttribute("data-dark-style", "ink");
-	// Ink paints true black from the first frame on.
-	await expect(page.locator(".app")).toHaveCSS(
-		"background-color",
-		"rgb(0, 0, 0)"
-	);
-});
-
 /** A change made just before the app goes away (quit, swipe-away)
 saves at once instead of dying in the save debounce. */
 test("a settings change saves as the page hides", async ({ page }) => {

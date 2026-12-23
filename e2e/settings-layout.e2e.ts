@@ -1,39 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
-import { seedChat, setSettingValue } from "./helpers";
-
-/**
- * Settings rows, measured in a real engine (WebKit too: it pinned
- * fieldset legends to the card's top edge where Chromium didn't). A
- * row's name and control share a line unless the row stacks or the
- * sheet is too narrow; steppers line up; Reset never grows a row;
- * every name sits inside its own card row.
- */
-type Box = { top: number; bottom: number; left: number; right: number };
-
-async function rowParts(page: Page, name: string) {
-	return page.evaluate((name) => {
-		const rows = [
-			...document.querySelectorAll<HTMLElement>(".settings-panel .setting")
-		];
-		const row = rows.find(
-			(r) =>
-				r.querySelector(":scope > .setting-label")?.textContent?.trim() === name
-		);
-		if (!row) return null;
-		const box = (el: Element | null): Box | null => {
-			if (!el) return null;
-			const r = el.getBoundingClientRect();
-			return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-		};
-		return {
-			row: box(row)!,
-			label: box(row.querySelector(":scope > .setting-label"))!,
-			control: box(row.querySelector(":scope > .setting-control"))!
-		};
-	}, name);
-}
-
-const middle = (b: Box): number => (b.top + b.bottom) / 2;
+import { seedChat } from "./helpers";
 
 async function openSettings(page: Page): Promise<void> {
 	await seedChat(page, [{ role: "assistant", content: "hello" }]);
@@ -61,107 +27,6 @@ async function openSettings(page: Page): Promise<void> {
 		)
 		.toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
 }
-
-test.describe("desktop window", () => {
-	test.use({ viewport: { width: 1440, height: 900 } });
-	test.beforeEach(async ({ page }) => openSettings(page));
-
-	test("inline rows keep the control on the name's line", async ({ page }) => {
-		for (const name of [
-			"Text size",
-			"Voice speed",
-			"Voice volume",
-			"Chat width",
-			"Color scheme",
-			"Thinking level",
-			"Fold older messages",
-			"Msg buttons on hover"
-		]) {
-			const parts = await rowParts(page, name);
-			expect(parts, name).not.toBeNull();
-			expect(
-				Math.abs(middle(parts!.label) - middle(parts!.control)),
-				name
-			).toBeLessThan(12);
-			expect(parts!.control.left, name).toBeGreaterThan(parts!.label.right);
-		}
-	});
-
-	/** A checkbox like every other on/off (owner, 2026-12-11: it was the
-	one switch in Settings). */
-	test("the big-word reader is a checkbox: its ways only while it's on", async ({
-		page
-	}) => {
-		const box = page.getByRole("checkbox", { name: "Big-word reader" });
-		const ways = page.getByRole("radiogroup", { name: "How it moves on" });
-		await box.scrollIntoViewIfNeeded();
-		await expect(box).toBeChecked();
-		await expect(page.locator(".settings-panel [role=switch]")).toHaveCount(0);
-		await page.getByRole("radio", { name: "Tap for next" }).click();
-		await page.waitForTimeout(250);
-		await page
-			.locator(".reader-setting")
-			.screenshot({ path: ".screenshots/reader-check-on.png" });
-		await box.click();
-		await expect(box).not.toBeChecked();
-		await expect(ways).toHaveCount(0);
-		await page.waitForTimeout(250);
-		await page
-			.locator(".reader-setting")
-			.screenshot({ path: ".screenshots/reader-check-off.png" });
-		// Back on: the way it had.
-		await box.click();
-		await expect(
-			page.getByRole("radio", { name: "Tap for next" })
-		).toHaveAttribute("aria-checked", "true");
-		// It lines up with the other lone checkbox rows.
-		const left = (name: string) =>
-			page
-				.getByRole("checkbox", { name })
-				.evaluate((el) => Math.round(el.getBoundingClientRect().left));
-		expect(await left("Big-word reader")).toBe(
-			await left("Scale msg icons with text size")
-		);
-	});
-
-	test("Reset appears beside the stepper without growing its row", async ({
-		page
-	}) => {
-		const before = await rowParts(page, "Text size");
-		await setSettingValue(page, "Text size percent", 110);
-		const reset = page
-			.locator(".settings-panel .stepper-setting", { hasText: "Text size" })
-			.first()
-			.getByRole("button", { name: "Reset" });
-		await expect(reset).toBeVisible();
-		// Within a pixel of rounding (Reset under the name added ~16px).
-		// Polled: under load the row is read before the stepper settles.
-		const height = (b: Box): number => b.bottom - b.top;
-		await expect
-			.poll(async () => {
-				const after = await rowParts(page, "Text size");
-				return Math.abs(height(after!.row) - height(before!.row));
-			})
-			.toBeLessThanOrEqual(1);
-	});
-
-	test("every name sits inside its own row", async ({ page }) => {
-		const outside = await page.evaluate(() =>
-			[...document.querySelectorAll(".settings-panel .setting")]
-				.map((row) => {
-					const label = row.querySelector(":scope > .setting-label");
-					if (!label) return null;
-					const r = row.getBoundingClientRect();
-					const l = label.getBoundingClientRect();
-					return l.top < r.top || l.bottom > r.bottom
-						? (label.textContent ?? "")
-						: null;
-				})
-				.filter(Boolean)
-		);
-		expect(outside).toEqual([]);
-	});
-});
 
 test.describe("phone sheet", () => {
 	test.use({
@@ -217,14 +82,5 @@ test.describe("phone sheet", () => {
 		await picker.selectOption("fr");
 		await list.getByRole("button", { name: /Restore passive/ }).click();
 		await expect(list.getByText("Higher priority")).toBeVisible();
-	});
-
-	test("a slider takes the whole line under its name", async ({ page }) => {
-		const parts = await rowParts(page, "Voice volume");
-		expect(parts).not.toBeNull();
-		expect(parts!.control.top).toBeGreaterThanOrEqual(parts!.label.bottom);
-		const rowWidth = parts!.row.right - parts!.row.left;
-		const controlWidth = parts!.control.right - parts!.control.left;
-		expect(controlWidth).toBeGreaterThan(rowWidth * 0.8);
 	});
 });

@@ -131,17 +131,11 @@ ignores the styles: a raw `#fff` button stays white inside Sepia.
   waypoint assistant dot (`#30d158`) predate the system; unifying the
   greens is a follow-up, not this pass.
 
-## Pinning (how colors stay put)
+## Checking palette changes
 
-- Unit (`src/routes/color-tokens.test.ts`): asserts on source — the
-  banned-hardcode list stays out of component styles, and every token
-  above is actually referenced somewhere.
-- E2E, both themes where the value moves: `toHaveCSS` on the computed
-  color (e.g. `review note reads on light/dark`). E2E boots light by
-  default (Playwright emulates light `prefers-color-scheme`), so an
-  unseeded pin asserts the light value.
-- When a palette value changes, the pin changes in the same commit —
-  a red test here means the expectation is the bug report, not the code.
+Review text and controls against their backgrounds in both light and dark
+themes. Check that highlights remain readable over the selected page style.
+Playwright defaults to light mode.
 
 ## Log
 

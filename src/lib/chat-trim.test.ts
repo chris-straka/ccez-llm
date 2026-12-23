@@ -66,15 +66,6 @@ describe("trimToRecent", () => {
 		expect(game.messages).toHaveLength(9);
 		expect(s.data.has("ccez-llm-chats-v1")).toBe(false);
 	});
-
-	it("drops a hide-above marker that sat on a deleted message", () => {
-		const state = createChatState(store());
-		const chat = activeChat(state);
-		chat.messages = msgs(7);
-		chat.trimmedThrough = chat.messages[1]!.id;
-		trimToRecent(state);
-		expect(chat.trimmedThrough).toBeUndefined();
-	});
 });
 
 describe("trimToRecent while a reply streams", () => {

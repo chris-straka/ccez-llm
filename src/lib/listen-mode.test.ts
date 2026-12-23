@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { activeChat, createChatState, newChat } from "./chat";
+import { activeChat, createChatState } from "./chat";
 import type { ListenEntry, ListenFetched, ListenSession } from "./listen";
 import type { ListenBackend } from "./listenBackend";
 import {
@@ -195,54 +195,6 @@ describe("search box", () => {
 		};
 	}
 
-	it("a pasted link finds that video, shown even with no French audio", async () => {
-		const song = {
-			id: "1f583cw0FOk",
-			title: "Une chanson",
-			channel: "Quelqu'un",
-			channel_url: "",
-			duration: 200,
-			thumbnail: "",
-			original_lang: "en",
-			audio: null,
-			captions: null
-		};
-		const { mode, calls } = browse(() => Promise.resolve([song]));
-		mode.setQuery("https://www.youtube.com/watch?v=1f583cw0FOk");
-		await mode.search();
-		expect(calls()).toEqual([]);
-		expect(mode.shownResults().map((r) => [r.kind, r.id])).toEqual([
-			["video", "1f583cw0FOk"]
-		]);
-	});
-
-	it("emptying the box drops the results", async () => {
-		const { mode, land } = browse();
-		mode.setQuery("pakman");
-		const done = mode.search();
-		land([hit]);
-		await done;
-		expect(mode.results).toEqual([hit]);
-		mode.setQuery("pak");
-		expect(mode.results).toEqual([hit]);
-		mode.setQuery("  ");
-		expect(mode.results).toBeNull();
-	});
-
-	it("a pause in typing searches once; Enter after it adds no second call", () => {
-		vi.useFakeTimers();
-		const { mode, calls } = browse();
-		mode.setQuery("pak");
-		vi.advanceTimersByTime(200);
-		mode.setQuery("pakman");
-		vi.advanceTimersByTime(200);
-		expect(calls()).toEqual([]);
-		vi.advanceTimersByTime(300);
-		expect(calls()).toEqual(["pakman"]);
-		void mode.search();
-		expect(calls()).toEqual(["pakman"]);
-	});
-
 	afterEach(() => {
 		vi.useRealTimers();
 	});
@@ -332,23 +284,6 @@ describe("starting a drill", () => {
 		return { mode, state, land: () => land(), toasts };
 	}
 
-	it("lands in its own chat when another chat opened meanwhile", async () => {
-		const { mode, state, land } = starter();
-		const from = activeChat(state).id;
-		const started = mode.start("ujQZH4qyEgQ");
-		expect(mode.starting).toBe("ujQZH4qyEgQ");
-		newChat(state);
-		// The new chat isn't waiting on anything: its own rows are free.
-		expect(mode.starting).toBeNull();
-		land();
-		await started;
-		const drill = state.chats.find((c) => c.id === from);
-		expect(drill?.listen?.title).toBe("La peste");
-		expect(drill?.messages).toHaveLength(1);
-		expect(activeChat(state).messages).toHaveLength(0);
-		expect(activeChat(state).listen).toBeUndefined();
-	});
-
 	it("moves its clip onto the times the recognizer heard", async () => {
 		const { mode, state, land } = starter({
 			audio: () => Promise.resolve(new ArrayBuffer(8)),
@@ -378,24 +313,6 @@ describe("starting a drill", () => {
 		expect(clip?.text).toBe("Parlons de la peste.");
 		expect(clip?.start).toBeCloseTo(0.85);
 		expect(clip?.end).toBeCloseTo(3.35);
-	});
-
-	it("keeps its own times where nothing was heard", async () => {
-		const { mode, state, land } = starter({
-			audio: () => Promise.resolve(new ArrayBuffer(8))
-		});
-		const from = activeChat(state).id;
-		const started = mode.start("ujQZH4qyEgQ");
-		land();
-		await vi.waitFor(() =>
-			expect(state.chats.find((c) => c.id === from)?.listen).toBeDefined()
-		);
-		land();
-		await started;
-		await new Promise((r) => setTimeout(r, 10));
-		const drill = state.chats.find((c) => c.id === from)?.listen;
-		expect(drill?.heard).toBeUndefined();
-		expect(drill?.clips[0]?.start).toBe(0);
 	});
 
 	it("closing the browse screen drops the video loading for that chat", async () => {

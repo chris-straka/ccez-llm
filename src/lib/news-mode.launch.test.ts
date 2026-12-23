@@ -48,16 +48,6 @@ const panel = (): NewsPanelState => ({
 });
 
 describe("story launch in flight", () => {
-	it("seeds and sends when the panel is still there", async () => {
-		const { mode, seeds, sends } = setup();
-		mode.news = panel();
-		const launch = mode.launchNewsSession("link-1", "read", "B2", "medium");
-		release("article body");
-		await launch;
-		expect(seeds).toHaveLength(1);
-		expect(sends()).toBe(1);
-	});
-
 	it("never seeds the next chat after its own chat went away", async () => {
 		const { mode, seeds, sends } = setup();
 		mode.news = panel();

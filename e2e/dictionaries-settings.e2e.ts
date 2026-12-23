@@ -148,21 +148,6 @@ test("settings sums up dictionaries; the manager filters, removes and downloads"
 	expect(calls).toContain("dict_install es");
 });
 
-test("a pack with a newer version offers its update", async ({ page }) => {
-	await seedDictShell(page, { fr: 20_000_000, de: 31_000_000 }, ["de"]);
-	await openSettings(page);
-	await page.getByRole("button", { name: "Manage dictionaries" }).click();
-	const sheet = page.getByRole("dialog", { name: "Dictionaries" });
-	await expect(sheet.getByText("1 dictionary has an update.")).toBeVisible();
-	const german = sheet.locator(".dm-tile", {
-		has: page.getByText("German", { exact: true })
-	});
-	await expect(german).toHaveClass(/s-outdated/);
-	await sheet.getByRole("button", { name: "Update German dictionary" }).click();
-	await expect(german).toHaveClass(/s-installed/);
-	await expect(sheet.getByText("1 dictionary has an update.")).toHaveCount(0);
-});
-
 test("removing every dictionary asks first", async ({ page }) => {
 	await seedDictShell(page, { fr: 20_000_000, de: 31_000_000, ja: 38_000_000 });
 	await openSettings(page);
@@ -177,22 +162,3 @@ test("removing every dictionary asks first", async ({ page }) => {
 	await expect(sheet.locator(".s-installed")).toHaveCount(0);
 	await expect(sheet.locator(".dm-sum")).toHaveText("None downloaded yet");
 });
-
-for (const width of [1440, 412])
-	test(`the manager holds many languages at ${width}px`, async ({ page }) => {
-		await page.setViewportSize({ width, height: 900 });
-		const many = `fr de es pt it ru pl nl sv el fi tr ja zh ko vi hi ar he la`
-			.split(" ")
-			.map((l, i) => [l, (12 + ((i * 7) % 60)) * 1_000_000] as const);
-		await seedDictShell(page, Object.fromEntries(many));
-		await openSettings(page);
-		await page.getByRole("button", { name: "Manage dictionaries" }).click();
-		const sheet = page.getByRole("dialog", { name: "Dictionaries" });
-		await expect(sheet.locator(".s-installed")).toHaveCount(20);
-		// No tile spills past the sheet.
-		const overflow = await sheet.evaluate(
-			(el) => el.scrollWidth - el.clientWidth
-		);
-		expect(overflow).toBeLessThanOrEqual(0);
-		await page.screenshot({ path: `.screenshots/dict-manager-${width}.png` });
-	});

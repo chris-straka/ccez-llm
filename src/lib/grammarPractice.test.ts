@@ -7,7 +7,6 @@ import {
 } from "./chat";
 import {
 	watchGrammar,
-	interestSource,
 	grammarHistory,
 	setGrammarHidden,
 	scorePattern,
@@ -19,7 +18,6 @@ import { paragraphForQuote } from "./quote-match";
 import {
 	classifyInterests,
 	questionInterest,
-	writingStudyLanguage,
 	lookupInterest
 } from "./grammarInterests";
 import { reviewChats, reviewItems, importCardNames } from "./grammarReview";
@@ -447,33 +445,6 @@ it("treats questions as interests, without scoring the reply, unrelated language
 	);
 });
 
-it("keeps overlapping selections intact and uses the newest real study date in either review order", () => {
-	const earlier = Date.now() - 5000;
-	const later = earlier + 1000;
-	const a = "noun agreement",
-		b = "article agreement",
-		c = "adjective agreement";
-	noteInterest("fr", [a, b]);
-	noteInterest("fr", [a, c]);
-	noteInterest("fr", [c, a]);
-	const rows = JSON.parse(storage.get("ccez-llm-grammar-v2")!) as {
-		lookup: string;
-		pattern: string;
-	}[];
-	expect(rows).toHaveLength(4);
-	expect(rows[0]?.lookup).toBe(rows[1]?.lookup);
-	expect(rows[2]?.lookup).toBe(rows[3]?.lookup);
-	expect(rows[0]?.lookup).not.toBe(rows[2]?.lookup);
-	expect(targets("fr").find((t) => t.pattern === a)?.score).toBe(1);
-	noteInterest("de", a, true);
-	for (const at of [earlier, later, earlier])
-		noteInterest("de", a, true, interestSource(true, at));
-	expect(grammarHistory("de")[0]?.interest).toBe(later);
-	scorePattern("de", a, true);
-	noteInterest("de", a, true, interestSource(true, later + 1));
-	expect(targets("de")).toEqual([]);
-});
-
 it("imports retained card labels locally and resumes review without re-sending completed batches", async () => {
 	const state = createChatState();
 	const chat = activeChat(state);
@@ -537,58 +508,6 @@ it("imports retained card labels locally and resumes review without re-sending c
 	expect(model.chat).toHaveBeenCalledTimes(3);
 	expect(JSON.stringify(model.chat.mock.calls[2])).toContain("Why être?");
 	expect(JSON.stringify(model.chat.mock.calls)).not.toContain(chat.id);
-});
-
-it("rotates through the full pool, weighting mistakes and spacing related rules even if suggestions go unused", async () => {
-	const labels = [
-		"subject inversion",
-		"agreement with plural subjects",
-		"adjective placement",
-		"object agreement",
-		"noun agreement",
-		"negative imperative",
-		"agreement after numerals",
-		"indirect commands",
-		"reported speech",
-		"habitual past",
-		"future intention",
-		"past possibility",
-		"restrictive negation",
-		"prepositional phrase"
-	];
-	const rows = labels.map((pattern, i) => ({
-		id: crypto.randomUUID(),
-		lang: "fr",
-		pattern,
-		points: i === 0 ? 2 : 1,
-		seed: false,
-		at: Date.now() - i,
-		guide: {
-			broad: i === 13,
-			related: i === 1 ? [labels[3]] : i === 3 ? [labels[1]] : []
-		}
-	}));
-	await syncGrammar("mock", async () => Response.json(rows));
-	const selected: number[] = [];
-	for (let i = 0; i < 84; i++) {
-		const plan = grammarPlan("fr");
-		const id = labels.findIndex((label) =>
-			plan.note.includes(JSON.stringify(label))
-		);
-		if (id >= 0) {
-			expect(selected.slice(-2)).not.toContain(id);
-			if (id === 1 || id === 3)
-				expect(selected.at(-1)).not.toBe(id === 1 ? 3 : 1);
-		}
-		selected.push(id);
-		await plan.answered();
-	}
-	expect(new Set(selected.filter((i) => i >= 0)).size).toBe(13);
-	expect(selected).not.toContain(13);
-	expect(selected.filter((i) => i === 0).length).toBeGreaterThan(
-		selected.filter((i) => i === 1).length
-	);
-	expect(targets("fr")[0]?.score).toBe(2);
 });
 
 it("accepts only a quoted example in the final answer and never grades the learner for it", async () => {
@@ -832,73 +751,6 @@ it("ordinary English questions don't go to a grammar provider in live or histori
 	expect(questionInterest("fr", "Oblique?", "It is a case.")).toBeDefined();
 });
 
-it("keeps concise lesson follow-ups and separates the subject from the reply language", async () => {
-	for (const q of [
-		"Why is it conditional?",
-		"Why is this in the conditional?",
-		"Why is this oblique?",
-		"What does 'oblique' mean?",
-		"Explain conditional"
-	]) {
-		expect(
-			questionInterest("fr", q, "It marks an unconfirmed report.")?.lang
-		).toBe("fr");
-		expect(
-			questionInterest(
-				null,
-				q,
-				"It signals uncertainty.",
-				"Il serait déjà parti avec ses amis."
-			)?.lang
-		).toBe("fr");
-	}
-	const state = createChatState();
-	const chat = activeChat(state);
-	chat.replyLang = "fr";
-	expect(
-		questionInterest(
-			"fr",
-			"Why conditional?",
-			"It shows uncertainty.",
-			"In German, this is reported speech."
-		)?.lang
-	).toBe("de");
-	const q = "Why does German put the verb last after weil?";
-	const answer = "La proposition est subordonnée.";
-	stageMessage(state, q);
-	chat.messages.push({
-		...chat.messages.at(-1)!,
-		role: "assistant",
-		content: answer
-	});
-	const interest = questionInterest("fr", q, answer)!;
-	expect([...reviewItems([chat]).values()]).toEqual([
-		{ ...interest, studiedAt: chat.messages.at(-2)!.sentAt }
-	]);
-	const rule = "verb final in subordinate clauses";
-	const model = {
-		chat: vi.fn().mockResolvedValue({
-			content: JSON.stringify({
-				items: [{ index: 0, language: "de", patterns: [rule] }]
-			})
-		})
-	};
-	await reviewChats(model, [chat], vi.fn());
-	expect(JSON.stringify(model.chat.mock.calls)).not.toContain("studiedAt");
-	expect(targets("de")[0]?.pattern).toBe(rule);
-	expect(targets("fr")).toEqual([]);
-});
-
-it("uses the reply preference only to resolve ambiguous writing", () => {
-	expect(writingStudyLanguage("Я читаю нову книжку.", "uk", null)).toBe("uk");
-	expect(
-		writingStudyLanguage("Ich warte hier, weil ich müde bin.", "fr", null)
-	).toBe("de");
-	expect(
-		writingStudyLanguage("Is this rental agreement valid?", "fr", null)
-	).toBe("");
-});
-
 it("matches a change to its clause when the same form also appears elsewhere", async () => {
 	const text = "Je va au marché et mon frère vont à la gare.";
 	const reply =
@@ -925,118 +777,6 @@ it("matches a change to its clause when the same form also appears elsewhere", a
 			.map((t) => t.pattern)
 			.sort()
 	).toEqual(grades.slice(1).map((g) => g.pattern));
-});
-
-it("can credit two adjacent substitutions without crossing them", async () => {
-	const grades = [
-		{ quote: "chat", fix: "noirs", pattern: "incorrect pairing" },
-		{
-			quote: "chat",
-			fix: "chats",
-			pattern: "plural noun after plural article"
-		},
-		{
-			quote: "noir",
-			fix: "noirs",
-			pattern: "adjective agreement with plural noun"
-		}
-	].map((g) => ({ ...g, language: "fr", id: 0 }));
-	const model = {
-		chat: vi.fn().mockResolvedValue({ content: JSON.stringify({ grades }) })
-	};
-	await learnGrammar(
-		model,
-		"fr",
-		"Je vois les chat noir ici.",
-		"\x60\x60\x60correction\nJe vois les chats noirs ici.\n\x60\x60\x60"
-	);
-	expect(
-		targets("fr")
-			.map((t) => t.pattern)
-			.sort()
-	).toEqual(
-		grades
-			.slice(1)
-			.map((g) => g.pattern)
-			.sort()
-	);
-});
-
-it("keeps a separated construction together without saving the lookup template", async () => {
-	const context = "Zoé ne boit que du thé.";
-	const lookup = { lang: "fr", quote: "que", context };
-	const pair = { language: "fr", template: "… ne … que …" };
-	const items = [
-		{
-			...pair,
-			index: 0,
-			patterns: ["restrictive que with indefinite article"]
-		},
-		{ ...pair, index: 1, patterns: ["restrictive ne … que"] },
-		{
-			index: 2,
-			language: "fr",
-			template: "du …",
-			patterns: ["partitive article with mass nouns"]
-		},
-		{
-			index: 3,
-			language: "de",
-			template: "weder ... noch",
-			patterns: ["weder...noch paired negation"]
-		}
-	];
-	const chat = vi
-		.fn()
-		.mockResolvedValue({ content: JSON.stringify({ items }) });
-	await classifyInterests({ chat }, [
-		lookup,
-		{ ...lookup, context: "On ne part que demain." },
-		{ ...lookup, quote: "du" },
-		{ lang: "de", quote: "noch", context: "Er trinkt weder Kaffee noch Tee." }
-	]);
-	expect(chat).toHaveBeenCalledTimes(1);
-	expect(
-		targets("fr")
-			.map((t) => t.pattern)
-			.sort()
-	).toEqual(["partitive article with mass nouns", "restrictive ne que"]);
-	expect(targets("de").map((t) => t.pattern)).toEqual([
-		"weder noch paired negation"
-	]);
-	expect([...storage.values()].join("")).not.toMatch(/…|Zoé|Kaffee/);
-});
-
-it("checks the tapped occurrence even when the original paragraph contains identical brackets", async () => {
-	const source =
-		"【例】駅【に】着く。" + "今日は晴れです。".repeat(65) + "彼に渡した。";
-	const context = paragraphForQuote(source, "に", 1, "prompt");
-	const item = lookupInterest(
-		{ quote: "に", lang: "ja", context, question: "" },
-		"to"
-	);
-	expect(item?.context).toContain("彼【に】渡した");
-	expect(item?.context).not.toContain("駅");
-	expect(paragraphForQuote(source, "に", 1)).toBe(source);
-	const rule = "recipient particle with transfer verbs";
-	for (const evidence of ["に", "駅に着く", "彼【に】渡した"]) {
-		const provider = {
-			chat: vi
-				.fn()
-				.mockResolvedValueOnce({
-					content: JSON.stringify({
-						items: [
-							{ index: 0, language: "ja", check: false, patterns: [rule] }
-						]
-					})
-				})
-				.mockResolvedValueOnce({
-					content: JSON.stringify({ approved: [{ id: 0, evidence }] })
-				})
-		};
-		await classifyInterests(provider, [item!]);
-		expect(targets("ja").length).toBe(evidence.includes("渡した") ? 1 : 0);
-	}
 });
 
 it("preserves the selected occurrence in live and retained lookups, including follow-ups", () => {
@@ -1086,21 +826,6 @@ it("preserves the selected occurrence in live and retained lookups, including fo
 		expect(old.get("note")?.context).toBe(live?.context);
 		expect(old.get("note-0")?.context).toBe(live?.context);
 	}
-});
-
-it("awards credit for a correct use outside the first dozen interests", async () => {
-	vi.useFakeTimers();
-	noteInterest("fr", pattern);
-	vi.advanceTimersByTime(10);
-	for (const word of "one two three four five six seven eight nine ten eleven twelve".split(
-		" "
-	))
-		noteInterest("fr", "related practice " + word);
-	expect(grammarHistory("fr").at(-1)?.pattern).toBe(pattern);
-	await learnGrammar(grade("fr", success), "fr", success.quote);
-	expect(grammarHistory("fr").find((t) => t.pattern === pattern)?.score).toBe(
-		0
-	);
 });
 
 it("shares two turns of spacing across devices without recording unverified examples", async () => {

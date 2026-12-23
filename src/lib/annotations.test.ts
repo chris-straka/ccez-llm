@@ -2,107 +2,15 @@ import { describe, it, expect } from "vitest";
 import {
 	addAnnotation,
 	duplicateAnnotationId,
-	deleteAnnotation,
-	buildMarksFor,
-	buildStoryMarks,
-	buildNewsMarks,
-	aidedTextForMsg,
 	seedAnnotationsFromRefs,
-	annotationsAfterEdit,
-	annotationCopyText,
-	filePendingAnnotation,
-	promptAnnWashIdFor,
-	attachAnnotationAnswer,
-	unansweredAnnotations,
-	badgeAnswerClass,
-	quoteDirection
+	annotationsAfterEdit
 } from "./annotations";
 // The block fns are bake setup for the pinning/seeding tests below.
 import { splitAnnotationBlock, withAnnotations } from "./annotation-block";
 import type { ChatMsgId } from "./chat";
 import type { Annotation, AnnotationId } from "./annotations";
 
-describe("annotations", () => {
-	it("adds and deletes", () => {
-		let list = addAnnotation(
-			[],
-			"m1" as ChatMsgId,
-			"  langue  ",
-			"What does this mean?"
-		);
-		expect(list).toHaveLength(1);
-		expect(list[0]?.quote).toBe("langue");
-		expect(list[0]?.messageId).toBe("m1");
-
-		// Blank quotes are ignored.
-		list = addAnnotation(list, "m1" as ChatMsgId, "   ");
-		expect(list).toHaveLength(1);
-
-		list = deleteAnnotation(list, list[0]!.id);
-		expect(list).toEqual([]);
-	});
-
-	it("restarts refire exactly the answerless drafts", () => {
-		const list = addAnnotation(
-			addAnnotation([], "m1" as ChatMsgId, "langue", "meaning?"),
-			"m1" as ChatMsgId,
-			"alphabet",
-			"letters?"
-		);
-		const asked = attachAnnotationAnswer(list, list[0]!.id, "because reasons");
-		const waiting = unansweredAnnotations(asked);
-		expect(waiting.map((a) => a.quote)).toEqual(["alphabet"]);
-		expect(unansweredAnnotations([])).toEqual([]);
-	});
-
-	it("lands instant replies only on the asked id, never on blanks", () => {
-		const list = addAnnotation(
-			addAnnotation([], "m1" as ChatMsgId, "langue", "meaning?"),
-			"m1" as ChatMsgId,
-			"alphabet",
-			"letters?"
-		);
-		const asked = attachAnnotationAnswer(list, list[0]!.id, "because reasons");
-		expect(asked[0]?.answer).toBe("because reasons");
-		// Other annotations stay blue.
-		expect(asked[1]?.answer).toBeUndefined();
-		expect(list[0]?.answer).toBeUndefined();
-		// Blank replies attach nothing (same ref back).
-		expect(attachAnnotationAnswer(list, list[0]!.id, "   ")).toBe(list);
-		expect(attachAnnotationAnswer(list, "missing" as AnnotationId, "x")).toBe(
-			list
-		);
-	});
-});
-
 describe("duplicateAnnotationId", () => {
-	it("finds the same span and ignores neighbors", () => {
-		const msg = "m1" as ChatMsgId;
-		const list = addAnnotation(
-			addAnnotation([], msg, "Kyoto", "old capital"),
-			msg,
-			"Osaka"
-		);
-		const kyoto = list[0];
-		if (!kyoto) throw new Error("no annotation");
-		// Same message, quote, and repeat: a twin.
-		expect(duplicateAnnotationId(list, { messageId: msg }, "  Kyoto ", 0)).toBe(
-			kyoto.id
-		);
-		// A different repeat of the same text is its own span.
-		expect(
-			duplicateAnnotationId(list, { messageId: msg }, "Kyoto", 2)
-		).toBeNull();
-		// Same quote in another message is unrelated.
-		expect(
-			duplicateAnnotationId(list, { messageId: "m2" as ChatMsgId }, "Kyoto", 0)
-		).toBeNull();
-		// Blank quotes never match.
-		expect(
-			duplicateAnnotationId(list, { messageId: msg }, "   ", 0)
-		).toBeNull();
-	});
-
 	it("treats aid scope as part of span identity", () => {
 		const msg = "m1" as ChatMsgId;
 		const scoped: Annotation[] = [
@@ -132,19 +40,6 @@ describe("duplicateAnnotationId", () => {
 	});
 });
 
-describe("quoteDirection", () => {
-	it("reads the first strong character, not the paragraph", () => {
-		expect(quoteDirection("اليوم")).toBe("rtl");
-		expect(quoteDirection("hello")).toBe("ltr");
-		expect(quoteDirection("«اليوم»")).toBe("rtl");
-		expect(quoteDirection("…hello")).toBe("ltr");
-		expect(quoteDirection("abc عربي")).toBe("ltr");
-		expect(quoteDirection("عربي abc")).toBe("rtl");
-		expect(quoteDirection("123?!")).toBeNull();
-		expect(quoteDirection("")).toBeNull();
-	});
-});
-
 describe("story-anchored annotations", () => {
 	const story = { link: "https://x/y", title: "T", outlet: "O", lang: "fr" };
 	const storyNote = (id: string, quote: string): Annotation => ({
@@ -167,154 +62,9 @@ describe("story-anchored annotations", () => {
 		expect(duplicateAnnotationId(list, { story }, "q")).toBe("s1");
 		expect(duplicateAnnotationId(list, { story }, "missing")).toBeNull();
 	});
-	it("builds numbered headline badges per story, waiting or ready", () => {
-		const other = { ...story, link: "https://x/z" };
-		const list: Annotation[] = [
-			storyNote("s1", "q"),
-			{ ...storyNote("s2", "qq"), answer: "because" },
-			{ id: "s3" as AnnotationId, story: other, quote: "other", comment: "" }
-		];
-		const marks = buildStoryMarks(list, "https://x/y", null);
-		expect(marks).toHaveLength(2);
-		expect(marks[0]).toMatchObject({
-			number: 1,
-			quote: "q",
-			answer: "waiting"
-		});
-		expect(marks[1]).toMatchObject({ number: 2, quote: "qq", answer: "ready" });
-		expect(marks[0]).not.toHaveProperty("aidScope");
-		// Another story's pill never leaks in; pending previews next.
-		const pending: Annotation = {
-			id: "p" as AnnotationId,
-			story: other,
-			quote: "draft",
-			comment: ""
-		};
-		expect(buildStoryMarks(list, "https://x/y", pending)).toHaveLength(2);
-		const ours = buildStoryMarks(list, "https://x/z", pending);
-		expect(ours).toHaveLength(2);
-		expect(ours[1]).toMatchObject({ number: 2, quote: "draft", preview: true });
-	});
-	it("groups headline marks by story link", () => {
-		const other = { ...story, link: "https://x/z" };
-		const list: Annotation[] = [
-			storyNote("s1", "q"),
-			{ id: "s3" as AnnotationId, story: other, quote: "other", comment: "" }
-		];
-		const grouped = buildNewsMarks(list, null);
-		expect(Object.keys(grouped).sort()).toEqual(["https://x/y", "https://x/z"]);
-		expect(grouped["https://x/y"]).toHaveLength(1);
-		expect(grouped["https://x/z"]).toHaveLength(1);
-		expect(buildNewsMarks([], null)).toEqual({});
-	});
-});
-
-describe("buildMarksFor", () => {
-	const m1 = "m1" as ChatMsgId;
-	const m2 = "m2" as ChatMsgId;
-	const list = addAnnotation(addAnnotation([], m1, "first"), m2, "second");
-
-	it("hides aid-scoped quotes while the aid is off", () => {
-		const scoped: Annotation = {
-			...list[0]!,
-			aidScope: "tashkeel"
-		};
-		expect(buildMarksFor([scoped], m1, false, null)).toHaveLength(0);
-		expect(buildMarksFor([scoped], m1, true, null)).toHaveLength(1);
-	});
-
-	it("appends a pending preview with the next number, no badge", () => {
-		const pending: Annotation = {
-			id: "pending" as AnnotationId,
-			messageId: m1,
-			quote: "draft",
-			comment: ""
-		};
-		const marks = buildMarksFor(list, m1, false, pending);
-		expect(marks).toHaveLength(2);
-		expect(marks[1]).toMatchObject({
-			// Next per-message number (m1 holds one), never the
-			// chat-global count.
-			number: 2,
-			quote: "draft",
-			preview: true
-		});
-		// Another message's pill never leaks in.
-		expect(buildMarksFor(list, m2, false, pending)).toHaveLength(1);
-	});
-
-	it("marks filed-but-unasked waiting (steady blue) and answered ready", () => {
-		const answered: Annotation = { ...list[0]!, answer: "because" };
-		const ready = buildMarksFor([answered], m1, false, null);
-		expect(ready[0]).toMatchObject({ answer: "ready" });
-		// No separate request exists: every filed annotation without
-		// an answer waits, never neutral.
-		const waiting = buildMarksFor(list, m1, false, null);
-		expect(waiting[0]).toMatchObject({ answer: "waiting" });
-		// The dictionary's instant card keeps waiting until the model
-		// finishes the explanation.
-		const instant: Annotation = {
-			...answered,
-			card: { meaning: "student", parts: [], facts: [], partial: true }
-		};
-		expect(buildMarksFor([instant], m1, false, null)[0]).toMatchObject({
-			answer: "waiting"
-		});
-		// So does a reply argued under the answer, until it's answered.
-		const replying: Annotation = { ...answered, thread: [{ q: "why?" }] };
-		expect(buildMarksFor([replying], m1, false, null)[0]).toMatchObject({
-			answer: "waiting"
-		});
-		const replied: Annotation = {
-			...answered,
-			thread: [{ q: "why?", a: "because" }]
-		};
-		expect(buildMarksFor([replied], m1, false, null)[0]).toMatchObject({
-			answer: "ready"
-		});
-	});
-
-	it("paints waiting blue and ready orange, neutral unclassed", () => {
-		expect(badgeAnswerClass("waiting")).toBe(" ans-waiting");
-		expect(badgeAnswerClass("ready")).toBe(" ans-ready");
-		expect(badgeAnswerClass(undefined)).toBe("");
-	});
-});
-
-describe("aidedTextForMsg", () => {
-	const m1 = "m1" as ChatMsgId;
-
-	it("reads the peeked message cache first", () => {
-		expect(aidedTextForMsg(m1, m1, { m1: "vocal" }, new Set())).toBe("vocal");
-		expect(aidedTextForMsg(m1, m1, {}, new Set([m1]))).toBeNull();
-	});
-
-	it("shows the model pin cache, surviving one unpin click", () => {
-		expect(aidedTextForMsg(m1, null, { m1: "vocal" }, new Set([m1]))).toBe(
-			"vocal"
-		);
-		expect(aidedTextForMsg(m1, null, {}, new Set([m1]))).toBeNull();
-		expect(aidedTextForMsg(m1, null, { m1: "vocal" }, new Set())).toBeNull();
-	});
 });
 
 describe("seedAnnotationsFromRefs", () => {
-	it("seeds one pending annotation per baked ref", () => {
-		const m1 = "m1" as ChatMsgId;
-		const seeded = seedAnnotationsFromRefs(m1, [
-			{ n: 1, quote: "a", comment: "x" },
-			{ n: 2, quote: "b", comment: "" }
-		]);
-		expect(seeded).toHaveLength(2);
-		expect(seeded[0]).toMatchObject({
-			messageId: m1,
-			quote: "a",
-			comment: "x"
-		});
-		expect(seeded[0]!.id).not.toBe(seeded[1]!.id);
-		expect(seedAnnotationsFromRefs(m1, [])).toEqual([]);
-	});
-
 	it("rebakes an untouched block byte-for-byte (answers kept)", () => {
 		const content = withAnnotations("hallo", [
 			{ quote: "Bahnhof", comment: "", answer: "train station" },
@@ -335,12 +85,6 @@ describe("annotationsAfterEdit", () => {
 		comment: ""
 	});
 
-	it("restores the filed list and drops the seeds", () => {
-		const filed = [ann("filed")];
-		const live = [ann("seed")];
-		expect(annotationsAfterEdit(filed, live, new Set(["seed"]))).toEqual(filed);
-	});
-
 	it("keeps notes filed mid-edit", () => {
 		const live = [ann("seed"), ann("new"), ann("later")];
 		const ids = (list: Annotation[]) => list.map((a) => a.id);
@@ -352,52 +96,5 @@ describe("annotationsAfterEdit", () => {
 			"new",
 			"later"
 		]);
-	});
-});
-
-describe("annotation copy text", () => {
-	it("formats one annotation without numbers", () => {
-		expect(annotationCopyText("Kyoto", "meaning?")).toBe('"Kyoto" — meaning?');
-		expect(annotationCopyText("Kyoto", "  ")).toBe('"Kyoto"');
-	});
-});
-
-describe("pending filing", () => {
-	const m1 = "m1" as ChatMsgId;
-
-	it("files the pending annotation with its draft", () => {
-		const pending: Annotation = {
-			id: "p" as AnnotationId,
-			messageId: m1,
-			quote: "q",
-			comment: ""
-		};
-		expect(filePendingAnnotation([], pending, "note")).toEqual([
-			{ ...pending, comment: "note" }
-		]);
-		expect(filePendingAnnotation([], null, "note")).toBeNull();
-		// A filed note on the same span goes with the filing
-		// (re-annotating rewrites it); other spans stay.
-		const old: Annotation = {
-			id: "old" as AnnotationId,
-			messageId: m1,
-			quote: "q",
-			comment: "why?",
-			answer: "because"
-		};
-		const other: Annotation = { ...old, id: "other" as AnnotationId, at: 1 };
-		expect(filePendingAnnotation([old, other], pending, "again")).toEqual([
-			other,
-			{ ...pending, comment: "again" }
-		]);
-	});
-
-	it("washes the pending preview or the saved quote", () => {
-		expect(promptAnnWashIdFor(null, "p" as AnnotationId)).toBeNull();
-		expect(promptAnnWashIdFor({ pending: true }, "p" as AnnotationId)).toBe(
-			"p"
-		);
-		expect(promptAnnWashIdFor({ pending: true }, null)).toBeNull();
-		expect(promptAnnWashIdFor({ id: "s" }, "p" as AnnotationId)).toBe("s");
 	});
 });

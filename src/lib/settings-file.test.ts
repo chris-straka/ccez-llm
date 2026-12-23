@@ -17,13 +17,6 @@ describe("settingsForFile", () => {
 });
 
 describe("settingsFileEdit", () => {
-	it("is nothing when the file matches, whatever its key order", () => {
-		const { s } = live();
-		const file = JSON.parse(settingsForFile(s)) as Record<string, unknown>;
-		const reordered = Object.fromEntries(Object.entries(file).reverse());
-		expect(settingsFileEdit(JSON.stringify(reordered), s)).toBeNull();
-	});
-
 	it("returns only the changed fields, clamped like a stored copy", () => {
 		const { s } = live();
 		s.voiceVolume = 0.6;

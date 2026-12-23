@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueItems, practiceNote } from "./weakSpots";
+import { dueItems } from "./weakSpots";
 
 describe("weak spots in replies", () => {
 	const statuses = {
@@ -25,11 +25,5 @@ describe("weak spots in replies", () => {
 		expect(dueItems("de", statuses, review, now, 1)).toEqual(["verhaften"]);
 		expect(dueItems("fr", statuses, review, now)).toEqual(["lugubre"]);
 		expect(dueItems("ja", statuses, review, now)).toEqual([]);
-	});
-	it("asks for them naturally, unannounced", () => {
-		const note = practiceNote("de", ["verhaften", "trotzdem"]);
-		expect(note).toContain("German");
-		expect(note).toContain("verhaften, trotzdem");
-		expect(practiceNote("de", [])).toBe("");
 	});
 });

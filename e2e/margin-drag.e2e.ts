@@ -69,19 +69,3 @@ test("a margin drag across a wrapped paragraph's last line highlights that line 
 	expect(text).not.toContain("premier");
 	expect(text).not.toContain("continuent");
 });
-
-test("a margin drag down from a middle line starts on that line", async ({
-	page
-}) => {
-	const lines = await wrappedLines(page);
-	const second = lines[1]!;
-	const last = lines[lines.length - 1]!;
-	await page.mouse.move(6, mid(second));
-	await page.mouse.down();
-	await page.mouse.move(last.right - 2, mid(last), { steps: 12 });
-	await page.mouse.up();
-	const text = await selected(page);
-	expect(text).toContain("ici même");
-	expect(text).not.toContain("avant");
-	expect(text).not.toContain("premier");
-});

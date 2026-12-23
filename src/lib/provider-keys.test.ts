@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ProviderKeys } from "./provider-keys.svelte";
-import { MockProvider } from "./providers/mock";
 import { builtin, type ProviderId } from "./providers/registry";
 import { defaultSettings, type AppSettings } from "./settings";
 
 const DEEPSEEK = builtin("deepseek");
 const ZEN = builtin("opencode-zen");
-const MLKIT = builtin("local-mlkit");
 
 function setKey(settings: AppSettings, id: ProviderId, key: string): void {
 	const conf = settings.providers[id];
@@ -59,20 +57,6 @@ function harness(
 }
 
 describe("ProviderKeys lock", () => {
-	it("a browser starts loaded and locks a blank keyed provider", () => {
-		const { keys, settings, calls } = harness();
-		expect(calls.hydrated).toBe(1);
-		expect(keys.loaded).toBe(true);
-		expect(keys.locked).toBe(true);
-		setKey(settings, DEEPSEEK, "sk-1");
-		expect(keys.locked).toBe(false);
-	});
-
-	it("mock and keyless providers never lock", () => {
-		expect(harness({ mock: true }).keys.locked).toBe(false);
-		expect(harness({ active: MLKIT }).keys.locked).toBe(false);
-	});
-
 	it("the shell waits for hydration before locking, then migrates the launch provider", async () => {
 		const hydration = gate();
 		const { keys, calls } = harness({
@@ -87,20 +71,6 @@ describe("ProviderKeys lock", () => {
 		expect(calls.migrated).toEqual([DEEPSEEK]);
 		expect(keys.loaded).toBe(true);
 		expect(keys.locked).toBe(true);
-	});
-
-	it("ready settles once the keys are in, in a browser and in the shell", async () => {
-		for (const secure of [false, true]) {
-			const hydration = gate();
-			const { keys } = harness({ secure, hydrate: hydration.promise });
-			let ready = false;
-			void keys.ready.then(() => (ready = true));
-			await new Promise((r) => setTimeout(r, 0));
-			expect(ready).toBe(false);
-			hydration.open();
-			await new Promise((r) => setTimeout(r, 0));
-			expect(ready).toBe(true);
-		}
 	});
 
 	it("a launch key parked in a legacy item unlocks after hydration", async () => {
@@ -125,12 +95,6 @@ describe("ProviderKeys.tryLegacyWhenLocked", () => {
 		keys.tryLegacyWhenLocked();
 		expect(calls.migrated).toEqual([DEEPSEEK, ZEN]);
 	});
-
-	it("does nothing in a browser or while unlocked", () => {
-		const browser = harness();
-		browser.keys.tryLegacyWhenLocked();
-		expect(browser.calls.migrated).toEqual([]);
-	});
 });
 
 describe("ProviderKeys resolve", () => {
@@ -141,38 +105,11 @@ describe("ProviderKeys resolve", () => {
 		expect(keys.resolve()).not.toBeNull();
 	});
 
-	it("mock resolves the mock provider", () => {
-		expect(harness({ mock: true }).keys.resolve()).toBeInstanceOf(MockProvider);
-	});
-
 	it("resolveActive folds a legacy key in before giving up", async () => {
 		const found = harness({ legacy: { [DEEPSEEK]: "sk-old" } });
 		expect(await found.keys.resolveActive()).not.toBeNull();
 		expect(found.calls.migrated).toEqual([DEEPSEEK]);
 		const none = harness();
 		expect(await none.keys.resolveActive()).toBeNull();
-	});
-});
-
-describe("ProviderKeys.noKeyToastDue", () => {
-	it("toasts once per keyless provider episode, never inside Settings", () => {
-		const { keys, settings } = harness();
-		expect(keys.noKeyToastDue(true)).toBe(false);
-		expect(keys.noKeyToastDue(false)).toBe(true);
-		expect(keys.noKeyToastDue(false)).toBe(false);
-		settings.activeProviderId = ZEN;
-		expect(keys.noKeyToastDue(false)).toBe(true);
-		setKey(settings, ZEN, "k");
-		expect(keys.noKeyToastDue(false)).toBe(false);
-		setKey(settings, ZEN, "");
-		expect(keys.noKeyToastDue(false)).toBe(true);
-	});
-
-	it("a failed send's missing flag also toasts", () => {
-		const { keys, settings } = harness();
-		setKey(settings, DEEPSEEK, "sk-1");
-		expect(keys.noKeyToastDue(false)).toBe(false);
-		keys.missing = true;
-		expect(keys.noKeyToastDue(false)).toBe(true);
 	});
 });

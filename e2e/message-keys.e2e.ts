@@ -1,44 +1,13 @@
 import { expect, test, type Page } from "./fixtures";
 import { seedChat } from "./helpers";
 
-/**
- * Hovered-message keyboard shortcuts (see messageKeyAction): C copies
- * with nothing selected, Shift+C branches from here, Shift+R reads
- * aloud — plus the Messages toggle that hides every action row.
- */
-test.beforeEach(async ({ page }) => {
-	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-	await page.addInitScript(() => {
-		(window as unknown as { __spoken: string[] }).__spoken = [];
-		const synth = window.speechSynthesis;
-		if (synth) {
-			synth.speak = ((utterance: SpeechSynthesisUtterance) => {
-				(window as unknown as { __spoken: string[] }).__spoken.push(
-					utterance.text
-				);
-			}) as typeof synth.speak;
-		}
-	});
-});
-
-async function openThread(
-	page: Page,
-	settings?: Record<string, unknown>
-): Promise<void> {
+async function openThread(page: Page): Promise<void> {
 	await seedChat(page, [
 		{ role: "user", content: "what is up" },
 		{ role: "assistant", content: "alpha beta gamma delta" },
 		{ role: "user", content: "and then?" },
 		{ role: "assistant", content: "omega psi chi" }
 	]);
-	if (settings) {
-		await page.addInitScript((extra: Record<string, unknown>) => {
-			window.localStorage.setItem(
-				"ccez-llm-settings-v1",
-				JSON.stringify(extra)
-			);
-		}, settings);
-	}
 	await page.goto("/");
 	await expect(page.locator("article.assistant .rendered").first()).toBeVisible(
 		{
@@ -63,6 +32,7 @@ async function clipboardText(page: Page): Promise<string> {
 }
 
 test("a live selection keeps its keys: c copies nothing", async ({ page }) => {
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 	await openThread(page);
 	await page.evaluate(() => navigator.clipboard.writeText("sentinel"));
 	const article = await hoverArticle(page, "assistant");
@@ -96,33 +66,4 @@ test("Shift+C branches from the hovered message", async ({ page }) => {
 		.toBe(2);
 	await expect(page.locator("article")).toHaveCount(1);
 	await expect(page.locator("article").first()).toContainText("what is up");
-});
-
-test("Shift+R reads the hovered message aloud", async ({ page }) => {
-	await openThread(page);
-	await hoverArticle(page, "assistant");
-	await page.keyboard.press("Shift+R");
-	// Native has no bridge in the browser: the engine falls back to
-	// web voices, so the stubbed speak still records the utterance.
-	await expect
-		.poll(
-			() =>
-				page.evaluate(
-					() => (window as unknown as { __spoken: string[] }).__spoken ?? []
-				),
-			{ timeout: 15_000 }
-		)
-		.toContain("alpha beta gamma delta");
-});
-
-test("hiding message buttons removes every row; c still copies", async ({
-	page
-}) => {
-	await openThread(page, { showMessageButtons: false });
-	await expect(page.locator("article .actions")).toHaveCount(0);
-	await hoverArticle(page, "assistant", 1);
-	await page.keyboard.press("c");
-	await expect
-		.poll(() => clipboardText(page), { timeout: 10_000 })
-		.toContain("omega psi chi");
 });

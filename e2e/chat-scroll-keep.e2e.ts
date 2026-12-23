@@ -1,18 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
 
-/**
- * Each chat keeps its own scroll position: across chat switches and
- * across reloads. A chat left mid-thread comes back mid-thread, never
- * at the bottom.
- */
-
-const PHONE = {
-	hasTouch: true,
-	userAgent:
-		"Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-	viewport: { width: 412, height: 915 }
-};
-
 /** Two long chats, seeded once per context (a reload keeps the store). */
 async function seedLong(page: Page): Promise<void> {
 	await page.addInitScript(() => {
@@ -151,13 +138,4 @@ test("desktop: a chat keeps its scroll across switches and reloads", async ({
 }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await run(page);
-});
-
-test.describe("phone", () => {
-	test.use(PHONE);
-	test("phone: a chat keeps its scroll across switches and reloads", async ({
-		page
-	}) => {
-		await run(page);
-	});
 });

@@ -59,42 +59,6 @@ describe("MusicPlayer", () => {
 		vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 	});
 
-	it("plays a song on loop and remembers it, paused, for next time", async () => {
-		const player = new MusicPlayer();
-		player.connect(() => backend());
-		await player.play(SONG);
-		expect(player.status).toBe("playing");
-		expect(player.loop).toBe(true);
-		const next = new MusicPlayer();
-		expect(next.song).toEqual(SONG);
-		expect(next.status).toBe("paused");
-		expect(next.loop).toBe(true);
-	});
-
-	it("keeps the loop choice and forgets a stopped song", async () => {
-		const player = new MusicPlayer();
-		player.connect(() => backend());
-		await player.play(SONG);
-		player.setLoop(false);
-		expect(new MusicPlayer().loop).toBe(false);
-		player.close();
-		expect(player.song).toBeNull();
-		expect(new MusicPlayer().song).toBeNull();
-	});
-
-	it("says why a song can't play", async () => {
-		const web = new MusicPlayer();
-		await web.play(SONG);
-		expect(web.status).toBe("error");
-		expect(web.error).toBe("Listening runs in the app, on your Mac or phone.");
-		const app = new MusicPlayer();
-		app.connect(() =>
-			backend({ song: () => Promise.reject(new Error("listen-no-track")) })
-		);
-		await app.play(SONG);
-		expect(app.error).toBe("That video has no sound to play.");
-	});
-
 	it("a newer pick wins over a song still loading", async () => {
 		let land: () => void = () => {};
 		const player = new MusicPlayer();

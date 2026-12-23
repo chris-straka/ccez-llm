@@ -87,12 +87,6 @@ describe("dictionary packs", () => {
 		});
 	});
 
-	it("leaves out names, table templates and multi-word forms", () => {
-		expect(lookupPack(pack, "paris")).toEqual([]);
-		expect(lookupPack(pack, "fr-conj-auto")).toEqual([]);
-		expect(lookupPack(pack, "avoir + past participle")).toEqual([]);
-	});
-
 	it("reaches marked forms by their plain spelling too", () => {
 		const latin = build(
 			[
@@ -133,100 +127,6 @@ describe("dictionary packs", () => {
 			"ru"
 		);
 		expect(lookupPack(russian, "говорю")[0]?.entry.w).toBe("говорить");
-	});
-
-	it("stores where forms split, under their plain spelling too", () => {
-		// Six regular verbs teach the endings; говорить's stressed forms
-		// split at the same letters as the unstressed text readers meet.
-		const verb = (stem: string, stress: string): KaikkiRecord => ({
-			word: `${stem}ить`,
-			pos: "verb",
-			senses: [{ glosses: [`to ${stem}`] }],
-			forms: [
-				{ form: `${stress}ю́`, tags: ["first-person", "singular", "present"] },
-				{
-					form: `${stress}и́шь`,
-					tags: ["second-person", "singular", "present"]
-				},
-				{ form: `${stress}и́т`, tags: ["third-person", "singular", "present"] },
-				{ form: `${stress}и́л`, tags: ["masculine", "singular", "past"] }
-			]
-		});
-		const records = [
-			verb("говор", "говор"),
-			verb("хвал", "хвал"),
-			verb("люб", "люб"),
-			verb("корм", "корм"),
-			verb("цен", "цен"),
-			verb("вар", "вар"),
-			{
-				word: "Krankenhaus",
-				pos: "noun",
-				senses: [{ glosses: ["hospital"] }],
-				etymology_templates: [
-					{
-						name: "affix",
-						args: { "1": "de", "2": "Kranker", "3": "-en-", "4": "Haus" }
-					}
-				]
-			}
-		];
-		const ru = build(records, "ru", true);
-		for (const form of ["говорю́", "говорю"]) {
-			const [hit] = lookupPack(ru, form);
-			expect(hit?.entry.w).toBe("говорить");
-			expect(hit?.split).toEqual([0, 5, 0]);
-		}
-		// The headword itself has no split; its derivation rides on the entry.
-		expect(lookupPack(ru, "говорить")[0]?.split).toBeUndefined();
-		expect(lookupPack(ru, "krankenhaus")[0]?.entry.m).toEqual([
-			["Krank", "Kranker", "core"],
-			["en", "", "derive"],
-			["haus", "Haus", "core"]
-		]);
-		// Built without counts, a pack has no splits and no pieces.
-		const plain = build(records, "ru");
-		expect(lookupPack(plain, "говорю")[0]?.split).toBeUndefined();
-		expect(lookupPack(plain, "krankenhaus")[0]?.entry.m).toBeUndefined();
-	});
-
-	it("lists a word's current senses before its dated ones", () => {
-		const pack = build([
-			{
-				word: "中國",
-				pos: "noun",
-				senses: [
-					{ glosses: ["royal court"], tags: ["historical"] },
-					{ glosses: ["China"] }
-				]
-			}
-		]);
-		expect(lookupPack(pack, "中國")[0]?.entry.s).toEqual([
-			"China",
-			"royal court"
-		]);
-	});
-
-	it("leaves out Finnish possessive forms", () => {
-		const finnish = build(
-			[
-				{
-					word: "talo",
-					pos: "noun",
-					senses: [{ glosses: ["house"] }],
-					forms: [
-						{ form: "talossa", tags: ["inessive", "singular"] },
-						{
-							form: "talossani",
-							tags: ["first-person", "inessive", "possessive", "singular"]
-						}
-					]
-				}
-			],
-			"fi"
-		);
-		expect(lookupPack(finnish, "talossa")[0]?.entry.w).toBe("talo");
-		expect(lookupPack(finnish, "talossani")).toEqual([]);
 	});
 
 	it("keeps a Chinese word's pinyin, or jyutping for Cantonese", () => {

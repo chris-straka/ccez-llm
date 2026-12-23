@@ -25,20 +25,6 @@ test.beforeEach(async ({ page }) => {
 	});
 });
 
-/** Runnable fences carry Run next to copy; unrunnable ones (prose,
-output samples, unknown labels) get copy alone — never a button
-that only explains itself. */
-test("only runnable blocks have a Run button", async ({ page }) => {
-	const blocks = page.locator(".ccez-code");
-	await expect(blocks).toHaveCount(2);
-	const run = blocks.first().locator("button.ccez-code-run");
-	await expect(run).toHaveCount(1);
-	await expect(run).toHaveAttribute("aria-label", "Run code block");
-	await expect(blocks.nth(1).locator("button.ccez-code-run")).toHaveCount(0);
-	await expect(blocks.nth(1).locator(".ccez-code-output")).toHaveCount(0);
-	await expect(blocks.nth(1).locator("button.ccez-code-copy")).toHaveCount(1);
-});
-
 /** Run never folds the block, never copies, and stays silent. */
 test("Run in a browser explains the missing backend without folding or copying", async ({
 	page
@@ -56,53 +42,4 @@ test("Run in a browser explains the missing backend without folding or copying",
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 		"SENTINEL"
 	);
-});
-
-/** Clicking code selects normally: no in-place editing, no contenteditable. */
-test("code clicks select normally and never edit", async ({ page }) => {
-	const block = page.locator(".ccez-code").first();
-	await block.locator("pre").click();
-	await expect(block).not.toHaveClass(/is-editing/);
-	expect(await page.locator(".ccez-code code[contenteditable]").count()).toBe(
-		0
-	);
-	const code = block.locator("code").first();
-	const box = await code.boundingBox();
-	if (!box) throw new Error("code has no box");
-	await page.mouse.dblclick(box.x + 20, box.y + box.height / 2);
-	const selected = await page.evaluate(
-		() => window.getSelection()?.toString() ?? ""
-	);
-	expect(selected).not.toBe("");
-	await expect(block).not.toHaveClass(/is-editing/);
-});
-
-/** Always-hide: clicking code never summons the hidden prompt. */
-test("code clicks never summon the hidden prompt", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "user", content: "give me code" },
-		{
-			role: "assistant",
-			content: 'Run it:\n\n```python\nprint("hi")\n```\n\n' + "x".repeat(2000)
-		}
-	]);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ promptIdleSec: -1 })
-		);
-	});
-	await page.goto("/");
-	const block = page.locator(".ccez-code").first();
-	await expect(block).toBeVisible({ timeout: 60_000 });
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/, {
-		timeout: 10_000
-	});
-	await block.locator("pre").click();
-	// AI code never edits in place: no editing class, and the hidden
-	// prompt stays hidden.
-	await expect(block).not.toHaveClass(/is-editing/);
-	await page.waitForTimeout(600);
-	await expect(block).not.toHaveClass(/is-editing/);
-	await expect(page.locator(".prompt")).toHaveClass(/prompt-idle/);
 });

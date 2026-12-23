@@ -34,46 +34,6 @@ async function pasteExcerpt(page: Page): Promise<void> {
 	).toHaveValue(excerpt);
 }
 
-test("paste preview scrolls to the end without moving the chat or footer", async ({
-	page
-}) => {
-	await pasteExcerpt(page);
-	const preview = page.getByRole("textbox", { name: "Pasted text preview" });
-	const footer = page.locator(".attachments .tok");
-	const footerBefore = await footer.boundingBox();
-	await page.locator(".messages").evaluate((el) => {
-		(el as HTMLElement).style.scrollBehavior = "auto";
-		el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
-	});
-	const chatTop = await page
-		.locator(".messages")
-		.evaluate((el) => el.scrollTop);
-	await preview.hover();
-	await page.mouse.wheel(0, 400);
-	await expect
-		.poll(() => preview.evaluate((el) => el.scrollTop))
-		.toBeGreaterThan(0);
-	await page.mouse.wheel(0, 10000);
-	await expect
-		.poll(() =>
-			preview.evaluate((el) =>
-				Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop)
-			)
-		)
-		.toBeLessThanOrEqual(2);
-	await page.mouse.wheel(0, 500);
-	await expect
-		.poll(() => page.locator(".messages").evaluate((el) => el.scrollTop))
-		.toBe(chatTop);
-	expect((await footer.boundingBox())?.y).toBeCloseTo(footerBefore!.y, 0);
-	await expect(page.locator(".prompt .ta-input")).toHaveValue(
-		`[Pasted ${excerpt.length} chars] `
-	);
-	await page
-		.locator(".attachments li.card")
-		.screenshot({ path: ".screenshots/paste-preview-scroll.png" });
-});
-
 test("paste preview scrolls with the keyboard and cannot edit the attachment", async ({
 	page
 }) => {

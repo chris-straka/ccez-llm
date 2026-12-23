@@ -8,7 +8,7 @@
 
 Prototype: `scripts/cjkdecomp.ts` (pure parser/expander) + `scripts/cjkdecomp-eval.ts` (CLI)
 
-- `scripts/cjkdecomp.test.ts` (14 colocated Vitest tests, inline fixtures only).
+- `scripts/cjkdecomp.test.ts` (inline fixtures only).
   Reproduce (data file is NOT vendored):
 
 ```sh

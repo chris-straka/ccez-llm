@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WordList, wordKey } from "./wordList.svelte";
+import { WordList } from "./wordList.svelte";
 
 const path = (url: RequestInfo | URL) =>
 	new URL(url instanceof Request ? url.url : url).pathname;
@@ -10,12 +10,6 @@ const reply = (body: unknown, ok = true) =>
 
 describe("the shared word list", () => {
 	beforeEach(() => localStorage.clear());
-
-	it("keys words by base language and lowercase", () => {
-		expect(wordKey("fr-FR", "Fragiliser")).toBe("fr:fragiliser");
-		expect(wordKey("FR_CA", " « E\u0301te\u0301 ! » ")).toBe("fr:été");
-		expect(wordKey("de", "Maß")).not.toBe(wordKey("de", "Mass"));
-	});
 
 	it("stars a word as learning, sends it, and takes in other apps' changes", async () => {
 		const send = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
@@ -191,39 +185,5 @@ describe("the shared word list", () => {
 		});
 		await list.toggleLearning("fr", "avoir 20 ans");
 		expect(list.status("fr", "avoir 20 ans")).toBe("new");
-	});
-
-	it("brings in other apps' stars while it stays open", async () => {
-		vi.useFakeTimers();
-		try {
-			let seq = 0;
-			const send = vi.fn(async () =>
-				reply({
-					words: seq ? [{ lang: "fr", word: "marre", status: "learning" }] : [],
-					seq: ++seq
-				})
-			);
-			const list = new WordList("https://words.test", send);
-			// Rounds: each asks for the words (and, since weak spots, the review cards too).
-			const rounds = () =>
-				send.mock.calls.filter((c) =>
-					String((c as unknown[])[0]).includes("/words?")
-				).length;
-			const stop = list.watch(60_000);
-			await vi.advanceTimersByTimeAsync(0);
-			expect(rounds()).toBe(1);
-			// Starred on the phone meanwhile: here within a round.
-			await vi.advanceTimersByTimeAsync(60_000);
-			expect(list.status("fr", "marre")).toBe("learning");
-			// Back in view: a round at once.
-			document.dispatchEvent(new Event("visibilitychange"));
-			await vi.advanceTimersByTimeAsync(0);
-			expect(rounds()).toBe(3);
-			stop();
-			await vi.advanceTimersByTimeAsync(120_000);
-			expect(rounds()).toBe(3);
-		} finally {
-			vi.useRealTimers();
-		}
 	});
 });

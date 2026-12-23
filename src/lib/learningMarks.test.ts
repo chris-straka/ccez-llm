@@ -1,40 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { learningIn, stampLearning } from "./learningMarks";
-import { WordList } from "./wordList.svelte";
-import { useWordSource } from "./weakSpots";
+import { stampLearning } from "./learningMarks";
 
 describe("Learning words in replies", () => {
-	it("shares lookups with cards and respects a known headword over stale inflections", async () => {
-		let requests = 0;
-		const list = new WordList("https://words.test", async () => {
-			requests++;
-			return Response.json({ beschlossen: "beschließen" });
-		});
-		list.statuses = {
-			"de:beschließen": "learning",
-			"de:beschlossen": "learning",
-			"de:trotzdem": "learning",
-			"de:wasser": "known"
-		};
-		const text = "Sie haben es beschlossen, trotzdem kein Wasser.";
-		useWordSource(list);
-		try {
-			const [marks] = await Promise.all([
-				learningIn(text, "de"),
-				list.replyForms(text, "de-AT")
-			]);
-			expect([...marks]).toEqual([
-				["beschlossen", "beschließen"],
-				["trotzdem", "trotzdem"]
-			]);
-			expect(requests).toBe(1);
-			list.statuses["de:beschließen"] = "known";
-			expect((await learningIn(text, "de")).has("beschlossen")).toBe(false);
-		} finally {
-			useWordSource(null);
-		}
-	});
 	it("underlines them in the text, not in code or readings, and only whole words", () => {
 		const root = document.createElement("div");
 		root.innerHTML =

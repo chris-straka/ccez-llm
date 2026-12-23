@@ -208,8 +208,8 @@ metadata` after a dependency change (`licenses.test.ts` fails until
   `ShortcutsModal.svelte`): rows sit in sections, hovered-message keys
   first (their keys drop the "Hover +"); names are sentence case and
   pithy; `·` separates alternatives (each draws as a chip), and a
-  sequence reads `, then`. `dd` copy has no parentheses (pinned by
-  `e2e/shortcuts-modal.e2e.ts`). Deliberately removed, do not re-add:
+  sequence reads `, then`. `dd` copy has no parentheses.
+  Deliberately removed, do not re-add:
   New line, Stage message, Scroll messages, Export chat, Translate
   selection, and the `· Enter cycles · repeat closes · 1 hit closes bare`,
   `· past newest mints one`, `· again stops` trailers. Phones show no `h2`.

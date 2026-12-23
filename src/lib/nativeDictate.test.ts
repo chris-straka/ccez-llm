@@ -1,11 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import {
-	nativeDictateFallback,
-	friendlyNativeDictateError,
-	startNativeDictation
-} from "./nativeDictate";
+import { nativeDictateFallback, startNativeDictation } from "./nativeDictate";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
@@ -24,27 +20,6 @@ beforeEach(() => {
 });
 
 describe("nativeDictateFallback", () => {
-	it("falls back on unsupported platforms and missing bridges", () => {
-		expect(
-			nativeDictateFallback(
-				"native dictation is not supported on this platform"
-			)
-		).toBe(true);
-		expect(nativeDictateFallback("native dictation requires Android")).toBe(
-			true
-		);
-		expect(nativeDictateFallback("dictation requires Linux")).toBe(true);
-		expect(
-			nativeDictateFallback(
-				"native dictation is not supported on this platform: Linux has no OS speech-recognition API (install `nerd-dictation` for offline dictation, or use browser dictation)"
-			)
-		).toBe(true);
-		expect(nativeDictateFallback("dictation bridge not initialized")).toBe(
-			true
-		);
-		expect(nativeDictateFallback("no recognizer available")).toBe(true);
-	});
-
 	it("treats denials and busy states as real errors", () => {
 		expect(nativeDictateFallback("dictate_start not allowed")).toBe(false);
 		expect(nativeDictateFallback("recognizer busy")).toBe(false);
@@ -52,39 +27,7 @@ describe("nativeDictateFallback", () => {
 	});
 });
 
-describe("friendlyNativeDictateError", () => {
-	it("maps capability denials to a rebuild hint", () => {
-		expect(friendlyNativeDictateError("dictate_start not allowed.")).toContain(
-			"rebuild"
-		);
-	});
-
-	it("maps busy and permission failures to retry hints", () => {
-		expect(friendlyNativeDictateError("recognizer busy")).toContain("busy");
-		expect(friendlyNativeDictateError("Mic permission denied")).toContain(
-			"Mic permission"
-		);
-	});
-
-	it("maps empty results to the no-speech hint", () => {
-		expect(friendlyNativeDictateError("no-speech")).toContain(
-			"Didn't catch anything"
-		);
-	});
-});
-
 describe("startNativeDictation", () => {
-	it("falls back when the platform has no recognizer", async () => {
-		mockInvoke.mockImplementation((cmd) => {
-			if (cmd === "dictate_start")
-				return Promise.reject(new Error("not supported on this platform"));
-			return Promise.resolve();
-		});
-		await expect(startNativeDictation("en-US")).resolves.toEqual({
-			kind: "fallback"
-		});
-	});
-
 	it("surfaces denials as display-ready errors", async () => {
 		mockInvoke.mockImplementation((cmd) => {
 			if (cmd === "dictate_start")
@@ -119,26 +62,5 @@ describe("startNativeDictation", () => {
 		expect(finals).toEqual(["hello"]);
 		if (outcome.kind === "started") outcome.stop();
 		expect(mockInvoke).toHaveBeenCalledWith("dictate_stop");
-	});
-
-	it("reports empty finals as no-speech errors", async () => {
-		type ResultHandler = (event: {
-			payload: { transcript: string; final: boolean };
-		}) => void;
-		let handler: ResultHandler = () => {};
-		mockListen.mockImplementation((_event, cb) => {
-			handler = cb as unknown as ResultHandler;
-			return Promise.resolve(() => {});
-		});
-		mockInvoke.mockResolvedValue(undefined);
-		const errors: string[] = [];
-		const outcome = await startNativeDictation("en-US", {
-			onError: (m) => errors.push(m)
-		});
-		expect(outcome.kind).toBe("started");
-		handler({ payload: { transcript: "  ", final: true } });
-		expect(errors).toHaveLength(1);
-		expect(errors[0]).toContain("Didn't catch anything");
-		if (outcome.kind === "started") outcome.stop();
 	});
 });

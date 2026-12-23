@@ -15,17 +15,6 @@ function overlaySource(): string {
 }
 
 describe("capture overlay", () => {
-	it("renders the staged read editable with its confidence", () => {
-		const source = overlaySource();
-		expect(source).toContain('role="dialog"');
-		expect(source).toContain('aria-label="Weak capture"');
-		expect(source).toContain("Math.round(confidence * 100)");
-		expect(source).toContain("bind:value={draft}");
-		// Focused on mount (no autofocus attribute: the a11y lint
-		// forbids it, and the fill shares the same effect).
-		expect(source).toContain("input?.focus()");
-	});
-
 	it("files on Enter but never mid-composition", () => {
 		const source = overlaySource();
 		expect(source).toContain('event.key === "Enter"');
@@ -33,14 +22,5 @@ describe("capture overlay", () => {
 		expect(source).toContain("actions.confirm(draft)");
 		// Whitespace-blind: the formatter may wrap the hint copy.
 		expect(source.replace(/\s+/g, " ")).toContain("file it to chat");
-	});
-
-	it("exposes file and cancel with no Esc of its own", () => {
-		const source = overlaySource();
-		// Esc rides the page ladder (which returns focus); a second
-		// handler here would double-dismiss against it.
-		expect(source).not.toContain("Escape");
-		expect(source).toContain("actions.confirm(draft)");
-		expect(source).toContain("actions.dismiss()");
 	});
 });

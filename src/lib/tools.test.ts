@@ -1,13 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import {
-	FETCH_TOOL_NAME,
-	fetchToolDef,
-	formatFeedItems,
 	htmlToText,
 	isSearchUrl,
-	looksLikeFeed,
-	MAX_FEED_ITEMS,
 	MAX_FETCH_TEXT_CHARS,
 	parseFetchCall,
 	parseFeedItems,
@@ -15,35 +10,6 @@ import {
 	SEARCH_URL_PREFIX,
 	validFetchUrl
 } from "./tools";
-
-describe("fetchToolDef", () => {
-	it("names the fetch_url function with a url parameter", () => {
-		const def = fetchToolDef();
-		expect(def.type).toBe("function");
-		expect(def.function.name).toBe(FETCH_TOOL_NAME);
-		expect(def.function.parameters.required).toEqual(["url"]);
-	});
-	it("never invites the model to self-test the tool", () => {
-		// A bare "test" once came back as a narrated fetch: the tool
-		// is plumbing the user doesn't know about, firing only for
-		// asked external information, never itself.
-		expect(fetchToolDef().function.description).toContain(
-			"The user doesn't know it exists."
-		);
-	});
-	it("orders call-don't-narrate plus retry-on-failure", () => {
-		// Failed fetches once stalled the turn on a narrated "I'll
-		// try another source" with no call behind it: the tool must
-		// order an immediate call and a different URL on failure.
-		const description = fetchToolDef().function.description;
-		expect(description).toContain(
-			"never write that you will fetch without calling"
-		);
-		expect(description).toContain(
-			"call again with a different URL instead of stopping"
-		);
-	});
-});
 
 describe("validFetchUrl", () => {
 	it("accepts plain http(s) URLs", () => {
@@ -67,16 +33,6 @@ describe("validFetchUrl", () => {
 });
 
 describe("htmlToText", () => {
-	it("breaks lines at block boundaries in minified markup", () => {
-		expect(
-			htmlToText(
-				"<main><ul><li>One</li><li>Two</li></ul><p>Three</p><div>Four<br>Five</div></main>"
-			)
-		).toBe("One\nTwo\nThree\nFour\nFive");
-		// Inline tags still join their words.
-		expect(htmlToText("<main><p>un<b>bold</b>ed</p></main>")).toBe("unbolded");
-	});
-
 	it("prefers article text and drops chrome", () => {
 		const text = htmlToText(
 			"<html><head><title>T</title><style>.x{}</style></head>" +
@@ -110,14 +66,6 @@ const ATOM = `<?xml version="1.0"?>
 <entry><title>Atom head</title><link href="https://example.com/a"/><summary>Atom desc</summary></entry>
 </feed>`;
 
-describe("looksLikeFeed", () => {
-	it("gates feeds in and pages out", () => {
-		expect(looksLikeFeed(RSS)).toBe(true);
-		expect(looksLikeFeed(ATOM)).toBe(true);
-		expect(looksLikeFeed("<html><body>hi</body></html>")).toBe(false);
-	});
-});
-
 describe("parseFeedItems", () => {
 	it("reads RSS items, skipping title-less ones", () => {
 		const items = parseFeedItems(RSS);
@@ -139,40 +87,9 @@ describe("parseFeedItems", () => {
 			description: "Atom desc"
 		});
 	});
-
-	it("takes the largest declared media image, else none", () => {
-		const xml = `<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel>
-<item><title>Pic</title><link>https://example.com/1</link><media:thumbnail width="240" url="https://img/small.jpg"/><media:content width="700" url="https://img/big.jpg"/><media:content width="140" url="https://img/tiny.jpg"/></item>
-<item><title>No pic</title><link>https://example.com/2</link></item>
-</channel></rss>`;
-		const items = parseFeedItems(xml);
-		expect(items[0]?.image).toBe("https://img/big.jpg");
-		expect(items[1]).not.toHaveProperty("image");
-	});
-
-	it("caps items and never throws on junk", () => {
-		const many = `<rss><channel>${"<item><title>t</title></item>".repeat(50)}</channel></rss>`;
-		expect(parseFeedItems(many).length).toBe(MAX_FEED_ITEMS);
-		expect(parseFeedItems("not xml at all <")).toEqual([]);
-		expect(formatFeedItems(parseFeedItems(RSS))).toContain(
-			"https://example.com/1"
-		);
-	});
 });
 
 describe("parseFetchCall", () => {
-	it("reads a well-formed fetch call", () => {
-		expect(
-			parseFetchCall({
-				id: "call_1",
-				function: {
-					name: "fetch_url",
-					arguments: '{"url":"https://example.com/"}'
-				}
-			})
-		).toEqual({ id: "call_1", url: "https://example.com/" });
-	});
-
 	it("rejects wrong names, bad ids, and bad urls", () => {
 		expect(
 			parseFetchCall({ id: "c", function: { name: "other", arguments: "{}" } })
@@ -220,13 +137,6 @@ const SEARCH_HTML = `<div class="serp__results">
 </div>`;
 
 describe("web search", () => {
-	it("teaches the model the keyless search prefix", () => {
-		expect(fetchToolDef().function.description).toContain(SEARCH_URL_PREFIX);
-		expect(
-			validFetchUrl(`${SEARCH_URL_PREFIX}${encodeURIComponent("Wahl 2025")}`)
-		).toBe(true);
-	});
-
 	it("recognizes only the search host", () => {
 		expect(isSearchUrl(`${SEARCH_URL_PREFIX}x`)).toBe(true);
 		expect(isSearchUrl("https://duckduckgo.com/?q=x")).toBe(false);

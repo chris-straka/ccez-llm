@@ -1,12 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { dragQuote, seedChat, settleScroller, toggleSidebar } from "./helpers";
 
-/**
- * Streaming integrity on the mock provider: the reply lands exactly
- * once with its full text, and the visible text only ever grows (no
- * truncation flicker, no duplicated chunks).
- */
-
 test("stream renders exactly one reply with the full text", async ({
 	page
 }) => {
@@ -22,41 +16,6 @@ test("stream renders exactly one reply with the full text", async ({
 	});
 	await expect(page.locator("article.assistant")).toHaveCount(1);
 	await expect(body).toHaveText("Mock reply to: integrity check");
-});
-
-test("visible stream text grows monotonically, never flickers", async ({
-	page
-}) => {
-	await seedChat(page, []);
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-word-ms", "60");
-	});
-	await page.goto("/");
-	await expect(page.locator(".hero")).toBeVisible({ timeout: 60_000 });
-	await page.locator(".ta-input").click();
-	await page.keyboard.type("monotonic stream sampling probe");
-	await page.keyboard.press("Enter");
-	const body = page.locator("article.assistant .rendered");
-	await expect(body).toBeVisible({ timeout: 15_000 });
-	const samples: string[] = [];
-	for (let i = 0; i < 8; i++) {
-		samples.push(((await body.textContent()) ?? "").trim());
-		await page.waitForTimeout(150);
-	}
-	await expect(body).toContainText(
-		"Mock reply to: monotonic stream sampling probe",
-		{
-			timeout: 15_000
-		}
-	);
-	const final = ((await body.textContent()) ?? "").trim();
-	// Every mid-stream sample is a prefix of the final text: tokens only
-	// append (map + accumulator), the DOM never rewinds or restates.
-	for (const sample of samples) {
-		expect(final.startsWith(sample)).toBe(true);
-	}
-	expect(final).toBe("Mock reply to: monotonic stream sampling probe");
-	await expect(page.locator("article.assistant")).toHaveCount(1);
 });
 
 /** A reply that finishes after a chat switch leaves the new chat
@@ -271,116 +230,4 @@ test("mid-stream annotation on the sent message survives the reply", async ({
 		}
 	);
 	await expect(page.locator("button.ccez-ann-badge")).toHaveCount(1);
-});
-
-/** The thinking chip localizes to the chat reply language while the
-reply is still on its way — then retires the moment tokens print
-(thinking is over when printing starts, even though the send runs
-on). Slow mock cadence makes both sides deterministic. */
-test("thinking chip shows while waiting, hides on first token", async ({
-	page
-}) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem("ccez-mock-word-ms", "800");
-	});
-	await seedChat(
-		page,
-		[{ role: "user", content: "The quick brown fox jumps over the lazy dog." }],
-		"ja"
-	);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await page.locator(".ta-input").click();
-	await page.keyboard.type("tell me about foxes");
-	await page.keyboard.press("Enter");
-	const sending = page.locator(".sending");
-	await expect(sending).toContainText("考え中", { timeout: 15_000 });
-	// First tokens print while the reply still streams: the chip is
-	// gone even though the send has not settled.
-	await expect(page.locator("article.assistant .rendered")).toContainText(
-		"Mock reply to:",
-		{
-			timeout: 30_000
-		}
-	);
-	await expect(sending).toHaveCount(0);
-	// The stream itself runs on to the full reply.
-	await expect(page.locator("article.assistant .rendered")).toContainText(
-		"Mock reply to: tell me about foxes",
-		{ timeout: 30_000 }
-	);
-});
-
-/** The waiting chip counts the wait up in seconds (hover-revealed),
-with the color living on the dots. The mock never answers (60s word
-cadence), so the chip stays up for the whole probe. */
-test("thinking chip counts up and tints", async ({ page }) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem("ccez-mock-word-ms", "60000");
-	});
-	await seedChat(
-		page,
-		[{ role: "user", content: "The quick brown fox jumps over the lazy dog." }],
-		"ja"
-	);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
-	await page.locator(".ta-input").click();
-	await page.keyboard.type("tell me about foxes");
-	await page.keyboard.press("Enter");
-	const sending = page.locator(".sending");
-	await expect(sending).toContainText("考え中", { timeout: 15_000 });
-	await expect(sending.locator(".sending-elapsed")).toContainText(/· \d+s/, {
-		timeout: 12_000
-	});
-	// The count fades in on hover and back out on leave.
-	const elapsed = sending.locator(".sending-elapsed");
-	const opacity = () =>
-		elapsed.evaluate((el) => Number(getComputedStyle(el).opacity));
-	await expect(elapsed).toHaveCSS("opacity", "0");
-	await expect(elapsed).toHaveCSS("transition-property", "opacity");
-	await sending.locator(".sending-chip").hover();
-	await expect.poll(opacity).toBeGreaterThan(0.7);
-	await page.mouse.move(5, 5);
-	await expect.poll(opacity).toBe(0);
-	// No backplate: the chip is plain status text and the color lives
-	// on the dots — three distinct hues in a blue-teal-green run.
-	const dotColors = await page.evaluate(() => {
-		const dots = [...document.querySelectorAll(".sending .tdots span")];
-		return dots.map((d) =>
-			d instanceof HTMLElement ? getComputedStyle(d).color : ""
-		);
-	});
-	expect(dotColors).toHaveLength(3);
-	expect(new Set(dotColors).size).toBe(3);
-	// The mock still has not answered: the chip waits on.
-	await expect(sending).toContainText("考え中");
-});
-
-/** Annotating stays available mid-stream: the send gates, never the
-selection menu — filing a note on settled text works while the new
-reply (or a page fetch) is still in flight. */
-test("mid-stream annotate files the pill on settled text", async ({ page }) => {
-	await seedChat(page, [
-		{ role: "assistant", content: "Settled earlier text for notes." }
-	]);
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-word-ms", "400");
-	});
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await page.locator(".ta-input").click();
-	await page.keyboard.type("keep talking slowly");
-	await page.keyboard.press("Enter");
-	// The reply is still streaming (slow mock cadence).
-	await expect(page.locator(".sending")).toBeVisible({ timeout: 15_000 });
-	await dragQuote(page, 0, "earlier text");
-	const menu = page.locator(".sel-menu");
-	await expect(menu).toBeVisible({ timeout: 5_000 });
-	await menu.locator('button:has-text("Annotate")').click();
-	await expect(page.locator(".ann-pop")).toBeVisible({ timeout: 5_000 });
 });

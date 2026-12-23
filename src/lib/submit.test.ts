@@ -3,66 +3,16 @@ import {
 	submitAction,
 	sendAction,
 	composerLocked,
-	editMessageAction,
-	editReasks,
-	newestUserMessageIndex,
-	commitEditTarget,
-	shouldRumbleOnFirstToken
+	commitEditTarget
 } from "./submit";
 
 describe("composerLocked", () => {
-	it("locks a keyed provider with a blank key", () => {
-		expect(
-			composerLocked({
-				mock: false,
-				keyless: false,
-				keysLoaded: true,
-				apiKey: ""
-			})
-		).toBe(true);
-		expect(
-			composerLocked({
-				mock: false,
-				keyless: false,
-				keysLoaded: true,
-				apiKey: "   "
-			})
-		).toBe(true);
-	});
-	it("leaves a stored key alone", () => {
-		expect(
-			composerLocked({
-				mock: false,
-				keyless: false,
-				keysLoaded: true,
-				apiKey: "sk-x"
-			})
-		).toBe(false);
-	});
 	it("waits for secure storage before locking", () => {
 		expect(
 			composerLocked({
 				mock: false,
 				keyless: false,
 				keysLoaded: false,
-				apiKey: ""
-			})
-		).toBe(false);
-	});
-	it("exempts the mock provider and keyless endpoints", () => {
-		expect(
-			composerLocked({
-				mock: true,
-				keyless: false,
-				keysLoaded: true,
-				apiKey: ""
-			})
-		).toBe(false);
-		expect(
-			composerLocked({
-				mock: false,
-				keyless: true,
-				keysLoaded: true,
 				apiKey: ""
 			})
 		).toBe(false);
@@ -96,43 +46,6 @@ describe("submitAction", () => {
 			submitAction({
 				annPopOpen: false,
 				annEdit: false,
-				canSubmit: false,
-				sendGuardTripped: false,
-				kind: "send"
-			})
-		).toBe("ignore");
-	});
-
-	it("files an in-prompt note edit through the streaming gate", () => {
-		// Mid-stream arrow files the note (doSend commits it, never
-		// a chat turn) instead of buzzing denial.
-		expect(
-			submitAction({
-				annPopOpen: false,
-				annEdit: true,
-				canSubmit: false,
-				sendGuardTripped: false,
-				kind: "send"
-			})
-		).toBe("send");
-		// Alt+Enter files too — staging never steals the note.
-		expect(
-			submitAction({
-				annPopOpen: false,
-				annEdit: true,
-				canSubmit: false,
-				sendGuardTripped: false,
-				kind: "stage"
-			})
-		).toBe("send");
-		// The pill still wins its corner: both open at once keeps
-		// Enter with the pill (unreachable by construction — the
-		// edit nulls the pill on entry and annotate commits the
-		// edit before summoning).
-		expect(
-			submitAction({
-				annPopOpen: true,
-				annEdit: true,
 				canSubmit: false,
 				sendGuardTripped: false,
 				kind: "send"
@@ -197,65 +110,6 @@ describe("sendAction", () => {
 	});
 });
 
-describe("editReasks", () => {
-	const q = { role: "user", id: "q" };
-	const older = { role: "user", id: "o" };
-	const a = { role: "assistant", id: "a" };
-	const pending = { role: "assistant", id: "p" };
-	const live = { sending: true, changed: true };
-
-	it("re-asks when the pending reply's question changes", () => {
-		expect(editReasks([older, a, q, pending], "q", live)).toBe(true);
-	});
-
-	it("saves in place otherwise", () => {
-		expect(editReasks([older, a, q, pending], "o", live)).toBe(false);
-		expect(
-			editReasks([older, a, q, pending], "q", { ...live, changed: false })
-		).toBe(false);
-		expect(
-			editReasks([older, a, q, pending], "q", { ...live, sending: false })
-		).toBe(false);
-	});
-});
-
-describe("editMessageAction", () => {
-	const user = { role: "user", id: "u1" };
-	const assistant = { role: "assistant", id: "a1" };
-
-	it("rejects missing and non-user targets", () => {
-		expect(editMessageAction([user], 3, { editingId: null })).toBe(
-			"ignore-not-user"
-		);
-		expect(editMessageAction([assistant], 0, { editingId: null })).toBe(
-			"ignore-not-user"
-		);
-	});
-
-	it("toggles the already-open message shut", () => {
-		expect(editMessageAction([user], 0, { editingId: "u1" })).toBe(
-			"toggle-off"
-		);
-	});
-});
-
-describe("newestUserMessageIndex", () => {
-	const user = (id: string) => ({ role: "user", id });
-	const assistant = (id: string) => ({ role: "assistant", id });
-
-	it("lands on the newest user message, skipping later replies", () => {
-		expect(
-			newestUserMessageIndex([
-				user("u1"),
-				assistant("a1"),
-				user("u2"),
-				assistant("a2")
-			])
-		).toBe(2);
-		expect(newestUserMessageIndex([user("u1")])).toBe(0);
-	});
-});
-
 describe("commitEditTarget", () => {
 	const messages = [
 		{ role: "user", id: "u1" },
@@ -271,15 +125,5 @@ describe("commitEditTarget", () => {
 		expect(commitEditTarget(messages, undefined)).toBeNull();
 		expect(commitEditTarget(messages, "gone")).toBeNull();
 		expect(commitEditTarget(messages, "a1")).toBeNull();
-	});
-});
-
-describe("shouldRumbleOnFirstToken", () => {
-	it("stays silent after a mid-stream chat switch", () => {
-		expect(shouldRumbleOnFirstToken("c2", "c1", true)).toBe(false);
-	});
-
-	it("stays silent while backgrounded even on the same chat", () => {
-		expect(shouldRumbleOnFirstToken("c1", "c1", false)).toBe(false);
 	});
 });

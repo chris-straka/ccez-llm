@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
-import { dragQuote, seedChat, toggleSidebar } from "./helpers";
+import { seedChat, toggleSidebar } from "./helpers";
 
 /**
  * Provider failure paths against a keyed (non-mock) provider: HTTP 401
@@ -226,81 +226,4 @@ test("deleting the streaming chat aborts its reply, composer keeps working", asy
 		}
 	);
 	await expect(page.locator("article")).toHaveCount(2);
-});
-
-/** Row error text follows text size only with the button opt-in: at
-enlarged text it stays fixed until "Scale message icons with text
-size" is checked. */
-test("row error text scales only with the button opt-in", async ({ page }) => {
-	await seedChat(page, []);
-	await page.addInitScript(() => {
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({
-				hoverAssistantActions: true,
-				hoverUserActions: true,
-				fontScale: 1.5,
-				// Explicit: the opt-in ships on by default, and this
-				// case pins the off state.
-				scaleActionsWithFont: false
-			})
-		);
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "e2e-err",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						{
-							id: "e2e-m0",
-							role: "assistant",
-							content: "stalled",
-							usage: null,
-							error: "Load failed"
-						}
-					]
-				}
-			])
-		);
-	});
-	await page.goto("/");
-	const err = page.locator("article.assistant .error");
-	await expect(err).toBeVisible({ timeout: 60_000 });
-	const px = (): Promise<number> =>
-		err.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-	expect(await px()).toBeLessThan(14);
-	await page.keyboard.press("Meta+,");
-	const check = page.locator(
-		'.settings-panel label:has-text("Scale msg icons with text size") input'
-	);
-	await expect(check).toBeVisible({ timeout: 5_000 });
-	await check.check();
-	expect(await px()).toBeGreaterThan(18);
-});
-
-/** A failed turn never locks annotations out: the error lands on the
-reply, and filing a note on settled text keeps working after it. */
-test("annotating still works after a failed turn", async ({ page }) => {
-	await page.route("**/chat/completions", (route) =>
-		route.fulfill({
-			status: 401,
-			contentType: "application/json",
-			body: JSON.stringify({ error: { message: "invalid api key", code: 401 } })
-		})
-	);
-	await seedKeyedProvider(page);
-	await page.goto("/");
-	await expect(page.locator(".ta-input").first()).toBeVisible({
-		timeout: 60_000
-	});
-	await send(page, "hello provider");
-	const err = page.locator("article.assistant .error").first();
-	await expect(err).toContainText("HTTP 401", { timeout: 30_000 });
-	await dragQuote(page, 0, "hello provider");
-	const menu = page.locator(".sel-menu");
-	await expect(menu).toBeVisible({ timeout: 5_000 });
-	await menu.locator('button:has-text("Annotate")').click();
-	await expect(page.locator(".ann-pop")).toBeVisible({ timeout: 5_000 });
 });

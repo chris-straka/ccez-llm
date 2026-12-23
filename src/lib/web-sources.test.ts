@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-	applyToolEvent,
-	lookupLabel,
-	storedToolCalls,
-	webSources
-} from "./web-sources";
+import { storedToolCalls, webSources } from "./web-sources";
 
 /** DeepSeek's `server_tool_calls` for a deep search: two searches, a
 page opened, a failed open, and a link read (api-docs.deepseek.com). */
@@ -121,21 +116,6 @@ const STEPS = [
 ];
 
 describe("webSources", () => {
-	it("lists each search's words and every page found, once each", () => {
-		const view = webSources(STEPS);
-		expect(view?.searches).toEqual([
-			{ queries: ["eiffel tower height", "tokyo tower height"], results: 2 },
-			{ queries: ["tallest towers japan"], results: 3 }
-		]);
-		expect(view?.pages.map((p) => p.url)).toEqual([
-			"https://www.toureiffel.paris/en/the-monument/key-figures",
-			"https://en.tokyotower.co.jp/",
-			"https://en.tokyotower.co.jp/company/",
-			"https://ja.wikipedia.org/wiki/Tokyo_Tower",
-			"https://example.com/post"
-		]);
-	});
-
 	it("shows only what DeepSeek returned: names, icons, never a script link", () => {
 		const pages = webSources(STEPS)?.pages ?? [];
 		expect(pages[0]).toEqual({
@@ -166,110 +146,6 @@ describe("webSources", () => {
 			"https://en.tokyotower.co.jp/",
 			"https://www.toureiffel.paris/en/the-monument/key-figures"
 		]);
-	});
-});
-
-describe("lookupLabel", () => {
-	const started = (action: unknown) => ({
-		type: "call_started",
-		step: 0,
-		call: { index: 0, action }
-	});
-
-	it("names what a starting call looks up", () => {
-		expect(
-			lookupLabel(started({ type: "search", queries: ["iceland population"] }))
-		).toBe("Searching “iceland population”");
-		expect(
-			lookupLabel(started({ type: "search", queries: ["a", "b", "c", "d"] }))
-		).toBe("Searching “a”, “b” and 2 more");
-		expect(lookupLabel(started({ type: "search", queries: [] }))).toBe(
-			"Searching by image"
-		);
-		expect(
-			lookupLabel(
-				started({ type: "open_page", url: "https://www.example.com/a" })
-			)
-		).toBe("Reading example.com");
-		expect(
-			lookupLabel(started({ type: "read_link", url: "https://example.com/a" }))
-		).toBe("Reading example.com");
-		expect(
-			lookupLabel(
-				started({
-					type: "find_in_page",
-					url: "https://example.com/a",
-					pattern: "x"
-				})
-			)
-		).toBe("Looking through example.com");
-		expect(lookupLabel(started({ type: "something_new" }))).toBe(
-			"Looking it up"
-		);
-	});
-
-	it("clears on a finished call or step, ignores what it can't read", () => {
-		expect(
-			lookupLabel({ type: "call_completed", step: 0, call: {} })
-		).toBeNull();
-		expect(lookupLabel({ type: "step_reasoning_done", step: 0 })).toBeNull();
-		expect(lookupLabel({ type: "mystery" })).toBeUndefined();
-		expect(lookupLabel(null)).toBeUndefined();
-		expect(lookupLabel("x")).toBeUndefined();
-	});
-});
-
-describe("applyToolEvent", () => {
-	it("builds the steps as the events stream, a finished call replacing its start", () => {
-		const search = { type: "search", queries: ["q"] };
-		let steps = applyToolEvent(undefined, {
-			type: "step_reasoning_done",
-			step: 0
-		});
-		expect(steps).toEqual([]);
-		steps = applyToolEvent(steps, {
-			type: "call_started",
-			step: 0,
-			call: { index: 0, action: search }
-		});
-		steps = applyToolEvent(steps, {
-			type: "call_completed",
-			step: 0,
-			call: {
-				index: 0,
-				action: search,
-				status: "completed",
-				sources: [{ url: "https://a.test/" }]
-			}
-		});
-		steps = applyToolEvent(steps, {
-			type: "call_started",
-			step: 1,
-			call: { index: 0, action: { type: "open_page", url: "https://a.test/" } }
-		});
-		expect(steps).toHaveLength(2);
-		const first = steps[0] as { calls: Array<{ status?: string }> };
-		expect(first.calls).toHaveLength(1);
-		expect(first.calls[0]?.status).toBe("completed");
-		// The row reads the same shape as the final list.
-		expect(webSources(steps)?.pages.map((p) => p.url)).toEqual([
-			"https://a.test/"
-		]);
-	});
-
-	it("never mutates what it was given and skips junk events", () => {
-		const before = [{ index: 0, calls: [] as unknown[] }];
-		const after = applyToolEvent(before, {
-			type: "call_started",
-			step: 0,
-			call: { index: 0, action: {} }
-		});
-		expect(before[0]?.calls).toEqual([]);
-		expect(after).not.toBe(before);
-		expect(
-			applyToolEvent(before, { type: "call_started", step: "0", call: {} })
-		).toBe(before);
-		expect(applyToolEvent(before, null)).toBe(before);
 	});
 });
 

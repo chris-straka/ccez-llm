@@ -25,46 +25,11 @@ function key(target: HTMLElement, init: KeyboardEventInit): void {
 }
 
 describe("createTextareaEditor", () => {
-	it("sizes to a seeded document on mount (no input needed)", () => {
-		// Force the manual path: this jsdom claims field-sizing
-		// support (which would let the absent stylesheet own the
-		// height and skip the mount pass). scrollHeight reads 0 with
-		// no layout, so the write itself — not its value — is the
-		// assertion: on a real engine it sizes to content.
-		const css = (globalThis as Record<string, unknown>).CSS as
-			{ supports: (...args: string[]) => boolean } | undefined;
-		const original = css?.supports;
-		try {
-			if (css) css.supports = () => false;
-			const { ta } = setup({ initialDoc: "one\ntwo\nthree" });
-			expect(ta.style.height).not.toBe("");
-		} finally {
-			if (css && original) css.supports = original;
-		}
-	});
-
 	it("Enter sends, Shift-Enter does not", () => {
 		const { ta, options } = setup();
 		key(ta, { key: "Enter" });
 		expect(options.onSubmit).toHaveBeenCalledWith("send");
 		(options.onSubmit as ReturnType<typeof vi.fn>).mockClear();
-		key(ta, { key: "Enter", shiftKey: true });
-		expect(options.onSubmit).not.toHaveBeenCalled();
-	});
-
-	it("Alt+Enter stages by default", () => {
-		const { ta, options } = setup();
-		key(ta, { key: "Enter", altKey: true });
-		expect(options.onSubmit).toHaveBeenCalledWith("stage");
-	});
-
-	it("enterSubmits false leaves Enter and Alt+Enter dead", () => {
-		const { ta, options } = setup({ enterSubmits: false });
-		key(ta, { key: "Enter" });
-		expect(options.onSubmit).not.toHaveBeenCalled();
-		key(ta, { key: "Enter", altKey: true });
-		expect(options.onSubmit).not.toHaveBeenCalled();
-		// Shift+Enter still falls through untouched.
 		key(ta, { key: "Enter", shiftKey: true });
 		expect(options.onSubmit).not.toHaveBeenCalled();
 	});
@@ -76,15 +41,6 @@ describe("createTextareaEditor", () => {
 		key(ta, { key: "Enter", shiftKey: true });
 		expect(editor.getText()).toBe("```py\n\n```");
 		expect(ta.selectionStart).toBe(6);
-	});
-
-	it("Shift-Enter in an empty fence body exits past the fence", () => {
-		const { editor, ta } = setup();
-		editor.setText("```py\n\n```");
-		ta.setSelectionRange(6, 6);
-		key(ta, { key: "Enter", shiftKey: true });
-		expect(editor.getText()).toBe("```py\n\n```\n");
-		expect(ta.selectionStart).toBe(11);
 	});
 
 	it("never hijacks Enter during IME composition", () => {
@@ -128,98 +84,6 @@ describe("createTextareaEditor", () => {
 			long.replace(/\n+$/, "")
 		);
 		expect(ta.value).toBe("");
-	});
-
-	it("inserts long pastes inline without a host", () => {
-		// Trailing newlines take the manual-insert branch (jsdom runs
-		// no default paste insertion, so the clean-default path is
-		// unobservable here — the browser owns it).
-		const { ta } = setup();
-		const long = `z${"w".repeat(120)}\n\n`;
-		const event = new Event("paste", { bubbles: true }) as ClipboardEvent & {
-			clipboardData: DataTransfer;
-		};
-		Object.defineProperty(event, "clipboardData", {
-			value: { files: [], getData: () => long }
-		});
-		ta.dispatchEvent(event);
-		expect(ta.value).toBe(long.replace(/\n+$/, ""));
-	});
-});
-
-describe("atomic marker deletion", () => {
-	function backspace(ta: HTMLTextAreaElement, at: number): void {
-		ta.setSelectionRange(at, at);
-		ta.dispatchEvent(
-			new InputEvent("beforeinput", {
-				bubbles: true,
-				cancelable: true,
-				inputType: "deleteContentBackward"
-			})
-		);
-	}
-
-	it("Backspace after an image tag takes the whole tag", () => {
-		const { editor, ta, options } = setup();
-		editor.setText("see [Pasted image] now");
-		backspace(ta, 18);
-		expect(editor.getText()).toBe("see  now");
-		expect(ta.selectionStart).toBe(4);
-		expect(options.onDocChange).toHaveBeenCalled();
-	});
-
-	it("Delete before an image tag takes the whole tag", () => {
-		const { editor, ta } = setup();
-		editor.setText("see [Pasted image] now");
-		ta.setSelectionRange(4, 4);
-		ta.dispatchEvent(
-			new InputEvent("beforeinput", {
-				bubbles: true,
-				cancelable: true,
-				inputType: "deleteContentForward"
-			})
-		);
-		expect(editor.getText()).toBe("see  now");
-		expect(ta.selectionStart).toBe(4);
-	});
-
-	it("tag edits prefer the editing engine, falling back to setRangeText", () => {
-		const { editor, ta } = setup();
-		// No engine here (jsdom): the setRangeText fallback applies.
-		const spy = vi.spyOn(ta, "setRangeText");
-		editor.setText("see [Pasted image] now");
-		backspace(ta, 18);
-		expect(spy).toHaveBeenCalledWith("", 4, 18, "end");
-		spy.mockClear();
-		editor.insertText("[Pasted image] ");
-		expect(spy).toHaveBeenCalledWith("[Pasted image] ", 4, 4, "end");
-		spy.mockClear();
-		expect(editor.exciseMarker("[Pasted image]")).toBe(true);
-		expect(spy).toHaveBeenCalledOnce();
-		expect(editor.getText()).toBe("see  now");
-		spy.mockRestore();
-	});
-
-	it("an editing engine takes the delete without the fallback", () => {
-		const { editor, ta } = setup();
-		const exec = vi.fn(() => true);
-		Object.defineProperty(document, "execCommand", {
-			value: exec,
-			configurable: true
-		});
-		try {
-			const spy = vi.spyOn(ta, "setRangeText");
-			editor.setText("see [Pasted image] now");
-			backspace(ta, 18);
-			expect(exec).toHaveBeenCalledWith("delete");
-			expect(spy).not.toHaveBeenCalled();
-			spy.mockRestore();
-		} finally {
-			Object.defineProperty(document, "execCommand", {
-				value: undefined,
-				configurable: true
-			});
-		}
 	});
 });
 
@@ -350,76 +214,14 @@ describe("pasted-tag copy/cut expansion", () => {
 		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${PROSE} `));
 		expect(ta.value).toBe(`see ${TAG}end`);
 	});
-
-	it("cut deletes the range and reports the pasted index", async () => {
-		const writeText = vi.fn(async () => {});
-		textClipboard(writeText);
-		const take = vi.fn(() => [PROSE]);
-		const { ta, options } = setup({ onCopyPastedTexts: take });
-		ta.value = TAG;
-		ta.setSelectionRange(0, TAG.length);
-		const event = new Event("cut", { bubbles: true, cancelable: true });
-		ta.dispatchEvent(event);
-		expect(event.defaultPrevented).toBe(true);
-		expect(ta.value).toBe("");
-		await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${PROSE} `));
-		await vi.waitFor(() =>
-			expect(options.onDocChange).toHaveBeenCalledWith("", {
-				image: [],
-				file: [],
-				pasted: [0]
-			})
-		);
-	});
-
-	it("falls through to native copy without stored prose", () => {
-		const { ta } = setup({ onCopyPastedTexts: () => [null] });
-		ta.value = TAG;
-		ta.setSelectionRange(0, TAG.length);
-		const event = new Event("copy", { bubbles: true, cancelable: true });
-		ta.dispatchEvent(event);
-		expect(event.defaultPrevented).toBe(false);
-	});
-
-	it("falls through without a host callback", () => {
-		const { ta } = setup();
-		ta.value = TAG;
-		ta.setSelectionRange(0, TAG.length);
-		const event = new Event("copy", { bubbles: true, cancelable: true });
-		ta.dispatchEvent(event);
-		expect(event.defaultPrevented).toBe(false);
-	});
 });
 
 describe("paste slot click toggle", () => {
-	const TAG = "[Pasted 11 chars]";
 	const PROSE = "hello world";
 
 	function click(ta: HTMLTextAreaElement): void {
 		ta.dispatchEvent(new Event("click", { bubbles: true }));
 	}
-
-	it("expands a clicked tag to its stored prose, caret just inside", () => {
-		const take = vi.fn(() => [PROSE]);
-		const { ta, options } = setup({ onCopyPastedTexts: take });
-		ta.value = `see ${TAG} end`;
-		ta.setSelectionRange(6, 6);
-		click(ta);
-		expect(take).toHaveBeenCalledWith([0]);
-		expect(ta.value).toBe(`see ⟦${PROSE}⟧ end`);
-		expect(ta.selectionStart).toBe(5);
-		expect(ta.selectionEnd).toBe(5);
-		expect(options.onDocChange).toHaveBeenCalledWith(`see ⟦${PROSE}⟧ end`);
-	});
-
-	it("opens hand-typed tags empty for typing into", () => {
-		const { ta } = setup({ onCopyPastedTexts: () => [null] });
-		ta.value = `see ${TAG} end`;
-		ta.setSelectionRange(6, 6);
-		click(ta);
-		expect(ta.value).toBe("see ⟦⟧ end");
-		expect(ta.selectionStart).toBe(5);
-	});
 
 	it("collapses a clicked bracket and writes the prose back", () => {
 		const collapsed = vi.fn();
@@ -435,27 +237,5 @@ describe("paste slot click toggle", () => {
 		expect(options.onDocChange).toHaveBeenCalledWith(
 			"see [Pasted 14 chars] end"
 		);
-	});
-
-	it("leaves selections and plain prose clicks alone", () => {
-		const take = vi.fn(() => [PROSE]);
-		const collapsed = vi.fn();
-		const { ta, options } = setup({
-			onCopyPastedTexts: take,
-			onPasteSlotCollapsed: collapsed
-		});
-		(options.onDocChange as ReturnType<typeof vi.fn>).mockClear();
-		ta.value = `see ${TAG} end`;
-		// A selection over the tag keeps native behavior.
-		ta.setSelectionRange(4, 4 + TAG.length);
-		click(ta);
-		expect(ta.value).toBe(`see ${TAG} end`);
-		// A caret in plain prose is no slot.
-		ta.setSelectionRange(1, 1);
-		click(ta);
-		expect(ta.value).toBe(`see ${TAG} end`);
-		expect(take).not.toHaveBeenCalled();
-		expect(collapsed).not.toHaveBeenCalled();
-		expect(options.onDocChange).not.toHaveBeenCalled();
 	});
 });

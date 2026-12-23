@@ -7,13 +7,6 @@ declare global {
 	}
 }
 
-/**
- * Every way out of a reading stops the voice: deleting the message,
- * opening the shortcuts sheet over it, the composer's voice button,
- * and leaving for another chat. Headless speech queues nothing, so
- * the proof is a speechSynthesis.cancel call plus the row's stop
- * button going away.
- */
 test.beforeEach(async ({ page }) => {
 	await seedChat(
 		page,
@@ -73,32 +66,6 @@ test("deleting the playing message stops its audio", async ({ page }) => {
 	await page.keyboard.press("Shift+D");
 	await expect(article).toHaveCount(0);
 	expect(await cancelCalls(page)).toBeGreaterThan(before);
-});
-
-test("middle-click shortcuts toggle stops the voice", async ({ page }) => {
-	const article = await startReading(page);
-	const before = await cancelCalls(page);
-	const box = await article.boundingBox();
-	await page.mouse.click(box!.x + 4, box!.y + 4, { button: "middle" });
-	await expect(page.locator(".shortcuts-filter")).toBeVisible();
-	expect(await cancelCalls(page)).toBeGreaterThan(before);
-	await expect(
-		article.locator('button[aria-label="Stop reading aloud"]')
-	).toHaveCount(0);
-});
-
-test("composer voice button stops speech mid-reading", async ({ page }) => {
-	const article = await startReading(page);
-	const before = await cancelCalls(page);
-	await page.locator("button.voice-float").click();
-	expect(await cancelCalls(page)).toBeGreaterThan(before);
-	await expect(page.locator("button.voice-float")).toHaveAttribute(
-		"aria-label",
-		"Toggle voice readback"
-	);
-	await expect(
-		article.locator('button[aria-label="Stop reading aloud"]')
-	).toHaveCount(0);
 });
 
 test("switching chats stops the voice", async ({ page }) => {

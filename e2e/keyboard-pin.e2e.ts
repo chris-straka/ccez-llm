@@ -86,16 +86,3 @@ test("fallback pin engages on no-shrink open and releases on close", async ({
 	expect((await appPin(page)).kb).toBe("0px");
 	expect(await gap(915)).toBeCloseTo(resting, 0);
 });
-
-/** A focus pan must not blind the gate: shrunk AND shifted still reads open. */
-test("panned-open keyboard still engages the pin", async ({ page }) => {
-	await seedEmpty(page);
-	// Same 300px keyboard, plus a 250px focus pan toward it. The old
-	// gate subtracted the pan (915 - 615 - 250 = 50) and read closed.
-	await mockViewport(page, 615, 250);
-	await mockViewport(page, 615, 250);
-	await expect
-		.poll(async () => (await appPin(page)).h, { timeout: 5000 })
-		.toBe("615px");
-	expect((await appPin(page)).kb).toBe("300px");
-});

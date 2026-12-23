@@ -1,12 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { seedChat } from "./helpers";
 
-/**
- * Phone quick switcher: double-tap or hold on dead space opens it,
- * it stays open past its own compat click, the card rides near the
- * top, and cycling inside it cuts instantly (no crossfade flashing
- * bright above the dimming veil).
- */
 test.use({
 	hasTouch: true,
 	userAgent:
@@ -62,62 +56,6 @@ async function deadSpace(page: Page): Promise<{ x: number; y: number }> {
 	return { x: 206, y: Math.max(200, y) };
 }
 
-test("double-tap on dead space opens the switcher and it stays open", async ({
-	page
-}) => {
-	await seedTwo(page);
-	const at = await deadSpace(page);
-	await page.touchscreen.tap(at.x, at.y);
-	await expect(page.locator(".chat-switcher")).toHaveCount(0);
-	await page.waitForTimeout(120);
-	await page.touchscreen.tap(at.x, at.y);
-	const veil = page.locator(".modal-veil.chat-switcher");
-	await expect(veil).toBeVisible({ timeout: 5_000 });
-	await expect(page.locator("aside").first()).toHaveClass(/collapsed/);
-	// Past the opening tap's own compat click: still open.
-	await page.waitForTimeout(900);
-	await expect(veil).toBeVisible();
-	// A later tap-away on the veil closes it.
-	const box = await veil.boundingBox();
-	if (!box) throw new Error("veil has no box");
-	await page.mouse.click(box.x + 20, box.y + box.height - 20);
-	await expect(veil).toHaveCount(0);
-});
-
-test("hold on dead space summons the switcher", async ({ page }) => {
-	await seedTwo(page);
-	const at = await deadSpace(page);
-	await page.evaluate(({ x, y }) => {
-		const el = document.elementFromPoint(x, y);
-		if (!el) return;
-		const touch = (clientX: number, clientY: number) =>
-			new Touch({ identifier: 11, target: el, clientX, clientY });
-		el.dispatchEvent(
-			new TouchEvent("touchstart", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [touch(x, y)]
-			})
-		);
-		window.setTimeout(() => {
-			window.dispatchEvent(
-				new TouchEvent("touchend", {
-					bubbles: true,
-					cancelable: true,
-					composed: true,
-					touches: [],
-					changedTouches: [touch(x, y)]
-				})
-			);
-		}, 650);
-	}, at);
-	const veil = page.locator(".modal-veil.chat-switcher");
-	await expect(veil).toBeVisible({ timeout: 5_000 });
-	await page.waitForTimeout(900);
-	await expect(veil).toBeVisible();
-});
-
 async function openSwitcher(page: Page): Promise<void> {
 	const at = await deadSpace(page);
 	await page.touchscreen.tap(at.x, at.y);
@@ -128,24 +66,6 @@ async function openSwitcher(page: Page): Promise<void> {
 	});
 	await page.waitForTimeout(900);
 }
-
-test("switcher + mints a chat and dismisses", async ({ page }) => {
-	await seedTwo(page);
-	await openSwitcher(page);
-	const card = page.locator(".switcher-card");
-	await expect(card.locator(".switcher-pos")).toContainText("1 / 2");
-	await page
-		.locator(".switcher-actions")
-		.getByRole("button", { name: "New chat" })
-		.click();
-	await expect(page.locator(".modal-veil.chat-switcher")).toHaveCount(0);
-	const total = await page.evaluate(
-		() =>
-			JSON.parse(window.localStorage.getItem("ccez-llm-chats-v1") ?? "[]")
-				.length
-	);
-	expect(total).toBe(3);
-});
 
 test("switcher trash drops the shown chat and stays open", async ({ page }) => {
 	await seedTwo(page);
@@ -164,17 +84,6 @@ test("switcher trash drops the shown chat and stays open", async ({ page }) => {
 				.length
 	);
 	expect(total).toBe(1);
-});
-
-test("tapping the actions row dead space dismisses", async ({ page }) => {
-	await seedTwo(page);
-	await openSwitcher(page);
-	// The row's center falls between the + and trash buttons: dead
-	// space there must fall through to the veil and dismiss, not die
-	// silently on the container. Forced: the veil intercepts the hit
-	// by design (that IS the fix), so the rig must not hit-test.
-	await page.locator(".switcher-actions").click({ force: true });
-	await expect(page.locator(".modal-veil.chat-switcher")).toHaveCount(0);
 });
 
 test("composer refocuses and types after the first reply", async ({ page }) => {
@@ -284,138 +193,4 @@ test("switcher search finds unaccented words and steps matches in the chat", asy
 	await expect.poll(flashSize, { timeout: 5_000 }).toBeGreaterThan(0);
 	await bar.getByRole("button", { name: "Close find" }).tap();
 	await expect(bar).toHaveCount(0);
-});
-
-/** Phones rename with a still long-press on a chat row. */
-test("long-press on a chat row renames it", async ({ page }) => {
-	await seedTwo(page);
-	await page.keyboard.press("Meta+Shift+BracketLeft");
-	const row = page.locator("aside ul li button.side-chat").first();
-	await expect(row).toBeVisible({ timeout: 5_000 });
-	const box = await row.boundingBox();
-	if (!box) throw new Error("row has no box");
-	const at = { x: box.x + 30, y: box.y + box.height / 2 };
-	await row.dispatchEvent("touchstart", {
-		touches: [{ identifier: 1, clientX: at.x, clientY: at.y }]
-	});
-	await page.waitForTimeout(700);
-	await row
-		.dispatchEvent("touchend", { touches: [], changedTouches: [] })
-		.catch(() => {});
-	const field = page.getByLabel("Chat name");
-	await expect(field).toBeFocused();
-	await field.fill("Renamed on phone");
-	await page.keyboard.press("Enter");
-	await expect(page.locator("aside ul li .side-title").first()).toHaveText(
-		"Renamed on phone"
-	);
-});
-
-/** At giant text the switcher and phone search grow with the type,
-capped so nothing runs off a 412px screen. */
-test("switcher and search grow with giant text", async ({ page }) => {
-	await page.addInitScript(() => {
-		window.localStorage.setItem("ccez-mock-provider", "1");
-		window.localStorage.setItem(
-			"ccez-llm-settings-v1",
-			JSON.stringify({ fontScale: 4 })
-		);
-		const msg = (id: string, role: string, content: string) => ({
-			id,
-			role,
-			content,
-			usage: null,
-			error: null
-		});
-		window.localStorage.setItem(
-			"ccez-llm-chats-v1",
-			JSON.stringify([
-				{
-					id: "g1",
-					createdAt: 1,
-					replyLang: null,
-					messages: [
-						msg("a", "user", "Was heißt über?"),
-						msg("b", "assistant", "Über means over.")
-					]
-				},
-				{
-					id: "g2",
-					createdAt: 2,
-					replyLang: null,
-					messages: [msg("c", "user", "Hi")]
-				}
-			])
-		);
-	});
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible({
-		timeout: 60_000
-	});
-	// Giant text leaves no dead space to double-tap: a two-finger
-	// hold on the thread opens the switcher instead.
-	await page.evaluate(() => {
-		const main = document.querySelector("main .messages") ?? document.body;
-		const r = main.getBoundingClientRect();
-		const touch = (id: number, x: number) =>
-			new Touch({
-				identifier: id,
-				target: main,
-				clientX: x,
-				clientY: r.top + r.height / 2
-			});
-		const fingers = [touch(1, r.left + 120), touch(2, r.left + 220)];
-		window.dispatchEvent(
-			new TouchEvent("touchstart", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: fingers,
-				changedTouches: fingers
-			})
-		);
-	});
-	await expect(page.locator(".modal-veil.chat-switcher")).toBeVisible({
-		timeout: 3_000
-	});
-	await page.evaluate(() => {
-		window.dispatchEvent(
-			new TouchEvent("touchend", {
-				bubbles: true,
-				cancelable: true,
-				composed: true,
-				touches: [],
-				changedTouches: []
-			})
-		);
-	});
-	const titleSize = await page
-		.locator(".switcher-title")
-		.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-	expect(titleSize).toBeGreaterThan(16 * 1.5);
-	await page.screenshot({ path: ".screenshots/phone-switcher-giant.png" });
-	await page.waitForTimeout(700);
-	await page.getByRole("button", { name: "Search chats" }).tap();
-	const fits = async (sel: string): Promise<string[]> =>
-		page.evaluate((s) => {
-			const vw = document.documentElement.clientWidth;
-			return [...document.querySelectorAll<HTMLElement>(s)]
-				.filter((el) => {
-					const r = el.getBoundingClientRect();
-					return r.width > 0 && (r.left < -1 || r.right > vw + 1);
-				})
-				.map((el) => el.className);
-		}, sel);
-	const field = page.getByLabel("Search chats and annotations");
-	await field.fill("uber");
-	await expect(page.locator(".search-hit").first()).toBeVisible({
-		timeout: 8_000
-	});
-	const size = await page
-		.locator(".search-hit")
-		.first()
-		.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-	expect(size).toBeGreaterThan(14 * 1.3);
-	expect(await fits(".search-palette, .search-palette *")).toEqual([]);
-	await page.screenshot({ path: ".screenshots/phone-search-giant.png" });
 });

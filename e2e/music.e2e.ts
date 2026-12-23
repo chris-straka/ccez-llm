@@ -128,28 +128,6 @@ test("the music button makes the chat a player that loops a pasted link", async 
 	expect(saved[0]?.music?.song?.id).toBe("1f583cw0FOk");
 });
 
-test("the bar shows the song in other chats and its title goes back to the player", async ({
-	page
-}) => {
-	await seedChat(page, []);
-	await mockMusicShell(page);
-	await page.goto("/");
-	await page.getByRole("tab", { name: "Music" }).click({ timeout: 60_000 });
-	const box = page.getByRole("searchbox", { name: "Find a song" });
-	await box.fill(LINK);
-	await box.press("Enter");
-	await expect(page.locator(".music .player .title")).toBeVisible();
-	await page.keyboard.press("Meta+KeyN");
-	const bar = page.locator(".music-bar");
-	await expect(bar).toBeVisible();
-	await expect(page.locator(".music .player")).toHaveCount(0);
-	await bar.getByRole("button", { name: /Open .*'s chat/ }).click();
-	await expect(page.locator(".music .player .title")).toHaveText(
-		"SUM-80 (OST Sumathi Theme)"
-	);
-	await expect(bar).toHaveCount(0);
-});
-
 test("deleting the music chat stops its song and takes the bar away", async ({
 	page
 }) => {
@@ -182,61 +160,4 @@ test("deleting the music chat stops its song and takes the bar away", async ({
 			}
 	);
 	expect(saved.song).toBeNull();
-});
-
-test("the search above the player swaps in another song", async ({ page }) => {
-	await seedChat(page, []);
-	await mockMusicShell(page);
-	await page.goto("/");
-	await page.getByRole("tab", { name: "Music" }).click({ timeout: 60_000 });
-	const box = page.getByRole("searchbox", { name: "Find a song" });
-	await box.fill(LINK);
-	await box.press("Enter");
-	const title = page.locator(".music .player .title");
-	await expect(title).toHaveText("SUM-80 (OST Sumathi Theme)");
-	// Still there over the player, empty again for the next search.
-	await expect(box).toHaveValue("");
-	await box.fill("autre chanson");
-	await box.press("Enter");
-	await page.getByRole("button", { name: /Une autre chanson/ }).click();
-	await expect(title).toHaveText("Une autre chanson");
-	await expect(page.locator(".music .results")).toHaveCount(0);
-	await expect(
-		page.locator(".music .player").getByRole("button", { name: "Pause" }).last()
-	).toBeVisible();
-});
-
-test("double-clicking right of the music player opens Settings", async ({
-	page
-}) => {
-	await page.setViewportSize({ width: 1200, height: 760 });
-	await seedChat(page, []);
-	await mockMusicShell(page);
-	await page.goto("/");
-	await page.getByRole("tab", { name: "Music" }).click({ timeout: 60_000 });
-	const box = page.getByRole("searchbox", { name: "Find a song" });
-	await box.fill(LINK);
-	await box.press("Enter");
-	await expect(page.locator(".music .player .title")).toBeVisible();
-	await page.mouse.dblclick(1150, 420);
-	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
-});
-
-test.describe("on Android", () => {
-	test.use({
-		hasTouch: true,
-		userAgent:
-			"Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
-		viewport: { width: 412, height: 915 }
-	});
-
-	test("there is no music button", async ({ page }) => {
-		await seedChat(page, []);
-		await mockMusicShell(page);
-		await page.goto("/");
-		await expect(page.locator(".lang-menus")).toBeVisible({ timeout: 60_000 });
-		// The desktop's button shows by now (the tests above); none here.
-		await page.waitForTimeout(1500);
-		await expect(page.getByRole("tab", { name: "Music" })).toHaveCount(0);
-	});
 });

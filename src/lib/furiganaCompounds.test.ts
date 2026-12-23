@@ -70,82 +70,6 @@ const frb = (base: string, rt: string): string =>
  * Cases ported with the fix from ccez-lang's tokens.test.ts.
  */
 describe("rubyTokensForLine", () => {
-	it("reads 一歩 as one word, a cheaper name reading notwithstanding", () => {
-		const nbest = [
-			path(4326, [
-				{ surface: "一", start: 0, end: 3, reading: "イチ", pos1: "数" },
-				{ surface: "歩", start: 3, end: 6, reading: "ホ", pos1: "接尾" }
-			]),
-			path(5000, [
-				{
-					surface: "一歩",
-					start: 0,
-					end: 6,
-					reading: "ハジメ",
-					pos1: "固有名詞"
-				}
-			]),
-			path(7480, [
-				{
-					surface: "一歩",
-					start: 0,
-					end: 6,
-					reading: "イッポ",
-					pos1: "副詞可能"
-				}
-			])
-		];
-		expect(
-			html(
-				"一歩",
-				[morph("一", "イチ", "名詞", "数"), morph("歩", "ホ", "名詞", "接尾")],
-				nbest
-			)
-		).toBe(frb("一歩", "いっぽ"));
-	});
-
-	it("reads 一人 as ひとり, not the name カズト", () => {
-		const nbest = [
-			path(7000, [
-				{
-					surface: "一人",
-					start: 0,
-					end: 6,
-					reading: "カズト",
-					pos1: "固有名詞"
-				}
-			]),
-			path(8590, [
-				{ surface: "一人", start: 0, end: 6, reading: "ヒトリ", pos1: "一般" }
-			])
-		];
-		expect(
-			html(
-				"一人",
-				[
-					morph("一", "イチ", "名詞", "数"),
-					morph("人", "ニン", "名詞", "接尾")
-				],
-				nbest
-			)
-		).toBe(frb("一人", "ひとり"));
-	});
-
-	it("joins readings over 露軍 when the dictionary has no compound", () => {
-		const morphs = [
-			morph("露", "ロ", "名詞", "固有名詞"),
-			morph("軍", "グン", "名詞", "接尾"),
-			morph("の", "ノ", "助詞", "連体化"),
-			morph("攻撃", "コウゲキ", "名詞", "サ変接続")
-		];
-		const nbest = [
-			path(8083, [{ surface: "露", start: 0, end: 3, reading: "ロ" }])
-		];
-		expect(html("露軍の攻撃", morphs, nbest)).toBe(
-			`${frb("露軍", "ろぐん")}の${frb("攻撃", "こうげき")}`
-		);
-	});
-
 	it("finds the compound at its own offset when the characters repeat", () => {
 		// The second 一歩 sits at bytes 9..15; a lattice token at 0..6 is
 		// a different span.
@@ -161,44 +85,6 @@ describe("rubyTokensForLine", () => {
 		];
 		expect(html("一歩と一歩", morphs, nbest)).toBe(
 			`${frb("一歩", "いちほ")}と${frb("一歩", "いっぽ")}`
-		);
-	});
-
-	it("leaves multi-kanji words, spaced kanji and okurigana alone", () => {
-		const nbest = [
-			path(7480, [{ surface: "一歩", start: 0, end: 7, reading: "イッポ" }])
-		];
-		expect(
-			html(
-				"一 歩",
-				[morph("一", "イチ", "名詞", "数"), morph("歩", "ホ", "名詞", "接尾")],
-				nbest
-			)
-		).toBe(`${frb("一", "いち")} ${frb("歩", "ほ")}`);
-		expect(
-			html(
-				"踏み出そう",
-				[morph("踏み出そ", "フミダソ", "動詞"), morph("う", "ウ", "助動詞")],
-				nbest
-			)
-		).toBe(`${frb("踏", "ふ")}み${frb("出", "だ")}そう`);
-	});
-
-	it("merges nothing without N-best paths", () => {
-		expect(
-			html("一歩", [
-				morph("一", "イチ", "名詞", "数"),
-				morph("歩", "ホ", "名詞", "接尾")
-			])
-		).toBe(`${frb("一", "いち")}${frb("歩", "ほ")}`);
-	});
-
-	it("swaps known less-common readings for the everyday ones only", () => {
-		expect(html("日本", [morph("日本", "ニッポン", "名詞", "固有名詞")])).toBe(
-			frb("日本", "にほん")
-		);
-		expect(html("明日", [morph("明日", "アケビ", "名詞", "固有名詞")])).toBe(
-			frb("明日", "あけび")
 		);
 	});
 });

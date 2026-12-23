@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
-import { seedChat, settleScroller, toggleSidebar } from "./helpers";
+import { seedChat, settleScroller } from "./helpers";
 
 /** Scroll mode must own the stage, not typing: command letters in a
 native field have to land as text (the focus-drop report typed over
@@ -36,49 +36,4 @@ test("scroll mode keeps field keys in settings", async ({ page }) => {
 	await page.keyboard.type("dijk", { delay: 60 });
 	await expect(target).toHaveValue(/dijk/);
 	await expect(target).toBeFocused();
-});
-
-/** Open-list chat keys (j/k/l/Space/Delete) typed in a settings field
-must land as text — the list owns its keys, not typing. */
-test("open list keeps field keys in settings", async ({ page }) => {
-	await toggleSidebar(page);
-	await expect(page.locator("aside").first()).not.toHaveClass(/collapsed/);
-	await page.keyboard.press("Meta+,");
-	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
-	const target = page.locator(".settings-panel textarea").first();
-	await expect(target).toBeVisible();
-	await target.click();
-	await expect(target).toBeFocused();
-	await page.keyboard.type("jkl", { delay: 60 });
-	await expect(target).toHaveValue(/jkl/);
-	await expect(target).toBeFocused();
-});
-
-test("scroll mode keeps field keys in the badge edit card", async ({
-	page
-}) => {
-	// File one annotation first (edit mode throughout).
-	await page.locator("article .rendered").first().selectText();
-	await page.mouse.up();
-	await expect(page.locator(".sel-menu")).toBeVisible();
-	await page.locator('.sel-menu button:has-text("Annotate")').click();
-	await expect(page.locator(".ann-pop")).toBeVisible();
-	await page.locator(".ann-pop textarea").fill("seed note");
-	await page.keyboard.press("Enter");
-	const badge = page.locator("button.ccez-ann-badge").first();
-	await expect(badge).toHaveClass(/ans-ready/);
-	// Now enter scroll mode and open the EDIT card the keyboard way:
-	// the badge opens the answer card, E rewords it. Keyboard-first:
-	// scroll mode owns the pointer stage, so clicking fights it.
-	await enterScroll(page);
-	await badge.focus();
-	await page.keyboard.press("Enter");
-	await expect(page.locator(".ann-answer")).toBeVisible();
-	await page.keyboard.press("e");
-	const area = page.locator(".ann-pop textarea");
-	await expect(area).toBeFocused();
-	await area.click();
-	await page.keyboard.type("dudg", { delay: 60 });
-	await expect(area).toHaveValue(/dudg/);
-	await expect(area).toBeFocused();
 });

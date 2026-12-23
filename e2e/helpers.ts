@@ -2,10 +2,6 @@ import { test, type Page } from "@playwright/test";
 
 /** Test-only window/element fields (replaces `as unknown` casts). */
 declare global {
-	interface Window {
-		voiceToastSeen: number;
-		voiceToastWatching: boolean;
-	}
 	interface Element {
 		__mark?: number;
 	}
@@ -141,21 +137,6 @@ export async function settleScroller(page: Page): Promise<void> {
 	});
 }
 
-/** Bounding boxes for every button in an assistant message's action row. */
-export async function rowBoxes(
-	page: Page,
-	article: string
-): Promise<
-	Array<{ x: number; y: number; width: number; height: number } | null>
-> {
-	const buttons = page.locator(`${article} .actions button`);
-	const count = await buttons.count();
-	const boxes = [];
-	for (let i = 0; i < count; i++)
-		boxes.push(await buttons.nth(i).boundingBox());
-	return boxes;
-}
-
 /** Rect of a quote's visible text inside one article's rendered body
 (badge chrome excluded so node offsets map onto visible text).
 `root` scopes the same walk at news headlines. */
@@ -263,39 +244,16 @@ export async function dragQuote(
 	await page.mouse.up();
 }
 
-/** Assert two box snapshots match within a pixel (no hover nudges). */
-export function expectBoxesStable(
-	before: Array<{ x: number; y: number; width: number; height: number } | null>,
-	after: Array<{ x: number; y: number; width: number; height: number } | null>
-): void {
-	if (before.length !== after.length) {
-		throw new Error(
-			`button count changed: ${before.length} -> ${after.length}`
-		);
-	}
-	for (let i = 0; i < before.length; i++) {
-		const a = before[i];
-		const b = after[i];
-		if (!a || !b) throw new Error(`button ${i} lost its box`);
-		for (const key of ["x", "y", "width", "height"] as const) {
-			if (Math.abs(a[key] - b[key]) > 1) {
-				throw new Error(`button ${i} moved: ${key} ${a[key]} -> ${b[key]}`);
-			}
-		}
-	}
-}
-
 /**
  * Drive a settings stepper (spinbutton) or slider to `value` the way
  * a keyboard user would: focus it, then arrow toward the target one
  * step at a time. Steppers only land on their ladder rungs, so pick a
- * rung. `rank` orders non-numeric ladders (the idle stepper).
+ * rung.
  */
 export async function setSettingValue(
 	page: Page,
 	name: string,
-	value: number,
-	rank: (v: number) => number = (v) => v
+	value: number
 ): Promise<void> {
 	const control = page.locator(`.settings-panel [aria-label="${name}"]`);
 	for (let i = 0; i < 300; i++) {
@@ -304,18 +262,7 @@ export async function setSettingValue(
 		// Refocus per press: an interface-size step re-lays out an
 		// open chat list, which takes focus back to its active row.
 		await control.focus();
-		await page.keyboard.press(
-			rank(now) < rank(value) ? "ArrowUp" : "ArrowDown"
-		);
+		await page.keyboard.press(now < value ? "ArrowUp" : "ArrowDown");
 	}
 	throw new Error(`${name} never reached ${value}`);
-}
-
-/** A settings control's current value (aria-valuenow). */
-export async function settingValue(page: Page, name: string): Promise<number> {
-	return Number(
-		await page
-			.locator(`.settings-panel [aria-label="${name}"]`)
-			.getAttribute("aria-valuenow")
-	);
 }

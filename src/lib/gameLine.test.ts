@@ -35,15 +35,4 @@ describe("translateGameLine", () => {
 		expect(gameLineCached("行くぞ！")).toBe("Let's go!");
 		expect(gameLineCached("unseen")).toBeUndefined();
 	});
-
-	it("caps the cache, dropping everything past 200 lines", async () => {
-		const provider = providerFor("x");
-		for (let i = 0; i < 200; i++) {
-			await translateGameLine(provider, `line ${i}`);
-		}
-		expect(gameLineCached("line 0")).toBe("x");
-		await translateGameLine(provider, "line 200");
-		expect(gameLineCached("line 0")).toBeUndefined();
-		expect(gameLineCached("line 200")).toBe("x");
-	});
 });

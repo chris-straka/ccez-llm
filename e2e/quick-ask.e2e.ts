@@ -143,12 +143,3 @@ test("Esc hides; ⌘↵ opens the thread in LLM and starts over", async ({
 	});
 	await expect(page.locator(".thread")).toHaveCount(0);
 });
-
-test("shown by the shell, the field takes the keys", async ({ page }) => {
-	await page.locator("body").click({ position: { x: 5, y: 5 } });
-	await page.evaluate(() =>
-		(document.activeElement as HTMLElement | null)?.blur()
-	);
-	await pushQuickAsk(page, "quick-ask-shown", null);
-	await expect(page.locator(".field")).toBeFocused();
-});

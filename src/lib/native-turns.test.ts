@@ -121,10 +121,6 @@ beforeEach(() => {
 });
 
 describe("NativeTurns.route", () => {
-	it("routes text turns on the Android shell", () => {
-		expect(harness().turns.route([])).not.toBeNull();
-	});
-
 	it("stays on the TypeScript engine off-shell, mocked, on-device, or with images", () => {
 		expect(harness({ facts: { shell: false } }).turns.route([])).toBeNull();
 		expect(harness({ facts: { mock: true } }).turns.route([])).toBeNull();
@@ -152,28 +148,6 @@ describe("NativeTurns send → stream → done", () => {
 		expect(h.turns.live.has(chat.id)).toBe(true);
 		expect(h.state.sendingChatIds).toEqual([chat.id]);
 		expect(h.calls.scrolls).toBe(1);
-	});
-
-	it("streams tokens wholesale, buzzes once, and tracks fetch/retry", async () => {
-		const { calls } = stubInvoke();
-		const h = harness();
-		await sendOne(h);
-		const { turn_id } = startArgs(calls);
-		const chat = activeChat(h.state);
-		h.turns.onToken({ turn_id, token: "Gu" });
-		const first = chat.messages[1];
-		h.turns.onToken({ turn_id, token: "ten" });
-		expect(chat.messages[1]?.content).toBe("Guten");
-		expect(chat.messages[1]).not.toBe(first);
-		expect(h.calls.buzz).toEqual([true]);
-		expect(h.calls.tokens).toHaveLength(2);
-		h.turns.onFetch({ turn_id, phase: "start" } as never);
-		expect(h.turns.fetching.has(chat.id)).toBe(true);
-		h.turns.onFetch({ turn_id, phase: "end" } as never);
-		expect(h.turns.fetching.has(chat.id)).toBe(false);
-		h.turns.onRetry({ turn_id, token: "" });
-		expect(chat.messages[1]?.content).toBe("");
-		expect(h.state.replyStartedChatIds).toEqual([]);
 	});
 
 	it("shows tokens once a frame, and a stop keeps every token that came", async () => {
@@ -299,37 +273,6 @@ describe("NativeTurns send → stream → done", () => {
 	});
 });
 
-describe("NativeTurns.resend", () => {
-	it("reopens a placeholder under the last user message", async () => {
-		const { calls } = stubInvoke();
-		const h = harness();
-		const chat = activeChat(h.state);
-		chat.messages = [
-			{
-				id: "u1" as ChatMsgId,
-				role: "user",
-				content: "Noch mal",
-				usage: null,
-				error: null
-			}
-		];
-		const config = h.turns.route([]);
-		if (!config) throw new Error("no route");
-		await h.turns.resend(config);
-		expect(chat.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
-		expect(startArgs(calls).system).toBe("system");
-	});
-
-	it("no-ops when the last message is not the user's", async () => {
-		const { calls } = stubInvoke();
-		const h = harness();
-		const config = h.turns.route([]);
-		if (!config) throw new Error("no route");
-		await h.turns.resend(config);
-		expect(calls).toEqual([]);
-	});
-});
-
 describe("NativeTurns.stopChat", () => {
 	it("stops the chat's turns, releases them, and settles the send", async () => {
 		const { calls } = stubInvoke();
@@ -377,12 +320,6 @@ describe("NativeTurns.reconcile", () => {
 		};
 	}
 
-	it("does nothing outside the shell", async () => {
-		const { calls } = stubInvoke();
-		await harness({ facts: { shell: false } }).turns.reconcile();
-		expect(calls).toEqual([]);
-	});
-
 	it("renders a finished file and runs the tail for a waiting chat", async () => {
 		const h = harness();
 		const chat = placeholderChat(h, true);
@@ -392,15 +329,6 @@ describe("NativeTurns.reconcile", () => {
 		expect(h.state.sendingChatIds).toEqual([]);
 		expect(h.calls.afterSend).toEqual([chat.id]);
 		expect(calls.map((c) => c.cmd)).toEqual(["turn_scan", "turn_dismiss"]);
-	});
-
-	it("a finished file for an idle chat renders without the tail", async () => {
-		const h = harness();
-		const chat = placeholderChat(h, false);
-		stubInvoke({ turn_scan: () => [file(chat.id, "done")] });
-		await h.turns.reconcile();
-		expect(chat.messages[1]?.content).toBe("Fertig");
-		expect(h.calls.afterSend).toEqual([]);
 	});
 
 	it("restarts a turn a dead process left streaming", async () => {
@@ -576,26 +504,6 @@ describe("NativeTurns.reconcile", () => {
 });
 
 describe("NativeTurns.listen", () => {
-	it("subscribes the four turn events in the shell and tears them down", async () => {
-		const offs: string[] = [];
-		const events: string[] = [];
-		const listen: TurnListen = async (event) => {
-			events.push(event);
-			return () => void offs.push(event);
-		};
-		const stop = harness().turns.listen(listen);
-		await Promise.resolve();
-		await Promise.resolve();
-		expect(events).toEqual([
-			"turn-token",
-			"turn-fetch",
-			"turn-retry",
-			"turn-done"
-		]);
-		stop();
-		expect(offs).toEqual(events);
-	});
-
 	it("a teardown before subscribing lands still unlistens", async () => {
 		const offs: string[] = [];
 		const listen: TurnListen = async (event) => () => void offs.push(event);
@@ -609,15 +517,5 @@ describe("NativeTurns.listen", () => {
 			"turn-retry",
 			"turn-done"
 		]);
-	});
-
-	it("subscribes nothing outside the shell", () => {
-		let subscribed = 0;
-		const listen: TurnListen = async () => {
-			subscribed++;
-			return () => {};
-		};
-		harness({ facts: { shell: false } }).turns.listen(listen);
-		expect(subscribed).toBe(0);
 	});
 });

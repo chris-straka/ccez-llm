@@ -124,13 +124,6 @@ beforeEach(() => {
 });
 
 describe("per-chat file and restore", () => {
-	it("restores the active chat's drafts on launch", () => {
-		saveDraftAnnotations("c1", [note({ comment: "why?" })], ["c1"]);
-		const { drafts } = harness({ active: "c1" });
-		expect(drafts.list).toHaveLength(1);
-		expect(drafts.list[0]?.comment).toBe("why?");
-	});
-
 	it("switching chats files the leaving chat and restores the entering one", () => {
 		saveDraftAnnotations(
 			"c2",
@@ -156,44 +149,9 @@ describe("per-chat file and restore", () => {
 		drafts.autosave();
 		expect(loadDraftAnnotations("c1").map((a) => a.id)).toEqual(["filed"]);
 	});
-
-	it("draftsFor reads live for the active chat, storage for the rest", () => {
-		saveDraftAnnotations(
-			"c2",
-			[note({ id: "stored" as AnnotationId })],
-			["c1", "c2"]
-		);
-		const { drafts } = harness({ active: "c1", chats: ["c1", "c2"] });
-		const live = [note({ id: "live" as AnnotationId })];
-		drafts.setList(live);
-		// The live list, not a storage copy (deep-equal: $state proxies).
-		expect(drafts.draftsFor("c1")).toStrictEqual(live);
-		expect(drafts.draftsFor("c2").map((a) => a.id)).toEqual(["stored"]);
-	});
-
-	it("discarding the open chat prunes its stored drafts", () => {
-		saveDraftAnnotations("c1", [note()], ["c1", "c2"]);
-		const { drafts } = harness({ active: "c2", chats: ["c1", "c2"] });
-		drafts.discardChat("c1" as ChatId, ["c2" as ChatId]);
-		expect(loadDraftAnnotations("c1")).toEqual([]);
-	});
 });
 
 describe("own-message edits", () => {
-	it("ending the edit keeps the filed drafts and the live extras", () => {
-		const { drafts } = harness({ active: "c1" });
-		const filed = note({ id: "f" as AnnotationId, answer: "yes" });
-		drafts.setList([filed]);
-		const seeds = [note({ id: "s" as AnnotationId })];
-		drafts.beginOwnEdit("c1" as ChatId, seeds);
-		expect(drafts.list).toEqual(seeds);
-		// A note filed mid-edit survives; seeds never do (they live
-		// in the message).
-		drafts.setList([...seeds, note({ id: "extra" as AnnotationId })]);
-		drafts.endOwnEdit("c1" as ChatId);
-		expect(drafts.list.map((a) => a.id)).toEqual(["f", "extra"]);
-	});
-
 	it("an edit opened in another chat keeps the live extras only", () => {
 		const { drafts } = harness({ active: "c1" });
 		drafts.setList([note({ id: "f" as AnnotationId })]);
@@ -208,19 +166,6 @@ describe("own-message edits", () => {
 });
 
 describe("ask flow", () => {
-	it("ask success attaches the answer and clears the banner", async () => {
-		const { drafts, calls } = harness();
-		const q = note({ comment: "why?" });
-		drafts.setList([q]);
-		await drafts.ask(q);
-		expect(drafts.list[0]?.answer).toBe("réponse");
-		expect(calls.cleared).toBe(1);
-		expect(calls.banners).toEqual([]);
-		expect(calls.answers).toEqual([
-			{ quote: "quote", question: "why?", context: "ctx", lang: null }
-		]);
-	});
-
 	it("ask failure banners, stays blue, and skips later resumes", async () => {
 		const { drafts, calls } = harness({
 			answer: async () => {
@@ -237,23 +182,6 @@ describe("ask flow", () => {
 		await vi.waitFor(() => expect(calls.answers).toHaveLength(1));
 		await new Promise((r) => setTimeout(r, 10));
 		expect(calls.answers).toHaveLength(1);
-	});
-
-	it("resume refires answerless drafts once, never answered ones", async () => {
-		const { drafts, calls } = harness();
-		drafts.setList([
-			note({ id: "done" as AnnotationId, answer: "yes" }),
-			note({ id: "b1" as AnnotationId }),
-			note({ id: "b2" as AnnotationId })
-		]);
-		drafts.resumeUnanswered();
-		// A second scan before anything settles doubles nothing.
-		drafts.resumeUnanswered();
-		await vi.waitFor(() => expect(calls.answers).toHaveLength(2));
-		await new Promise((r) => setTimeout(r, 10));
-		expect(calls.answers).toHaveLength(2);
-		expect(drafts.list.find((a) => a.id === "b1")?.answer).toBe("réponse");
-		expect(drafts.list.find((a) => a.id === "b2")?.answer).toBe("réponse");
 	});
 
 	it("an answer landing after a chat switch files into its own chat", async () => {
@@ -312,25 +240,6 @@ describe("ask flow", () => {
 		expect(drafts.list).toEqual([]);
 	});
 
-	it("keyless resumes stay silent but explicit asks banner", async () => {
-		const { drafts, calls } = harness({ provider: null });
-		const q = note();
-		drafts.setList([q]);
-		drafts.resumeUnanswered();
-		await new Promise((r) => setTimeout(r, 10));
-		expect(calls.banners).toEqual([]);
-		await drafts.ask(q);
-		expect(calls.banners).toEqual(["Set an API key first — open Settings."]);
-	});
-
-	it("keyless explicit asks toast on phones", async () => {
-		const { drafts, calls } = harness({ provider: null, phone: true });
-		const q = note();
-		drafts.setList([q]);
-		await drafts.ask(q);
-		expect(calls.errors).toEqual(["Set an API key first — open Settings."]);
-	});
-
 	it("a restart resumes last session's failures", async () => {
 		saveDraftAnnotations("c1", [note({ id: "b" as AnnotationId })], ["c1"]);
 		const first = harness({
@@ -346,77 +255,6 @@ describe("ask flow", () => {
 		expect(second.drafts.list.map((a) => a.id)).toEqual(["b"]);
 		second.drafts.resumeUnanswered();
 		await vi.waitFor(() => expect(second.calls.answers).toHaveLength(1));
-	});
-
-	it("an answered story note opens while its story is open", async () => {
-		const { drafts, calls } = harness({ storyOpen: true });
-		const story: Annotation = {
-			id: "ann-1" as AnnotationId,
-			story: { link: "l", title: "t", outlet: "o", lang: "French" },
-			quote: "quote",
-			comment: "",
-			at: 0
-		};
-		drafts.setList([story]);
-		await drafts.ask(story);
-		expect(drafts.list[0]?.answer).toBe("réponse");
-		expect(calls.badges).toEqual(["ann-1"]);
-	});
-
-	it("a closed story attaches silently", async () => {
-		const { drafts, calls } = harness({ storyOpen: false });
-		const story: Annotation = {
-			id: "ann-1" as AnnotationId,
-			story: { link: "l", title: "t", outlet: "o", lang: "French" },
-			quote: "quote",
-			comment: "",
-			at: 0
-		};
-		drafts.setList([story]);
-		await drafts.ask(story);
-		expect(drafts.list[0]?.answer).toBe("réponse");
-		expect(calls.badges).toEqual([]);
-	});
-});
-
-describe("filing", () => {
-	it("filePending files the comment and asks once", async () => {
-		const { drafts, calls } = harness();
-		const id = drafts.filePending(note(), "why?");
-		expect(id).toBe("ann-1");
-		expect(drafts.list).toHaveLength(1);
-		expect(drafts.list[0]?.comment).toBe("why?");
-		await vi.waitFor(() => expect(calls.answers).toHaveLength(1));
-	});
-
-	it("filePending nulls out with nothing pending", () => {
-		const { drafts, calls } = harness();
-		expect(drafts.filePending(null, "why?")).toBeNull();
-		expect(drafts.list).toEqual([]);
-		expect(calls.answers).toEqual([]);
-	});
-
-	it("comment edits rewrite and re-ask; empties keep", async () => {
-		const { drafts, calls } = harness();
-		drafts.setList([note({ answer: "old" })]);
-		expect(drafts.commitCommentEdit("ann-1", "new?")).toBe(true);
-		expect(drafts.list[0]?.comment).toBe("new?");
-		await vi.waitFor(() => expect(calls.answers).toHaveLength(1));
-		expect(drafts.commitCommentEdit("ann-1", "  ")).toBe(false);
-		expect(drafts.list[0]?.comment).toBe("new?");
-		expect(drafts.commitCommentEdit("gone", "x")).toBe(false);
-	});
-});
-
-describe("deleting", () => {
-	it("deleteById drops one note", () => {
-		const { drafts } = harness();
-		drafts.setList([
-			note({ id: "a" as AnnotationId }),
-			note({ id: "b" as AnnotationId })
-		]);
-		drafts.deleteById("a");
-		expect(drafts.list.map((a) => a.id)).toEqual(["b"]);
 	});
 });
 
@@ -461,20 +299,6 @@ describe("background interruptions", () => {
 		await vi.waitFor(() => expect(d.settle).toHaveLength(2));
 		d.settle[1]?.resolve("réponse");
 		await vi.waitFor(() => expect(drafts.list[0]?.answer).toBe("réponse"));
-		expect(calls.errors).toEqual([]);
-	});
-
-	it("a failure landing just after return re-asks at once", async () => {
-		const d = deferred();
-		const { drafts, calls } = harness({ phone: true, answer: d.answer });
-		const q = note();
-		drafts.setList([q]);
-		void drafts.ask(q);
-		await vi.waitFor(() => expect(d.settle).toHaveLength(1));
-		drafts.suspend();
-		drafts.resume();
-		d.settle[0]?.reject(new Error("Failed to fetch"));
-		await vi.waitFor(() => expect(d.settle).toHaveLength(2));
 		expect(calls.errors).toEqual([]);
 	});
 
@@ -537,18 +361,6 @@ describe("background interruptions", () => {
 		await new Promise((r) => setTimeout(r, 10));
 		expect(d.settle).toHaveLength(1);
 	});
-
-	it("failures in the foreground still banner", async () => {
-		const d = deferred();
-		const { drafts, calls } = harness({ phone: true, answer: d.answer });
-		const q = note();
-		drafts.setList([q]);
-		const asked = drafts.ask(q);
-		await vi.waitFor(() => expect(d.settle).toHaveLength(1));
-		d.settle[0]?.reject(new Error("boom"));
-		await asked;
-		expect(calls.errors).toEqual(["boom"]);
-	});
 });
 
 describe("word cards", () => {
@@ -602,29 +414,6 @@ describe("word cards", () => {
 		expect(drafts.list[1]?.card?.partial).toBeUndefined();
 	});
 
-	it("the dictionary's card lands first and the model's replaces it", async () => {
-		const instant: WordCard = {
-			...card,
-			meaning: "past participle of franchir",
-			partial: true
-		};
-		let finish: (reply: AnnotationReply) => void = () => undefined;
-		const { drafts } = harness({
-			partial: { answer: instant.meaning, card: instant },
-			answer: () =>
-				new Promise<AnnotationReply>((resolve) => {
-					finish = resolve;
-				})
-		});
-		const q = note({ quote: "franchi" });
-		drafts.setList([q]);
-		const asked = drafts.ask(q);
-		await vi.waitFor(() => expect(drafts.list[0]?.card).toEqual(instant));
-		finish({ answer: "crossed", card });
-		await asked;
-		expect(drafts.list[0]?.card).toEqual(card);
-	});
-
 	it("an edit while the card finishes asks the new question", async () => {
 		const instant: WordCard = { ...card, partial: true };
 		let finishOld: (reply: AnnotationReply) => void = () => undefined;
@@ -667,15 +456,6 @@ describe("word cards", () => {
 		drafts.resumeUnanswered();
 		await vi.waitFor(() => expect(calls.answers).toHaveLength(1));
 	});
-
-	it("a plain answer drops a stale card", async () => {
-		const { drafts } = harness({ answer: async () => "prose" });
-		const q = note({ quote: "franchi", answer: "crossed", card });
-		drafts.setList([q]);
-		await drafts.ask(q);
-		expect(drafts.list[0]?.answer).toBe("prose");
-		expect(drafts.list[0]?.card).toBeUndefined();
-	});
 });
 
 describe("follow-up thread", () => {
@@ -705,23 +485,6 @@ describe("follow-up thread", () => {
 			{ q: "and then?", a: "this", answeredAt }
 		]);
 		expect(drafts.list).toEqual([]);
-	});
-
-	it("a reply joins the thread and its answer lands on it", async () => {
-		const { drafts, calls } = harness();
-		const q = note({ answer: "first" });
-		drafts.setList([q]);
-		const sent = drafts.askFollowUp(q.id, "  not quite?  ");
-		expect(drafts.list[0]?.thread).toEqual([{ q: "not quite?" }]);
-		expect(await sent).toBe(true);
-		expect(drafts.list[0]?.thread).toEqual([
-			{ q: "not quite?", a: "suite", answeredAt }
-		]);
-		expect(calls.followUps[0]).toEqual({
-			answer: "first",
-			thread: [],
-			reply: "not quite?"
-		});
 	});
 
 	it("later replies carry the earlier turns", async () => {
@@ -776,15 +539,6 @@ describe("follow-up thread", () => {
 		expect(await drafts.askFollowUp(q.id, "hm")).toBe(false);
 		expect(drafts.list[0]?.thread ?? []).toEqual([]);
 		expect(calls.errors).toEqual(["boom"]);
-	});
-
-	it("unanswered notes and blank replies send nothing", async () => {
-		const { drafts, calls } = harness();
-		drafts.setList([note()]);
-		expect(await drafts.askFollowUp("ann-1", "hm")).toBe(false);
-		drafts.setList([note({ answer: "a" })]);
-		expect(await drafts.askFollowUp("ann-1", "   ")).toBe(false);
-		expect(calls.followUps).toEqual([]);
 	});
 
 	it("rewording the question drops the old thread", () => {

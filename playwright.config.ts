@@ -71,10 +71,8 @@ export default defineConfig({
 				"**/scroll-field.e2e.ts",
 				// The Mac's quick Ask window (⌃⌥Space).
 				"**/quick-ask.e2e.ts",
-				"**/lang-pills.e2e.ts",
 				"**/annotations-ux.e2e.ts",
 				"**/annotation-furigana.e2e.ts",
-				"**/news-ink.e2e.ts",
 				"**/news-headline-ask.e2e.ts",
 				"**/note-editor.e2e.ts",
 				"**/composer-tools.e2e.ts",

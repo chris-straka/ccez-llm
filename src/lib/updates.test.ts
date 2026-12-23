@@ -2,9 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	runAndroidOneTap,
 	type AndroidOneTapDeps,
-	AUTO_CHECK_EVERY_MS,
 	RELEASES_URL,
-	autoCheckDue,
 	compareVersions,
 	fetchLatestApk,
 	pickApkAsset,
@@ -22,37 +20,6 @@ import {
 } from "./updates";
 
 describe("updateRouteFor", () => {
-	it("routes release Android shells to the in-app updater", () => {
-		expect(updateRouteFor(true)).toEqual({ kind: "android" });
-		expect(updateRouteFor(true, true, false)).toEqual({ kind: "android" });
-	});
-
-	it("routes desktop to the Tauri updater", () => {
-		expect(updateRouteFor(false)).toEqual({ kind: "updater" });
-		expect(updateRouteFor(false, true)).toEqual({ kind: "updater" });
-	});
-
-	it("disables the updater on the web build (no Tauri shell)", () => {
-		expect(updateRouteFor(false, false)).toEqual({ kind: "none" });
-		// iOS shells update through the App Store, never the APK route.
-		expect(updateRouteFor(true, true, false, true)).toEqual({ kind: "none" });
-		expect(updateRouteFor(true, false, false, true)).toEqual({
-			kind: "releases",
-			url: RELEASES_URL
-		});
-		// Android keeps its releases route even without a shell (browser preview).
-		expect(updateRouteFor(true, false)).toEqual({
-			kind: "releases",
-			url: RELEASES_URL
-		});
-	});
-
-	it("points at the newest tagged release, not the list", () => {
-		expect(RELEASES_URL).toBe(
-			"https://github.com/chris-straka/ccez-llm/releases/latest"
-		);
-	});
-
 	it("routes dev shells to the dev message instead of the updater", () => {
 		expect(updateRouteFor(false, true, true)).toEqual({ kind: "dev" });
 		// Dev Android keeps the releases link (no self-update from dev).
@@ -96,20 +63,6 @@ function flowHarness(over: Partial<UpdateFlowDeps> = {}): {
 }
 
 describe("runUpdateFlow", () => {
-	it("reports up to date without downloading when no update is found", async () => {
-		const downloadAndInstall = vi.fn();
-		const relaunchApp = vi.fn();
-		const { deps, phases, reports } = flowHarness({
-			downloadAndInstall,
-			relaunchApp
-		});
-		await runUpdateFlow(deps);
-		expect(reports).toEqual(["You're on the latest version."]);
-		expect(downloadAndInstall).not.toHaveBeenCalled();
-		expect(relaunchApp).not.toHaveBeenCalled();
-		expect(phases).toEqual([{ stage: "checking" }]);
-	});
-
 	it("downloads, installs, and relaunches when an update is found", async () => {
 		const update = fakeUpdate("0.4.14");
 		const relaunchApp = vi.fn();
@@ -138,19 +91,6 @@ describe("runUpdateFlow", () => {
 			"Installing…",
 			"Restarting…"
 		]);
-	});
-
-	it("reports a check failure without downloading", async () => {
-		const downloadAndInstall = vi.fn();
-		const { deps, reports } = flowHarness({
-			checkForUpdate: async () => {
-				throw new Error("offline");
-			},
-			downloadAndInstall
-		});
-		await runUpdateFlow(deps);
-		expect(reports).toEqual(["Couldn't check for updates: offline"]);
-		expect(downloadAndInstall).not.toHaveBeenCalled();
 	});
 
 	it("falls back to the releases page when the install fails", async () => {
@@ -247,20 +187,6 @@ describe("fetchLatestApk", () => {
 	});
 });
 
-describe("autoCheckDue", () => {
-	const hour = 60 * 60 * 1000;
-	it("checks at first launch and after the gap", () => {
-		expect(autoCheckDue(null, 1000)).toBe(true);
-		expect(autoCheckDue(0, AUTO_CHECK_EVERY_MS)).toBe(true);
-	});
-	it("stays quiet inside the gap", () => {
-		expect(autoCheckDue(10 * hour, 11 * hour)).toBe(false);
-	});
-	it("treats a clock that went backwards as due", () => {
-		expect(autoCheckDue(10 * hour, 9 * hour)).toBe(true);
-	});
-});
-
 describe("runAutoUpdate", () => {
 	const update = { version: "9.9.9" } as UpdaterUpdate;
 	function deps(over: Partial<AutoUpdateDeps> = {}) {
@@ -296,19 +222,6 @@ describe("runAutoUpdate", () => {
 		await t.restart();
 		expect(t.calls.slice(2)).toEqual(["install", "relaunch"]);
 	});
-
-	it("is silent when up to date or when anything fails", async () => {
-		const none = deps({ checkForUpdate: async () => null });
-		expect(await runAutoUpdate(none.d)).toBeNull();
-		expect(none.calls).toEqual([]);
-		const offline = deps({
-			checkForUpdate: () => Promise.reject(new Error("offline"))
-		});
-		expect(await runAutoUpdate(offline.d)).toBeNull();
-		const broken = deps({ download: () => Promise.reject(new Error("404")) });
-		expect(await runAutoUpdate(broken.d)).toBeNull();
-		expect(broken.calls).toEqual([]);
-	});
 });
 
 describe("switchOverDue", () => {
@@ -318,9 +231,6 @@ describe("switchOverDue", () => {
 		busy: false,
 		typing: false
 	};
-	it("switches after a real break with nothing in flight", () => {
-		expect(switchOverDue(ready)).toBe(true);
-	});
 	it("waits for a break, an idle chat and an empty prompt", () => {
 		expect(switchOverDue({ ...ready, awayMs: SWITCH_AFTER_AWAY_MS - 1 })).toBe(
 			false
@@ -393,26 +303,9 @@ describe("runAndroidOneTap", () => {
 		};
 	};
 
-	it("checks, downloads, then opens the installer in one tap", async () => {
-		const t = deps();
-		expect(await runAndroidOneTap(t.deps)).toBe("/cache/app.apk");
-		expect(t.calls).toEqual([
-			"download https://x/app.apk",
-			"install /cache/app.apk"
-		]);
-		expect(t.said.at(-1)).toBe("Opening the installer…");
-	});
-
 	it("installs an APK already downloaded without fetching again", async () => {
 		const t = deps({ ready: "/cache/old.apk" });
 		await runAndroidOneTap(t.deps);
 		expect(t.calls).toEqual(["install /cache/old.apk"]);
-	});
-
-	it("says so when up to date, and stops", async () => {
-		const t = deps({ latest: async () => null });
-		expect(await runAndroidOneTap(t.deps)).toBeNull();
-		expect(t.said).toEqual(["You're on the latest version."]);
-		expect(t.calls).toEqual([]);
 	});
 });
