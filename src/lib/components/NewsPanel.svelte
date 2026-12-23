@@ -352,7 +352,7 @@ it. -->
 						<span class="opt-label" aria-hidden="true"
 							>{ui("Level ·")} {staged.level} {ui(levelTag)}</span
 						>
-						<div class="seg" role="group" aria-label={ui("Level")}>
+						<div class="seg levels" role="group" aria-label={ui("Level")}>
 							{#each CEFR_LEVELS as level (level.level)}
 								<button
 									type="button"
@@ -973,7 +973,7 @@ it. -->
 	back action, and one primary action below the session settings. */
 	.news-stage {
 		font-size: var(--u);
-		width: min(100%, max(42rem, 38em));
+		width: min(100%, 32em, 44rem);
 		align-self: center;
 		container-type: inline-size;
 	}
@@ -1045,7 +1045,7 @@ it. -->
 	}
 	.opt-row {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+		grid-template-columns: minmax(0, 1fr) 55%;
 		gap: 0.65em;
 		align-items: center;
 	}
@@ -1064,7 +1064,8 @@ it. -->
 		background: var(--bg-wash);
 	}
 	.seg-opt {
-		flex: 1 1 0;
+		/* Let long translations claim space before dividing what remains. */
+		flex: 1 1 auto;
 		min-width: min(100%, 2.35em);
 		min-height: max(2.25rem, 2.12em);
 		padding: 0.35em;
@@ -1080,6 +1081,9 @@ it. -->
 			background-color 0.18s,
 			color 0.18s;
 	}
+	.levels .seg-opt {
+		flex-basis: 0;
+	}
 	.seg-opt:hover {
 		color: var(--ink);
 	}
@@ -1090,10 +1094,12 @@ it. -->
 		color: var(--ink);
 	}
 	.news-start {
+		justify-self: center;
+		max-width: 90%;
 		min-height: max(2.8rem, 2.55em);
-		margin-top: 0.25em;
+		margin-top: 0.35em;
 		border: 0;
-		padding: 0.5em;
+		padding: 0.5em clamp(0.6em, 4cqi, 1.25em);
 		border-radius: 0.75rem;
 		background: var(--accent);
 		color: var(--accent-ink);
@@ -1110,8 +1116,19 @@ it. -->
 		opacity: 0.55;
 		cursor: default;
 	}
-	@container (width < 32em) {
+	/* Stack labels before the six level choices run out of room.
+	Keep the same control width when a label moves above its choices. */
+	@container (width < 28em) {
+		.stage-card {
+			padding: 0.3em 0 0.6em;
+		}
+		.stage-opts {
+			gap: 0.5em;
+			padding: 0.6em 0;
+		}
 		.opt-row {
+			justify-self: center;
+			width: min(100%, 17.6em);
 			grid-template-columns: minmax(0, 1fr);
 			gap: 0.28em;
 		}
@@ -1119,16 +1136,12 @@ it. -->
 		.stage-text .news-headline {
 			font-size: max(1.08em, 0.88 * var(--t));
 		}
-		.opt-row:first-child .seg-opt {
-			flex-basis: 6em;
-		}
 	}
-	@container (width < 15.5em) {
-		.seg-opt {
+	/* Six 2.35em level targets at 0.89em plus the gaps and padding. */
+	@container (width < 14.25em) {
+		.levels .seg-opt {
 			flex-basis: 30%;
 		}
-	}
-	@container (width < 15em) {
 		.stage-card {
 			flex-direction: column;
 			align-items: stretch;
