@@ -198,51 +198,40 @@ test("cutting an image tag keeps its bytes for another chat", async ({
 test("cut pastes back previews when rich clipboard writes fail", async ({
 	page
 }) => {
-	// Shell behavior: the enriched clipboard write rejects, so the
-	// paste lands as plain text — the in-app stash still rehydrates
-	// the pictures with their preview cards, never dead tags.
-	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 	await dropImage(page, "first.png");
 	await dropImage(page, "second.png");
 	const cards = page.locator(".attachments li.card");
 	await expect(cards).toHaveCount(2, { timeout: 15_000 });
-	// The exact selected text, read back from a working copy first
-	// (the enriched copy writes async — poll for it like the
-	// three-tag roundtrip spec does, or the capture races empty).
-	await page.locator(".prompt .ta-input").click();
-	await page.keyboard.press("ControlOrMeta+a");
-	await page.keyboard.press("ControlOrMeta+c");
-	await expect
-		.poll(() => page.evaluate(() => navigator.clipboard.readText()), {
-			timeout: 10_000
-		})
-		.toContain("[Pasted image]");
-	const cutText = await page.evaluate(() => navigator.clipboard.readText());
-	// Now every clipboard write rejects (the shell's rich-write wall).
+
+	// A preliminary copy can seed the image stash and read stale tags
+	// from a previous test. Use the exact text we are about to cut.
+	const field = page.locator(".prompt .ta-input");
+	const cutText = await field.inputValue();
+	expect(cutText.match(/\[Pasted image\]/g)).toHaveLength(2);
 	await page.evaluate(() => {
 		const denied = () =>
 			Promise.reject(new DOMException("denied", "NotAllowedError"));
-		Object.defineProperty(navigator.clipboard, "write", {
-			value: denied,
-			configurable: true
-		});
-		Object.defineProperty(navigator.clipboard, "writeText", {
-			value: denied,
-			configurable: true
+		Object.defineProperty(navigator, "clipboard", {
+			value: { write: denied, writeText: denied }
 		});
 	});
-	await page.keyboard.press("ControlOrMeta+x");
+	await field.press("ControlOrMeta+a");
+	await field.press("ControlOrMeta+x");
 	await expect(cards).toHaveCount(0);
-	// Plain-text clipboard, as the shell leaves it: restore the text
-	// write only, so the paste carries words without pictures.
-	await page.evaluate((text) => {
-		const clipboard = navigator.clipboard as unknown as Record<string, unknown>;
-		delete clipboard["writeText"];
-		return (navigator.clipboard.writeText as (s: string) => Promise<void>)(
-			text
+
+	// Only plain text comes back from the shell. Both previews must
+	// come from the cut itself, with no images on the clipboard.
+	await field.evaluate((el, text) => {
+		const clipboardData = new DataTransfer();
+		clipboardData.setData("text/plain", text);
+		el.dispatchEvent(
+			new ClipboardEvent("paste", {
+				bubbles: true,
+				cancelable: true,
+				clipboardData
+			})
 		);
 	}, cutText);
-	await page.keyboard.press("ControlOrMeta+v");
 	await expect(cards).toHaveCount(2, { timeout: 15_000 });
 	await expect(cards.first().locator(".thumb img")).toBeVisible();
 	await expect(cards.nth(1).locator(".thumb img")).toBeVisible();
