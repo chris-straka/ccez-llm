@@ -96,6 +96,7 @@ move to the top of the thread when News or Listen opens. -->
 	(browser strip, shell strip taller by its padding). */
 	.empty-state.news-mode {
 		margin-top: 1.75rem;
+		padding-inline: 0.5rem;
 		gap: 0.6rem;
 		/* Headlines browse wider than a chat column reads: up to three
 		cards across on a laptop, never narrower than the chat. */
