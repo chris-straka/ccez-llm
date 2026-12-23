@@ -304,39 +304,37 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		/>
 	{:else if messages.length === 0}
 		{#snippet ways()}
-			<!-- News and Listen need a language. Music opens a player on its own. -->
+			<!-- Only offer activities after a language has been chosen. -->
 			<div class="study-modes" role="tablist" aria-label="Study with">
-				{#if listen.modes}
+				<button
+					type="button"
+					role="tab"
+					aria-label="News"
+					aria-selected={newsPanel !== null && !listen.mode.open}
+					onclick={(e) => {
+						// Focus never parks on the switch: bare keys
+						// (i summons the prompt) keep working.
+						e.currentTarget.blur();
+						listen.showNews();
+					}}
+				>
+					<ActionIcon kind="news" />
+					News
+				</button>
+				{#if listen.available}
 					<button
 						type="button"
 						role="tab"
-						aria-label="News"
-						aria-selected={newsPanel !== null && !listen.mode.open}
+						aria-label="Listen"
+						aria-selected={listen.mode.open}
 						onclick={(e) => {
-							// Focus never parks on the switch: bare keys
-							// (i summons the prompt) keep working.
 							e.currentTarget.blur();
-							listen.showNews();
+							listen.showListen();
 						}}
 					>
-						<ActionIcon kind="news" />
-						News
+						<ActionIcon kind="listen" />
+						Listen
 					</button>
-					{#if listen.available}
-						<button
-							type="button"
-							role="tab"
-							aria-label="Listen"
-							aria-selected={listen.mode.open}
-							onclick={(e) => {
-								e.currentTarget.blur();
-								listen.showListen();
-							}}
-						>
-							<ActionIcon kind="listen" />
-							Listen
-						</button>
-					{/if}
 				{/if}
 				{#if music.source}
 					<button
@@ -357,9 +355,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		{/snippet}
 		<EmptyHero mock={useMock} newsMode={newsPanel !== null || listen.mode.open}>
 			<LangMenus
-				trailing={(listen.modes || music.source) && !previewing
-					? ways
-					: undefined}
+				trailing={listen.modes && !previewing ? ways : undefined}
 				openId={openLangMenu}
 				anchor={langMenuAnchor}
 				activeCode={activeReplyCode}

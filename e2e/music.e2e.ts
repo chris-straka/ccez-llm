@@ -91,7 +91,7 @@ async function mockMusicShell(page: Page): Promise<void> {
 test("the music button makes the chat a player that loops a pasted link", async ({
 	page
 }) => {
-	await seedChat(page, []);
+	await seedChat(page, [], "fr");
 	await mockMusicShell(page);
 	await page.goto("/");
 	const music = page.getByRole("tab", { name: "Music" });
@@ -131,7 +131,7 @@ test("the music button makes the chat a player that loops a pasted link", async 
 test("deleting the music chat stops its song and takes the bar away", async ({
 	page
 }) => {
-	await seedChat(page, []);
+	await seedChat(page, [], "fr");
 	await mockMusicShell(page);
 	await page.goto("/");
 	await page.getByRole("tab", { name: "Music" }).click({ timeout: 60_000 });

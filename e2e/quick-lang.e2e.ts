@@ -25,12 +25,14 @@ test("⌘1 picks French on the empty chat and ⌘1 again clears it", async ({
 	await stubShell(page);
 	await page.goto("/");
 	const news = page.getByRole("tab", { name: "News" });
-	await expect(page.getByRole("tab", { name: "Music" })).toBeVisible({
-		timeout: 60_000
-	});
+	const music = page.getByRole("tab", { name: "Music" });
+	await expect(page.locator(".lang-menus")).toBeVisible({ timeout: 60_000 });
+	await expect(music).toHaveCount(0);
 	await expect(news).toHaveCount(0);
 	await page.keyboard.press("Meta+Digit1");
 	await expect(news).toBeVisible();
+	await expect(music).toBeVisible();
 	await page.keyboard.press("Meta+Digit1");
 	await expect(news).toHaveCount(0);
+	await expect(music).toHaveCount(0);
 });

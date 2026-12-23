@@ -148,12 +148,11 @@ owns the row markup and its surfaces. -->
 	.lang-menus {
 		/* The row keeps the same scale as the other study controls. */
 		container: languages / inline-size;
-		font-size: calc(0.92rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
+		font-size: var(--study-font);
 		width: 100%;
-		gap: 0.65rem 1rem;
+		gap: var(--study-gap) 1rem;
 	}
-	/* Give the native activities their own line, even when Music is
-	the only one available. The web preview only has a News shortcut. */
+	/* Native activities share a second row. The web preview has only News. */
 	:global(.app[data-shell="tauri"]) .lang-menus :global(.study-modes) {
 		flex-basis: 100%;
 	}

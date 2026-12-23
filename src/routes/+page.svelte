@@ -16862,11 +16862,21 @@
 	/* Row × color rides in `Sidebar.svelte` (moved with the drawer). */
 
 	main {
+		--study-font: calc(0.92rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
+		--study-gap: 0.65rem;
 		flex: 1;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
 		position: relative;
+	}
+	/* Reserve the activities' height below the prompt until a language
+	is picked. Only the prompt moves, leaving the menus under the pointer. */
+	.app[data-shell="tauri"]
+		main.welcome:not(:has(:global(.study-modes)))::after {
+		content: "";
+		font-size: var(--study-font);
+		flex: 0 1 calc(var(--study-gap) + max(2.5rem, 2.25em + 2px));
 	}
 	/* Slim title strip: an empty drag surface, no bar. Tall enough to
 	clear the traffic lights, borderless so it reads as window chrome
