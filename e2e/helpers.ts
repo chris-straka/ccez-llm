@@ -69,6 +69,13 @@ export async function seedChat(
 	);
 }
 
+/** Vite can still be loading modules after the document loads. Wait for
+ * the first message within the test budget before timing interactions. */
+export async function openSeededThread(page: Page): Promise<void> {
+	await page.goto("/");
+	await page.locator("article .rendered").first().waitFor();
+}
+
 /**
  * Toggle the chat-list sidebar the runtime-safe way. Plain Cmd/Ctrl+B
  * is shell-only (the browser passes it to the bookmarks bar), while

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { seedChat } from "./helpers";
+import { openSeededThread, seedChat } from "./helpers";
 import { emitShellEvent, pressAndroidBack, seedMockShell } from "./mock-shell";
 
 test.use({
@@ -119,8 +119,7 @@ test.describe("touch", () => {
 				])
 			);
 		});
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
+		await openSeededThread(page);
 	}
 
 	/** Synthetic horizontal swipe (untrusted TouchEvents hit window listeners). */
@@ -359,8 +358,7 @@ test.describe("touch", () => {
 				])
 			);
 		});
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
+		await openSeededThread(page);
 		await page.evaluate(() =>
 			document.querySelector(".messages")?.scrollTo({ top: 0 })
 		);
@@ -531,8 +529,7 @@ test.describe("touch", () => {
 			await seedChat(page, [{ role: "assistant", content: "語" }], null, {
 				fontScale
 			});
-			await page.goto("/");
-			await expect(page.locator("article .rendered").first()).toBeVisible();
+			await openSeededThread(page);
 			await summonTouchSelection(page);
 			const buttons = page.locator(".sel-menu button");
 			await expect(buttons).toHaveText(["Annotate", "Copy"]);
@@ -918,8 +915,7 @@ test.describe("always-visible prompt", () => {
 		page
 	}) => {
 		await seed(page, { fontScale: 1 }, [LONG]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
+		await openSeededThread(page);
 		const cdp = await page.context().newCDPSession(page);
 		const touch = (
 			type: "touchStart" | "touchMove" | "touchEnd",
@@ -958,8 +954,7 @@ test.describe("always-visible prompt", () => {
 	}) => {
 		// Fold on swipe defaults off: the fold legs opt in explicitly.
 		await seed(page, { foldOnSwipe: true }, [LONG]);
-		await page.goto("/");
-		await expect(page.locator("article .rendered").first()).toBeVisible();
+		await openSeededThread(page);
 		const aside = page.locator("aside").first();
 		const article = page.locator("article.assistant").first();
 		await expect(aside).toHaveClass(/collapsed/);
@@ -1281,22 +1276,14 @@ test("a phone reply stays above the keyboard when the word goes under it", async
 	// The keyboard comes up: the WebView shrinks to what it leaves.
 	await page.setViewportSize({ width: 412, height: 380 });
 	await field.fill("Marre c'est littéralement quoi ?");
-	await expect
-		.poll(async () => {
-			const r = await field.boundingBox();
-			return r !== null && r.y >= 0 && r.y + r.height <= 380;
-		})
-		.toBe(true);
 	await expect(card).toHaveClass(/docked/);
-	const geo = await page.evaluate(() => {
-		const c = document.querySelector(".ann-answer")!.getBoundingClientRect();
-		const star = document
-			.querySelector(".ann-answer-star")
-			?.getBoundingClientRect();
-		return { top: c.top, bottom: c.bottom, starTop: star?.top ?? 0 };
+	// The field can be visible while the card is still sliding up.
+	// Wait for the entire card and its overhanging controls to fit.
+	await expect(card).toBeInViewport({ ratio: 1 });
+	await expect(card.locator(".ann-answer-actions")).toBeInViewport({
+		ratio: 1
 	});
-	expect(geo.bottom).toBeLessThanOrEqual(380);
-	expect(geo.starTop).toBeGreaterThanOrEqual(0);
+	await expect(field).toBeInViewport({ ratio: 1 });
 	// The keyboard goes down and the reply closes: back by its word.
 	await page.setViewportSize({ width: 412, height: 700 });
 	await card.locator(".ann-answer-reply").tap();

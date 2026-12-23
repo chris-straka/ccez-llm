@@ -1,25 +1,7 @@
 import { test, expect, type Page } from "./fixtures";
-import { dragQuote, seedChat } from "./helpers";
-import { MOCK_TITLE_IMG, seedMockShell } from "./mock-shell";
-
-test.beforeEach(async ({ page }) => {
-	await seedChat(page, []);
-	await page.goto("/");
-	await expect(page.locator(".empty-state h1")).toBeVisible({
-		timeout: 60_000
-	});
-	await seedMockShell(page);
-	await page.reload();
-	await expect(page.locator(".empty-state h1")).toBeVisible({
-		timeout: 60_000
-	});
-	await page.locator('.lang-menu button:has-text("Europe")').click();
-	await page
-		.locator(".lang-list")
-		.getByRole("menuitem", { name: "French" })
-		.click();
-	await page.locator('.study-modes button[aria-label="News"]').click();
-});
+import { dragQuote } from "./helpers";
+import { MOCK_TITLE_IMG } from "./mock-shell";
+import { openFrenchNews } from "./news-article";
 
 async function settledNews(page: Page) {
 	const panel = page.locator(".news-panel");
@@ -38,6 +20,7 @@ async function settledNews(page: Page) {
 test("a session headline accepts notes and shows the same badge back in the grid", async ({
 	page
 }) => {
+	await openFrenchNews(page);
 	await page.getByRole("button", { name: MOCK_TITLE_IMG }).press("Enter");
 	const stage = page.locator(".news-stage");
 	await expect(stage).toContainText(MOCK_TITLE_IMG);

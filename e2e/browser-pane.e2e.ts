@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
-import { seedChat } from "./helpers";
+import { openSeededThread, seedChat } from "./helpers";
 import { emitShellEvent, seedMockShell } from "./mock-shell";
 
 /**
@@ -36,8 +36,7 @@ async function open(page: Page): Promise<void> {
 				"Try [Le Monde](https://www.lemonde.fr/) or [France Info](https://www.francetvinfo.fr/)."
 		}
 	]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
+	await openSeededThread(page);
 }
 
 test.use({ viewport: { width: 1400, height: 860 } });
@@ -96,11 +95,10 @@ test("tabs, the active one and the split come back after a relaunch", async ({
 	await pane.getByLabel("Address").press("Enter");
 	await pane.getByRole("tab").first().click();
 	await page.reload();
-	await expect(page.locator("aside.browser")).toBeVisible();
-	await expect(page.locator("aside.browser").getByRole("tab")).toHaveCount(2);
-	await expect(
-		page.locator("aside.browser").getByRole("tab").first()
-	).toHaveAttribute("aria-selected", "true");
+	await pane.waitFor();
+	const tabs = pane.getByRole("tab");
+	await expect(tabs).toHaveCount(2);
+	await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
 	await expect
 		.poll(async () => (await last(page, "browser_open")).url)
 		.toBe("https://spiegel.de/");

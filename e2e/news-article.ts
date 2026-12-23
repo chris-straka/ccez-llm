@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect } from "./fixtures";
 import { seedChat } from "./helpers";
+import { seedMockShell } from "./mock-shell";
 
 /**
  * A French news session as the owner reads it (dark theme, RTL
@@ -86,4 +87,21 @@ export async function seedArticle(
 		await expect(page.locator(`[data-ann-badge="${last.id}"]`)).toBeAttached({
 			timeout: 30_000
 		});
+}
+
+// Install both fixtures before navigation. Reloading during startup can
+// interrupt the search worker's module request in WebKit.
+export async function openFrenchNews(page: Page): Promise<void> {
+	await seedChat(page, []);
+	await seedMockShell(page);
+	await page.goto("/");
+	await expect(page.locator(".empty-state h1")).toBeVisible({
+		timeout: 60_000
+	});
+	await page.locator('.lang-menu button:has-text("Europe")').click();
+	await page
+		.locator(".lang-list")
+		.getByRole("menuitem", { name: "French" })
+		.click();
+	await page.locator('.study-modes button[aria-label="News"]').click();
 }

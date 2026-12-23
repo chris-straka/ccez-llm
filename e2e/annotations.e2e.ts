@@ -1,12 +1,11 @@
 import { expect, test, type Page } from "./fixtures";
-import { seedChat } from "./helpers";
+import { openSeededThread, seedChat } from "./helpers";
 
 const SENTENCE = "テストを確認しました。何かお手伝いできることはありますか？";
 
 async function openSample(page: Page, content = SENTENCE): Promise<void> {
 	await seedChat(page, [{ role: "assistant", content }]);
-	await page.goto("/");
-	await expect(page.locator("article .rendered").first()).toBeVisible();
+	await openSeededThread(page);
 }
 
 /** Repeats anchor where selected: annotating the second "a" in
@@ -312,7 +311,7 @@ test("sent-refs Clear-all deletes a refs-only message", async ({ page }) => {
 		{ role: "assistant", content: "noted" },
 		{ role: "user", content: 'Annotated selections:\n1. "bonjour" — greeting?' }
 	]);
-	await page.goto("/");
+	await openSeededThread(page);
 	await expect(page.locator("article.user")).toHaveCount(1);
 	await page.locator(".ann-refs-pill").first().click();
 	await page.locator(".ann-refs-clear").first().click();

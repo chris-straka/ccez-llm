@@ -1,24 +1,14 @@
-import { test, expect, type Page } from "./fixtures";
+import { test, expect } from "./fixtures";
 import { seedChat } from "./helpers";
-import { MOCK_TITLE_MISS, seedMockShell } from "./mock-shell";
+import { MOCK_TITLE_MISS } from "./mock-shell";
+import { openFrenchNews } from "./news-article";
 
-/**
- * Learner news mode: on an empty chat, the News button (after a
- * language pick, which on desktop only sets the reply language)
- * trades the welcome text for story cards under the pill rail. The
- * browser preview has no shell transport, so the first strand pins
- * entry, the honest needs-shell state, and the exit — while the
- * mock-shell strand below runs the live feed past needs-shell.
- */
-test.beforeEach(async ({ page }) => {
+test("fallback language never shows English headlines", async ({ page }) => {
 	await seedChat(page, []);
 	await page.goto("/");
 	await expect(page.locator(".empty-state h1")).toBeVisible({
 		timeout: 60_000
 	});
-});
-
-test("fallback language never shows English headlines", async ({ page }) => {
 	await page.locator('.lang-menu button:has-text("Europe")').click();
 	const list = page.locator(".lang-list");
 	await expect(list).toBeVisible();
@@ -35,31 +25,7 @@ test("fallback language never shows English headlines", async ({ page }) => {
 	await expect(panel).toHaveCount(0);
 });
 
-/**
- * Mock-shell strand: the bridge (see mock-shell.ts) feeds the live
- * fetch path a two-story feed, so these pin headlines, headline
- * annotation, and image misses without the app shell. The outer
- * seed already loaded once unmocked; the reload replays both init
- * scripts, mock included, before the app boots.
- */
 test.describe("mock shell feed", () => {
-	test.beforeEach(async ({ page }) => {
-		await seedMockShell(page);
-		await page.reload();
-		await expect(page.locator(".empty-state h1")).toBeVisible({
-			timeout: 60_000
-		});
-	});
-
-	async function openFrenchNews(page: Page): Promise<void> {
-		await page.locator('.lang-menu button:has-text("Europe")').click();
-		await page
-			.locator(".lang-list")
-			.getByRole("menuitem", { name: "French" })
-			.click();
-		await page.locator('.study-modes button[aria-label="News"]').click();
-	}
-
 	test("a picked story moves into the chat with its session choices", async ({
 		page
 	}) => {
