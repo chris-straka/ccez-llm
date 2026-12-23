@@ -69,6 +69,16 @@ describe("news feeds", () => {
 		}
 	});
 
+	it("takes an enclosed photo over a video in the same story", () => {
+		const stories =
+			newsStoriesFromXml(`<rss xmlns:media="http://search.yahoo.com/mrss/"><channel>
+			<item><title>On the river</title><link>https://desk.test/story</link>
+				<enclosure type="image/jpeg" url="https://desk.test/photo.jpg"/>
+				<media:content width="1920" medium="video" url="https://desk.test/report.mp4"/>
+			</item></channel></rss>`);
+		expect(stories[0]?.image).toBe("https://desk.test/photo.jpg");
+	});
+
 	it("merges editions round-robin, deduped and capped", () => {
 		const story = (title: string) => ({
 			title,
@@ -254,6 +264,46 @@ describe("article fetch", () => {
 });
 
 describe("article resolution", () => {
+	it("finds alternate pictures while reading the article, without another fetch or image URLs in the prompt", async () => {
+		const body = "The bakery opens before sunrise every morning. ".repeat(24);
+		const read = vi.fn(
+			async () => `
+			<meta property="og:image" content="data:image/gif;base64,AA">
+			<meta property="og:image:secure_url" content="/first.jpg">
+			<meta property="twitter:image" content="/first.jpg">
+			<article><figure><img src="placeholder.gif" data-src="photo.jpg"></figure><p>${body}</p></article>`
+		);
+		const photos: string[] = [];
+		const result = await resolveArticleText(
+			"link",
+			async () => "https://desk.test/news/story",
+			read,
+			memStore(),
+			(urls) => photos.push(...urls)
+		);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(photos).toEqual([
+			"https://desk.test/first.jpg",
+			"https://desk.test/news/photo.jpg"
+		]);
+		expect(result.text).toBe(body.trim());
+	});
+
+	it("keeps a reader photo when a direct page has no story", async () => {
+		const photos: string[] = [];
+		const result = await fetchArticleText(
+			"https://desk.test/news",
+			async (url) =>
+				url.startsWith("https://r.jina.ai/")
+					? "![Photo](https://desk.test/news.jpg)\n\n" +
+						"The new station is open. ".repeat(45)
+					: "<main></main>",
+			(urls) => photos.push(...urls)
+		);
+		expect(photos).toEqual(["https://desk.test/news.jpg"]);
+		expect(result).not.toContain("news.jpg");
+	});
+
 	it("propagates decode and fetch failures uncached", async () => {
 		const store = memStore();
 		await expect(

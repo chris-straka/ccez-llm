@@ -1425,30 +1425,59 @@ export function jinaUrl(url: string): string {
 	return `https://r.jina.ai/${url}`;
 }
 
-/**
- * Best preview image out of raw article HTML: og:image, then
- * twitter:image, resolved against the page URL. Pure (needs DOM).
- */
+/** Publisher-supplied pictures, in preference order. Keep the article's
+ * lead figure as a backup for blocked or expired sharing images. */
+function articleImages(doc: Document, baseUrl: string): string[] {
+	const images = new Set<string>();
+	function add(raw: string | null): void {
+		if (!raw?.trim()) return;
+		try {
+			const url = new URL(raw, baseUrl);
+			if (url.protocol === "https:" || url.protocol === "http:")
+				images.add(url.href);
+		} catch {
+			// A malformed candidate needn't hide the next one.
+		}
+	}
+	for (const key of [
+		"og:image",
+		"og:image:secure_url",
+		"og:image:url",
+		"twitter:image",
+		"twitter:image:src"
+	]) {
+		for (const meta of doc.querySelectorAll(
+			`meta[property="${key}" i], meta[name="${key}" i]`
+		))
+			add(meta.getAttribute("content"));
+	}
+	add(doc.querySelector('link[rel="image_src"]')?.getAttribute("href") ?? null);
+	const scope = doc.querySelector("article") ?? doc.querySelector("main");
+	const lead = scope?.querySelector("figure img, img[itemprop=image]");
+	if (lead && !lead.closest(ARTICLE_DROP)) {
+		for (const attr of ["data-src", "data-original", "src"]) {
+			const src = lead.getAttribute(attr);
+			if (
+				src &&
+				!CHROME_IMAGE_HINTS.some((hint) => src.toLowerCase().includes(hint))
+			)
+				add(src);
+		}
+	}
+	return [...images];
+}
+
 export function articleImageFromHtml(
 	html: string,
 	baseUrl: string
 ): string | null {
-	let doc: Document;
 	try {
-		doc = new DOMParser().parseFromString(html, "text/html");
-	} catch {
-		return null;
-	}
-	const content = (attr: "property" | "name", key: string): string =>
-		doc
-			.querySelector(`meta[${attr}="${key}"]`)
-			?.getAttribute("content")
-			?.trim() ?? "";
-	const raw =
-		content("property", "og:image") || content("name", "twitter:image");
-	if (!raw) return null;
-	try {
-		return new URL(raw, baseUrl).href;
+		return (
+			articleImages(
+				new DOMParser().parseFromString(html, "text/html"),
+				baseUrl
+			)[0] ?? null
+		);
 	} catch {
 		return null;
 	}
@@ -1769,13 +1798,17 @@ export function isPageNotice(text: string): boolean {
  * scope read as paragraphs. Short crumbs and player or blocker
  * notices fall away. Pure (needs DOM).
  */
-export function extractArticleText(html: string): string {
+export function extractArticleText(
+	html: string,
+	onPage?: (doc: Document) => void
+): string {
 	let doc: Document;
 	try {
 		doc = new DOMParser().parseFromString(html, "text/html");
 	} catch {
 		return "";
 	}
+	onPage?.(doc);
 	doc.querySelectorAll(ARTICLE_DROP).forEach((el) => el.remove());
 	const scope =
 		doc.querySelector("article") ?? doc.querySelector("main") ?? doc.body;
@@ -1815,7 +1848,8 @@ export function stripMarkdownMedia(markdown: string): string {
  */
 export async function fetchArticleText(
 	link: string,
-	fetchHtml: (url: string) => Promise<string>
+	fetchHtml: (url: string) => Promise<string>,
+	onImages?: (urls: string[]) => void
 ): Promise<string> {
 	let firstFailure: unknown = null;
 	let threw = 0;
@@ -1829,7 +1863,15 @@ export async function fetchArticleText(
 					/^Warning: Target URL returned error ([45]\d{2})\b/m.exec(raw);
 				if (refused) throw new Error(`bad-status:${refused[1]}`);
 			}
-			const text = direct ? extractArticleText(raw) : stripMarkdownMedia(raw);
+			// Reuse the page we are reading. The headline grid may still be
+			// working through earlier stories when this one is opened.
+			const text = direct
+				? extractArticleText(raw, (doc) => onImages?.(articleImages(doc, link)))
+				: stripMarkdownMedia(raw);
+			if (!direct && onImages) {
+				const photo = contentImageFromMarkdown(raw);
+				if (photo) onImages([photo]);
+			}
 			if (text.length >= MIN_ARTICLE_CHARS) {
 				return text.slice(0, MAX_ARTICLE_CHARS);
 			}
@@ -2253,13 +2295,14 @@ export async function resolveArticleText(
 	link: string,
 	decode: (link: string) => Promise<string>,
 	fetchHtml: (url: string) => Promise<string>,
-	store: KeyValueStore
+	store: KeyValueStore,
+	onImages?: (urls: string[]) => void
 ): Promise<{ url: string; text: string }> {
 	const hit = cachedArticle(store, link);
 	if (hit) return { url: cachedNewsUrl(store, link) ?? link, text: hit };
 	const url = cachedNewsUrl(store, link) ?? (await decode(link));
 	storeNewsUrl(store, link, url);
-	const text = await fetchArticleText(url, fetchHtml);
+	const text = await fetchArticleText(url, fetchHtml, onImages);
 	storeArticle(store, link, text);
 	return { url, text };
 }

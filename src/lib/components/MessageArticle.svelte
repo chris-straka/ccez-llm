@@ -184,7 +184,7 @@ where the text sat, like the composer's promptEl pattern). -->
 			? newsLaunchImage(localStorage, launch.title)
 			: null
 	);
-	let launchImageBroken = $state(false);
+	let failedLaunchImage = $state("");
 	/** What DeepSeek looked up for this reply (null: nothing). */
 	const looked = $derived(
 		msg.role === "assistant" && msg.webCalls
@@ -300,15 +300,17 @@ where the text sat, like the composer's promptEl pattern). -->
 		and the mode line. Unfolding shows what was sent. -->
 		<div
 			class="bubble news-launch"
-			class:has-thumb={launchImage && !launchImageBroken}
+			class:has-thumb={launchImage && launchImage !== failedLaunchImage}
 		>
-			{#if launchImage && !launchImageBroken}
+			{#if launchImage && launchImage !== failedLaunchImage}
 				<img
 					class="launch-thumb"
 					src={launchImage}
 					alt=""
 					draggable="false"
-					onerror={() => (launchImageBroken = true)}
+					referrerpolicy="no-referrer"
+					onerror={(e) =>
+						(failedLaunchImage = e.currentTarget.getAttribute("src") ?? "")}
 				/>
 			{/if}
 			<span class="launch-text">

@@ -6,6 +6,7 @@ steps sit under the text (`ListenSteps`). The transcript is the
 message body itself (annotatable like any reply); the translation and
 notes fold under it (`ListenGloss`). -->
 <script lang="ts">
+	import VideoThumbnail from "./VideoThumbnail.svelte";
 	import MediaVolume from "./MediaVolume.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { ui } from "$lib/ui.svelte";
@@ -78,7 +79,6 @@ notes fold under it (`ListenGloss`). -->
 	 * holds its 16:9 box from the first paint (the still frame, then
 	 * the video once it lands), so nothing moves when the video does. */
 	const screen = $derived(Boolean(span) && (open || (!anyOpen && at !== null)));
-	let failedThumb = $state("");
 	/** Hosts the drill's one element (picture and sound) in this card.
 	 * The controller owns it: playing, seeking and speed happen there,
 	 * and a card that takes over mid-sentence just adopts it. */
@@ -185,7 +185,7 @@ notes fold under it (`ListenGloss`). -->
 			<button
 				type="button"
 				class="screen"
-				aria-label={ui("The clip's video")}
+				aria-label={`${ui("The clip's video")} · ${session.title}`}
 				title={playOn ? ui("Pause") : ui("Play")}
 				disabled={audioStatus === "error"}
 				onclick={(e) => {
@@ -200,14 +200,10 @@ notes fold under it (`ListenGloss`). -->
 					<span class="poster" style={frameStyle} aria-hidden="true"></span>
 				{:else}
 					<span class="cover" aria-hidden="true">
-						{#if session.thumbnail && failedThumb !== session.thumbnail}
-							<img
-								src={session.thumbnail}
-								alt=""
-								draggable="false"
-								onerror={() => (failedThumb = session.thumbnail)}
-							/>
-						{/if}
+						<VideoThumbnail
+							videoId={session.videoId}
+							thumbnail={session.thumbnail}
+						/>
 						<span class="caption"
 							><ActionIcon kind="listen" /><strong dir="auto"
 								>{session.title}</strong
@@ -407,23 +403,15 @@ notes fold under it (`ListenGloss`). -->
 	.where {
 		overflow-wrap: anywhere;
 	}
-	.cover,
-	.cover img {
+	.cover {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		object-fit: cover;
-	}
-	.cover {
 		display: flex;
 		align-items: end;
 		background: var(--bg-wash);
 		color: var(--ink);
-	}
-	.cover:has(img) {
-		background: black;
-		color: white;
 	}
 	.caption {
 		box-sizing: border-box;
@@ -440,9 +428,9 @@ notes fold under it (`ListenGloss`). -->
 		font-size: clamp(0.8rem, 2.5cqw, 1.35rem);
 		line-height: 1.25;
 	}
-	img + .caption {
-		background: linear-gradient(transparent, rgb(0 0 0 / 0.9));
-		padding-top: 2em;
+	/* Publishers often put a headline on the poster itself. */
+	:global(img) + .caption {
+		display: none;
 	}
 	.caption :global(.action-glyph) {
 		grid-row: span 2;

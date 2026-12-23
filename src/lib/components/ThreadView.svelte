@@ -5,6 +5,7 @@ wiring, the empty hero, and the sending indicator (Svelte scoping binds
 the CSS to this markup). Row actions arrive as page callbacks and are
 bound to (msg, i) here, exactly like the paged actions object was. -->
 <script lang="ts">
+	import type { NewsModeActions } from "$lib/news-mode.svelte";
 	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsg, ChatMsgId } from "$lib/chat";
 	import type {
@@ -23,13 +24,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		type LocalAid
 	} from "$lib/reading";
 	import type { LanguageMenu, ReplyLanguage } from "$lib/languages";
-	import type {
-		CefrLevel,
-		NewsKind,
-		NewsPanelState,
-		NewsStaged,
-		SummarySize
-	} from "$lib/news";
+	import type { CefrLevel, NewsPanelState, NewsStaged } from "$lib/news";
 	import { parseNewsLaunch } from "$lib/news";
 	import MessageArticle from "./MessageArticle.svelte";
 	import ListenClip from "./ListenClip.svelte";
@@ -169,19 +164,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		newsMarks: Record<string, AnnotationMark[]>;
 		newsBadge: (id: AnnotationId, x: number, y: number) => void;
 		newsBadgeHover: (id: string | null) => void;
-		// Mirrors NewsPanel actions (structural, same rule as above).
-		newsActions: {
-			region: (gl: string) => void;
-			pick: (link: string) => void;
-			unpick: () => void;
-			kind: (kind: NewsKind) => void;
-			level: (level: CefrLevel) => void;
-			size: (size: SummarySize) => void;
-			launch: () => void;
-			close: () => void;
-			retry: () => void;
-			translate: (link: string) => void;
-		};
+		newsActions: NewsModeActions;
 		/** Listening drills: the mode, plus the active drill if any. */
 		listen: {
 			mode: ListenMode;

@@ -5,6 +5,7 @@ in step with the app's one music player (`music`), so the sound keeps
 going when this chat is left and the top bar takes over. Loop is on
 unless turned off. -->
 <script lang="ts">
+	import VideoThumbnail from "./VideoThumbnail.svelte";
 	import { ui } from "$lib/ui.svelte";
 	import MediaVolume from "./MediaVolume.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
@@ -54,6 +55,7 @@ unless turned off. -->
 	let typing: ReturnType<typeof setTimeout> | null = null;
 	let box = $state<HTMLInputElement | null>(null);
 	let vid = $state<HTMLVideoElement | null>(null);
+	let readyPicture = $state("");
 	onDestroy(() => {
 		seq++;
 		if (typing) clearTimeout(typing);
@@ -201,18 +203,20 @@ unless turned off. -->
 						aria-label={playing ? ui("Pause") : ui("Play")}
 						onclick={togglePlay}
 					>
+						<VideoThumbnail videoId={song.id} thumbnail={song.thumbnail} />
 						{#if mine && music.picture}
 							<video
 								bind:this={vid}
 								src={music.picture}
+								class:ready={readyPicture === music.picture}
+								onloadeddata={(e) =>
+									(readyPicture = e.currentTarget.currentSrc)}
+								onerror={() => (readyPicture = "")}
 								muted
 								loop
 								playsinline
 								preload="auto"
-								in:fade={{ duration: 200 }}
 							></video>
-						{:else if song.thumbnail}
-							<img src={song.thumbnail} alt="" draggable="false" />
 						{/if}
 						{#if !playing}
 							<span class="big-play" transition:fade={{ duration: ms(150) }}>
@@ -361,17 +365,17 @@ unless turned off. -->
 		cursor: pointer;
 		box-shadow: 0 10px 40px rgb(0 0 0 / 0.35);
 	}
-	.frame video,
-	.frame img {
+	.frame video {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		object-fit: cover;
-	}
-	.frame video {
 		object-fit: contain;
 		background: #000;
+		opacity: 0;
+	}
+	.frame video.ready {
+		opacity: 1;
 	}
 	.big-play {
 		position: absolute;

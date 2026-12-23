@@ -69,8 +69,9 @@ export interface NewsModeDeps {
 	requestSend: () => void;
 }
 
-/** Mirrors the ThreadView news actions (kept structural there). */
+/** Actions shared by the headline grid and story setup. */
 export interface NewsModeActions {
+	imageFailed: (link: string, url: string) => void;
 	region: (gl: string) => void;
 	/** Put a story in the chat (its session choices show under it). */
 	pick: (link: string) => void;
@@ -108,9 +109,12 @@ export class NewsMode {
 	fetching its article must not seed whatever chat comes next,
 	even one showing the same language's panel. */
 	private panelSeq = 0;
-	/** Scraped preview images by story link (null = none found). */
+	/** Pictures for the visible headlines, shared with setup and launch. */
 	newsImages = $state<Record<string, string | null>>({});
 	newsImageSession = new SvelteMap<string, string | null>();
+	private readonly failedImages = new SvelteSet<string>();
+	/** Backups from the pages we already read for the learner. */
+	private readonly articleImages = new SvelteMap<string, string[]>();
 	/** One reader quota shared by every image worker (20/min keyless). */
 	newsJinaGate = createRateGate(3000);
 	/** Quota-breaker deadline: a Jina 429 parks image reader legs
@@ -141,6 +145,11 @@ export class NewsMode {
 	constructor(deps: NewsModeDeps) {
 		this.deps = deps;
 		this.actions = {
+			imageFailed: (link, url) => {
+				if (this.newsImages[link] !== url) return;
+				this.failedImages.add(url);
+				this.setImage(link, null, true);
+			},
 			region: (gl: string) => {
 				void this.switchNewsRegion(gl);
 			},
@@ -266,7 +275,15 @@ export class NewsMode {
 				link,
 				decodeNewsLink,
 				this.storyPages.read,
-				this.deps.getStorage()
+				this.deps.getStorage(),
+				(urls) => {
+					if (!urls.length) return;
+					this.articleImages.set(link, [
+						...(this.articleImages.get(link) ?? []),
+						...urls
+					]);
+					this.setImage(link, null, false);
+				}
 			).then((r) => r.text);
 			this.articles.set(link, pending);
 		}
@@ -387,7 +404,7 @@ export class NewsMode {
 	 * time in card order, hits filed for later, misses silent.
 	 * Blocked or bare pages fall through to the reader's first
 	 * content image. Stale runs (region hops) file nothing visible;
-	 * leftover transients settle to the letter tile, uncached, and
+	 * leftover transients settle to the news icon, uncached, and
 	 * retry next open.
 	 */
 	async resolveNewsImages(
@@ -398,8 +415,6 @@ export class NewsMode {
 			this.news?.code === code && this.news?.region === region
 	): Promise<void> {
 		const storage = this.deps.getStorage();
-		const visible = () =>
-			this.news?.code === code && this.news?.region === region;
 		const links = stories
 			.filter(
 				(s) =>
@@ -440,18 +455,31 @@ export class NewsMode {
 							}
 				}),
 			fresh: running,
-			onSettled: (link, found, complete) => {
-				// Complete results cache even when stale — only the
-				// UI write is freshness-guarded, so hops never waste
-				// fetches. Leftover transients file UI-only (no
-				// session stamp), so next open retries them.
-				if (complete) {
-					this.newsImageSession.set(link, found);
-					if (found) storeNewsImage(storage, link, found);
-				}
-				if (visible()) this.newsImages = { ...this.newsImages, [link]: found };
-			}
+			onSettled: (link, found, complete) => this.setImage(link, found, complete)
 		});
+	}
+
+	/** A late background miss must never erase the picture found while
+	 * reading the article. Only the matching panel gets a visible update. */
+	private setImage(
+		link: string,
+		found: string | null,
+		complete: boolean
+	): void {
+		const visible = this.news?.stories.some((s) => s.link === link);
+		const current = visible
+			? this.newsImages[link]
+			: this.newsImageSession.get(link);
+		if (current && !this.failedImages.has(current)) return;
+		const next =
+			[found, ...(this.articleImages.get(link) ?? [])].find(
+				(url) => url && !this.failedImages.has(url)
+			) ?? null;
+		if (next || complete) {
+			this.newsImageSession.set(link, next);
+			if (next) storeNewsImage(this.deps.getStorage(), link, next);
+		}
+		if (visible) this.newsImages[link] = next;
 	}
 
 	/** Already-known pictures for a story list (session, then disk). */
@@ -459,11 +487,13 @@ export class NewsMode {
 		const storage = this.deps.getStorage();
 		const prefill: Record<string, string | null> = {};
 		for (const s of stories) {
-			if (s.image) continue;
 			const hit =
-				this.newsImageSession.get(s.link) ?? cachedNewsImage(storage, s.link);
-			if (hit) prefill[s.link] = hit;
-			else if (this.newsImageSession.get(s.link) === null)
+				s.image && !this.failedImages.has(s.image)
+					? s.image
+					: (this.newsImageSession.get(s.link) ??
+						cachedNewsImage(storage, s.link));
+			if (hit && !this.failedImages.has(hit)) prefill[s.link] = hit;
+			else if (this.newsImageSession.has(s.link) || s.image)
 				prefill[s.link] = null;
 		}
 		return prefill;
@@ -635,7 +665,7 @@ export class NewsMode {
 			// Closed, chat switched or deleted, or language-hopped
 			// mid-flight: don't seed a dead panel.
 			if (this.panelSeq !== panel || this.news?.code !== current.code) return;
-			const image = story.image ?? this.newsImages[link];
+			const image = this.newsImages[link];
 			if (image)
 				storeNewsLaunchImage(this.deps.getStorage(), story.title, image);
 			const att = makePastedTextAttachment(

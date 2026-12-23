@@ -1,9 +1,10 @@
 <script lang="ts">
+	import VideoThumbnail from "./VideoThumbnail.svelte";
 	import type { Snippet } from "svelte";
 	import { formatDuration } from "$lib/listen";
 
 	interface Props {
-		item: { title: string; thumbnail: string; duration: number };
+		item: { id: string; title: string; thumbnail: string; duration: number };
 		kind: "row" | "video";
 		current?: boolean;
 		disabled?: boolean;
@@ -20,7 +21,6 @@
 		onclick,
 		children
 	}: Props = $props();
-	let failed = $state("");
 </script>
 
 <button
@@ -33,15 +33,11 @@
 	aria-current={current ? "true" : undefined}
 >
 	<span class="thumb">
-		{#if item.thumbnail && failed !== item.thumbnail}
-			<img
-				src={item.thumbnail}
-				alt=""
-				loading="lazy"
-				draggable="false"
-				onerror={() => (failed = item.thumbnail)}
-			/>
-		{/if}
+		<VideoThumbnail
+			videoId={item.id}
+			thumbnail={item.thumbnail}
+			loading="lazy"
+		/>
 		<span class="play"
 			><svg viewBox="0 0 16 16" aria-hidden="true"
 				><path fill="currentColor" d="M5 2.7v10.6L13 8z" /></svg
@@ -96,15 +92,11 @@
 		border-radius: 0.6rem;
 		overflow: hidden;
 	}
-	img,
 	.play {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
-		object-fit: cover;
-	}
-	.play {
 		display: grid;
 		place-items: center;
 		color: white;
@@ -114,7 +106,7 @@
 		width: min(30%, 2rem);
 		height: auto;
 	}
-	img + .play {
+	:global(img) + .play {
 		opacity: 0;
 	}
 	button:hover:enabled .play,

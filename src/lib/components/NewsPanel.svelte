@@ -5,6 +5,7 @@ pick animation, and the surfaces. A picked card flies into the
 chat as the staged article, and the session choices show under
 it. -->
 <script lang="ts">
+	import type { NewsModeActions } from "$lib/news-mode.svelte";
 	import { ui, languageInText } from "$lib/ui.svelte";
 	import { fly, fade } from "svelte/transition";
 	import { on } from "svelte/events";
@@ -17,13 +18,10 @@ it. -->
 		SUMMARY_SIZES,
 		regionFlag,
 		sessionWords,
-		type CefrLevel,
-		type NewsKind,
 		type NewsPanelState,
 		type NewsRegion,
 		type NewsStaged,
-		type NewsStory,
-		type SummarySize
+		type NewsStory
 	} from "$lib/news";
 
 	interface Props {
@@ -38,19 +36,7 @@ it. -->
 		washId?: string | null;
 		onBadge?: (id: AnnotationId, x: number, y: number) => void;
 		onBadgeHover?: (id: string | null) => void;
-		actions: {
-			region: (gl: string) => void;
-			pick: (link: string) => void;
-			unpick: () => void;
-			kind: (kind: NewsKind) => void;
-			level: (level: CefrLevel) => void;
-			size: (size: SummarySize) => void;
-			launch: () => void;
-			close: () => void;
-			retry: () => void;
-			/** A pending headline's card came into view. */
-			translate: (link: string) => void;
-		};
+		actions: NewsModeActions;
 	}
 
 	let {
@@ -150,18 +136,11 @@ it. -->
 	/** Cards the loading grid reserves (no jump when stories land). */
 	const SKELETONS = 8;
 
-	// Keep the thumbnail space if the publisher blocks its image.
-	let broken = $state<Record<string, boolean>>({});
 	let loaded = $state<Record<string, boolean>>({});
 	const reduceMotion =
 		typeof matchMedia !== "undefined" &&
 		matchMedia("(prefers-reduced-motion: reduce)").matches;
 	const motionMs = (ms: number): number => (reduceMotion ? 0 : ms);
-
-	function imageFor(story: NewsStory): string | null | undefined {
-		if (broken[story.link]) return null;
-		return story.image ?? images[story.link];
-	}
 
 	/* Pick choreography: the other cards fade, then the picked one
 	flies from its grid slot into the chat (FLIP on transform only,
@@ -289,7 +268,7 @@ it. -->
 		{/if}
 	{/if}
 	{#if stagedStory && staged}
-		{@const image = imageFor(stagedStory)}
+		{@const image = images[stagedStory.link]}
 		{@const levelTag =
 			CEFR_LEVELS.find((l) => l.level === staged.level)?.tag ?? ""}
 		{@const words = sessionWords(staged.kind, staged.size)}
@@ -325,10 +304,11 @@ it. -->
 					{#if image}<div class="stage-thumb">
 							<img
 								src={image}
+								referrerpolicy="no-referrer"
 								alt=""
 								draggable="false"
 								onerror={() => {
-									broken[stagedStory.link] = true;
+									actions.imageFailed(stagedStory.link, image);
 								}}
 							/>
 						</div>{/if}
@@ -474,7 +454,7 @@ it. -->
 			aria-busy={translating}
 		>
 			{#each panel.stories as story, i (story.link)}
-				{@const image = imageFor(story)}
+				{@const image = images[story.link]}
 				{@const waiting = translating || story.pending === true}
 				<li
 					class="news-item"
@@ -505,6 +485,7 @@ it. -->
 										class="news-img"
 										class:loaded={loaded[story.link]}
 										src={image}
+										referrerpolicy="no-referrer"
 										alt=""
 										loading="lazy"
 										decoding="async"
@@ -513,7 +494,7 @@ it. -->
 											loaded[story.link] = true;
 										}}
 										onerror={() => {
-											broken[story.link] = true;
+											actions.imageFailed(story.link, image);
 										}}
 									/>
 								{:else if image === undefined}
@@ -1033,12 +1014,12 @@ it. -->
 		border-bottom: 1px solid var(--line);
 	}
 	.stage-thumb {
-		flex: 0 0 min(26%, 7.5em);
+		flex: 0 0 min(32%, 11em);
 	}
 	.stage-thumb img {
 		display: block;
 		width: 100%;
-		aspect-ratio: 16/10;
+		aspect-ratio: 16/9;
 		object-fit: cover;
 		border-radius: 0.65rem;
 	}

@@ -169,7 +169,19 @@ export function parseFeedItems(markup: string): FeedItem[] {
 		let image = "";
 		let width = -1;
 		for (const el of node.children) {
-			if (el.localName !== "thumbnail" && el.localName !== "content") continue;
+			// A story can enclose its photo or carry a larger video
+			// next to its thumbnail. Never pick the video for an <img>.
+			const type = el.getAttribute("type")?.toLowerCase();
+			const medium = el.getAttribute("medium")?.toLowerCase();
+			if (el.localName === "enclosure") {
+				if (!type?.startsWith("image/")) continue;
+			} else if (el.localName === "content") {
+				if (
+					(medium && medium !== "image") ||
+					(type && !type.startsWith("image/"))
+				)
+					continue;
+			} else if (el.localName !== "thumbnail") continue;
 			const url = (el.getAttribute("url") ?? "").trim();
 			if (!url) continue;
 			const w = Number(el.getAttribute("width") ?? 0) || 0;
