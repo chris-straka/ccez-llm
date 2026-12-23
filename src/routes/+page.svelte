@@ -16862,7 +16862,7 @@
 	/* Row × color rides in `Sidebar.svelte` (moved with the drawer). */
 
 	main {
-		--study-font: calc(0.92rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
+		--control-font: calc(0.92rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
 		--study-gap: 0.65rem;
 		flex: 1;
 		display: flex;
@@ -16875,7 +16875,7 @@
 	.app[data-shell="tauri"]
 		main.welcome:not(:has(:global(.study-modes)))::after {
 		content: "";
-		font-size: var(--study-font);
+		font-size: var(--control-font);
 		flex: 0 1 calc(var(--study-gap) + max(2.5rem, 2.25em + 2px));
 	}
 	/* Slim title strip: an empty drag surface, no bar. Tall enough to
@@ -17073,14 +17073,6 @@
 	thread with the text visible between them (a veil here read as a
 	white block occluding the messages). Surfaces are solid now —
 	no frost anywhere — so the strip simply stays transparent. */
-	/* Toast surfaces live with their markup in `Toasts.svelte`
-	(Svelte scoping binds them to the buttons); only the voice error
-	below stays paged. */
-	/* Speech errors ride under the toast: top of the screen, big
-	enough to notice, same dark-red pairing as the old banner so it
-	reads in both themes. A tap dismisses; silence still expires it. */
-	/* The speech-error notice renders in `Toasts.svelte` now (same
-	always-dark surface, moved with the markup). */
 	/* Phones never page-zoom: pinch is the text-size gesture
 	everywhere (settings and chats sidebars included), so the whole
 	app pans only. Inner touch-action rules intersect with this. */
@@ -17214,7 +17206,7 @@
 	}
 	/* Same opt-in as the message buttons: row error text follows the
 	text size only when message-button scaling is on (same cap). */
-	:global(main.scale-actions) :global(.error) {
+	:global(main.scale-actions) :global(.error:not(.toast)) {
 		font-size: calc(0.85rem * min(var(--font-scale, 1), 2));
 	}
 	/* Same opt-in for the latex chrome: the `$` toggle and copy button

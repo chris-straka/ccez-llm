@@ -6,7 +6,6 @@
 		flashNotice,
 		holdNotice,
 		releaseNoticeLater,
-		toastLong,
 		type NoticeState
 	} from "$lib/notices";
 
@@ -107,139 +106,112 @@
 	}
 </script>
 
-{#if notices.errorToast.message}
-	<button
-		type="button"
-		class={toastLong(notices.errorToast.message)
-			? "toast error long"
-			: "toast error"}
-		title={errorToastAction && errorToastAction.seq === notices.errorToast.seq
-			? "Open"
-			: "Click to copy"}
-		aria-live="polite"
-		transition:fade={{ duration: 160 }}
-		onpointerenter={() => holdNotice(notices, "errorToast")}
-		onpointerleave={() => releaseNoticeLater(notices, "errorToast")}
-		onclick={errorToastTap}>{notices.errorToast.message}</button
-	>
-{:else if notices.toast.message}
-	<button
-		type="button"
-		class={toastLong(notices.toast.message) ? "toast long" : "toast"}
-		title={toastAction && toastAction.seq === notices.toast.seq
-			? "Open"
-			: "Click to copy"}
-		aria-live="polite"
-		transition:fade={{ duration: 160 }}
-		onpointerenter={() => holdNotice(notices, "toast")}
-		onpointerleave={() => releaseNoticeLater(notices, "toast")}
-		onclick={toastTap}>{notices.toast.message}</button
-	>
-{/if}
+<div class="notices">
+	{#if notices.errorToast.message}
+		<button
+			type="button"
+			class="toast error"
+			title={errorToastAction && errorToastAction.seq === notices.errorToast.seq
+				? "Open"
+				: "Click to copy"}
+			aria-live="polite"
+			transition:fade={{ duration: 160 }}
+			onpointerenter={() => holdNotice(notices, "errorToast")}
+			onpointerleave={() => releaseNoticeLater(notices, "errorToast")}
+			onclick={errorToastTap}>{notices.errorToast.message}</button
+		>
+	{:else if notices.toast.message}
+		<button
+			type="button"
+			class="toast"
+			title={toastAction && toastAction.seq === notices.toast.seq
+				? "Open"
+				: "Click to copy"}
+			aria-live="polite"
+			transition:fade={{ duration: 160 }}
+			onpointerenter={() => holdNotice(notices, "toast")}
+			onpointerleave={() => releaseNoticeLater(notices, "toast")}
+			onclick={toastTap}>{notices.toast.message}</button
+		>
+	{/if}
 
-{#if notices.voice.message && !android}
-	<!-- Top notice, not the bottom banner: speech errors arrive
+	{#if notices.voice.message && !android}
+		<!-- Top notice, not the bottom banner: speech errors arrive
 	while the eyes are on the message, and a tap dismisses. -->
-	<button
-		type="button"
-		class="voice-error"
-		title="Dismiss"
-		transition:fade={{ duration: 160 }}
-		onpointerenter={() => holdNotice(notices, "voice")}
-		onpointerleave={() => releaseNoticeLater(notices, "voice")}
-		onclick={dismissVoiceError}
-	>
-		<span role="alert">{notices.voice.message}</span>
-	</button>
-{/if}
+		<button
+			type="button"
+			class="voice-error"
+			title="Dismiss"
+			transition:fade={{ duration: 160 }}
+			onpointerenter={() => holdNotice(notices, "voice")}
+			onpointerleave={() => releaseNoticeLater(notices, "voice")}
+			onclick={dismissVoiceError}
+		>
+			<span role="alert">{notices.voice.message}</span>
+		</button>
+	{/if}
+</div>
 
 <style>
-	.toast {
+	/* Keep the camera cutout clear. Only the notices receive taps, so
+	the rest of the row stays usable. Speech failures can arrive while
+	a confirmation is visible and must sit below its last line. */
+	.notices {
 		position: fixed;
-		/* Clear of the camera hole even when the WebView reports no
-		safe-area (env() = 0): 3.5rem sits below the island either way. */
 		top: max(3.5rem, calc(0.5rem + env(safe-area-inset-top, 0px)));
-		left: 50%;
-		transform: translateX(-50%);
-		/* Interface-size zoom (see the settings drawer): the
-		translate recenters the zoomed box, so the pill stays
-		centered. Desktop pills are uncapped shrink-wrap, as today
-		(long toasts already rode past the edge at 100%). */
-		zoom: var(--ui-scale, 1);
+		inset-inline: 1rem;
 		z-index: 100;
-		background: #1c1c1e;
-		color: #f2f2f7;
-		font: inherit;
-		font-size: 0.82rem;
-		padding: 0.55rem 1rem;
-		/* Outlined: on the dark theme the fill sits almost on top of
-		the app background, so the ring does the noticing. */
-		border: 1px solid #8e8e93;
-		border-color: var(--line-hover);
-		border-radius: 999px;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-		cursor: pointer;
-		white-space: nowrap;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.5rem;
+		pointer-events: none;
 	}
-	/* Light plain toast (dark-always above): white card, ink text,
-	quiet border — the same surface as the light edit card. Raw
-	values like that card, not tokens: there is no surface token. */
-	:global(html[data-theme="light"]) .toast:not(.error) {
-		background: #fff;
-		background: var(--bg-overlay);
-		color: #1c1c1e;
+	.notices button {
+		pointer-events: auto;
+		cursor: pointer;
+		box-sizing: border-box;
+		width: fit-content;
+		max-width: min(32em, 100%);
+		min-height: 2.75rem;
+		max-height: 30vh;
+		max-height: 30dvh;
+		overflow-y: auto;
+		overflow-wrap: anywhere;
+		overscroll-behavior: contain;
+		font: inherit;
+		/* Match the language controls at typical text sizes. Interface
+		size scales the text and padding inside the viewport bounds. */
+		font-size: calc(
+			clamp(1rem, var(--control-font, 1rem), 1.25rem) * var(--ui-scale, 1)
+		);
+		font-weight: 500;
+		line-height: 1.35;
+		padding: 0.5em min(1em, 5vw);
+		border: 1px solid var(--line-hover);
+		/* Round short confirmations into pills. Wrapped messages retain
+		the same corners regardless of the number of lines. */
+		border-radius: 1.25em;
+		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+	}
+	.toast {
+		background: var(--bg-raised);
 		color: var(--ink);
-		border-color: #e5e5ea;
+	}
+	:global(html[data-theme="light"]) .toast:not(.error) {
+		background: var(--bg-overlay);
 		border-color: var(--line-overlay);
 	}
-	/* Error toasts pair red both ways (same pairings as the banner):
-	the tokens already resolve per theme, so no dark override block. */
 	.toast.error {
-		background: #fdecea;
 		background: var(--error-bg);
-		color: #94250a;
 		color: var(--error-ink);
-		border-color: #e0a392;
 		border-color: var(--error-line);
 	}
-	/* Android toasts read at default text size, wrap, and scroll: a
-	long error on a phone column blew the nowrap pill full-width.
-	Plain and error share the base size, matching the voice error.
-	The .app ancestor stays global (it renders paged, unscopable). */
-	:global(.app[data-android]) .toast {
-		font-size: 0.95rem;
-		white-space: normal;
-		max-width: calc((100vw - 2rem) * var(--ui-scale-inv, 1));
-		max-height: calc(30vh * var(--ui-scale-inv, 1));
-		overflow-y: auto;
-	}
-	/* Long copy wraps into a card: the 999px stadium radius reads
-	broken past ~two lines, so toasts over TOAST_LONG_CHARS ride
-	the same 12px card radius as the app's other surfaces. */
-	.toast.long {
-		border-radius: 12px;
-	}
-	/* Speech errors ride under the toast: top of the screen, big
-	enough to notice, same dark-red pairing as the old banner so it
-	reads in both themes. A tap dismisses; silence still expires it.
-	Raw dark hexes both ways (documented always-dark exception, see
-	docs/design/colors.md) — never tokens. */
-	.voice-error {
-		position: fixed;
-		top: max(6.75rem, calc(3rem + env(safe-area-inset-top, 0px)));
-		left: 50%;
-		transform: translateX(-50%);
-		z-index: 100;
-		max-width: min(30rem, calc(100vw - 2rem));
+	/* Always dark in both themes, as in docs/design/colors.md. */
+	.notices .voice-error {
 		background: #3d1008;
 		color: #ffb4a2;
-		font: inherit;
-		font-size: 0.95rem;
-		line-height: 1.4;
-		padding: 0.7rem 1.1rem;
 		border: 0;
-		border-radius: 12px;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
-		cursor: pointer;
+		border-radius: 0.8em;
 	}
 </style>

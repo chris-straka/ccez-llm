@@ -112,6 +112,7 @@ owns the row markup and its surfaces. -->
 									type="button"
 									role="menuitem"
 									class:selected={activeCode === lang.code}
+									aria-current={activeCode === lang.code ? "true" : undefined}
 									class:typed={highlightCode === lang.code}
 									data-lang={lang.code}
 									title={quickKey && tauriBackendAvailable()
@@ -123,6 +124,9 @@ owns the row markup and its surfaces. -->
 								>
 									<span class="badge" aria-hidden="true">{lang.badge}</span>
 									{lang.name}
+									{#if activeCode === lang.code}
+										<ActionIcon kind="check" />
+									{/if}
 								</button>
 							{/each}
 						{/each}
@@ -148,7 +152,7 @@ owns the row markup and its surfaces. -->
 	.lang-menus {
 		/* The row keeps the same scale as the other study controls. */
 		container: languages / inline-size;
-		font-size: var(--study-font);
+		font-size: var(--control-font);
 		width: 100%;
 		gap: var(--study-gap) 1rem;
 	}
@@ -276,10 +280,16 @@ owns the row markup and its surfaces. -->
 		overflow-y: auto;
 	}
 	.lang-list button {
-		display: flex;
+		display: grid;
+		grid-template-columns: 1.4em minmax(0, 1fr) 1em;
+		flex: none;
 		align-items: center;
-		gap: 0.5rem;
-		font-size: 0.95rem;
+		gap: 0.4em;
+		font: inherit;
+		font-size: clamp(1rem, 0.95em, 1.25rem);
+		line-height: 1.3;
+		overflow-wrap: anywhere;
+		min-height: 2.5rem;
 		border: 0;
 		border-radius: 7px;
 		background: none;
@@ -289,6 +299,13 @@ owns the row markup and its surfaces. -->
 		color: #1c1c1e;
 		color: var(--ink);
 		transition: background-color 0.15s ease;
+	}
+	:global(.app[data-android]) .lang-list button {
+		min-height: 2.75rem;
+	}
+	.lang-list button :global(.action-glyph) {
+		height: 1em;
+		color: var(--accent);
 	}
 	.lang-list button:hover,
 	.lang-list button:focus-visible {
@@ -319,8 +336,6 @@ owns the row markup and its surfaces. -->
 		background: var(--bg-wash);
 	}
 	.badge {
-		flex: none;
-		width: 1.4rem;
 		text-align: center;
 		line-height: 1;
 	}
