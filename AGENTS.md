@@ -119,8 +119,6 @@ metadata` after a dependency change (`licenses.test.ts` fails until
 
 ## Verification economy
 
-- Iterate on the touched `*.test.ts`; full `bun run test` and `check` once
-  at the end.
 - Playwright: one invocation per file with combined `-g` patterns, then the
   whole file once; batch files into one invocation. No probe specs, no
   re-runs "just to look", no parallel same-file runs.
@@ -130,7 +128,7 @@ metadata` after a dependency change (`licenses.test.ts` fails until
 - Read failures from the run that produced them; don't re-run for details.
 - Spec-only changes (`e2e/`, `*.test.ts`) never touch the running app: say
   no restart is needed.
-- Device-only paths (Android, Windows, Linux): unit tests plus an honest
+- Device-only paths (Android, Windows, Linux): an honest
   "unverified on device" note, never a pass claim. Android verifies on the
   emulator on f through fleet (`fleet run --emulator`; headless: `-no-window`, SwiftShader graphics;
   the x86_64 image runs the arm64 release APK through its ARM
@@ -228,10 +226,7 @@ into a `src/lib/*.svelte.ts` controller when one domain is mutated from
 many places. Markup keeps moving into components. New `onKey` branches
 follow that split, never new untested guard soup.
 
-Extract for tests, not for line count. A move pays when it puts
-device-only or race-prone logic under unit tests (NativeTurns found
-three bugs on extraction); it doesn't when the code is already covered
-(gestures: pure deciders in `platform.ts` plus `android.e2e`) or the
+Don't extract for line count. A move doesn't pay when the
 controller needs a long callback list to do anything (the removed
 FlashcardsMode took 17). No big-bang moves of `onKey` or the touch listeners: pull a
 decision out when you change it.
