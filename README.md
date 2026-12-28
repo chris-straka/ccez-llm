@@ -36,6 +36,11 @@ connect it to native speech, text recognition, and background services.
 
 ## Testing
 
+The [demo tests](e2e/public-demo.e2e.ts) open a word card, order a croissant,
+and verify that saved chats and settings stay untouched. You can
+[run them against the live site](docs/platforms/web-deploy.md#public-demo)
+in Chromium and WebKit.
+
 The [browser tests](e2e/streaming-integrity.e2e.ts) switch chats while a
 reply streams and check that the new chat keeps its draft and scroll position.
 The [recovery tests](src/lib/native-turns.test.ts) simulate an interrupted

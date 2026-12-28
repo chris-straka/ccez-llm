@@ -1,6 +1,21 @@
 import { expect, test, type Page } from "./fixtures";
 import { seedMockShell } from "./mock-shell";
 
+test.beforeEach(async ({ page, baseURL }) => {
+	if (baseURL !== "https://llm.ccez.uk") return;
+	// Pages injects its analytics tag after the build. Block that exact
+	// script before the context checks the demo's own network requests.
+	await page.route(
+		/^https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js\/[a-zA-Z0-9]+$/,
+		(route) => {
+			const request = route.request();
+			if (request.method() === "GET" && request.resourceType() === "script")
+				return route.abort();
+			return route.fallback();
+		}
+	);
+});
+
 // The full app syncs on startup. Keep the normal landing page and
 // simulate an unavailable practice server, even on the owner's network.
 async function openWorkspace(page: Page) {
@@ -41,7 +56,7 @@ test("the café works directly with no provider, sync or workspace changes", asy
 	baseURL
 }) => {
 	const requests: string[] = [];
-	await page.route("**/*", async (route) => {
+	await page.context().route("**/*", async (route) => {
 		const req = route.request();
 		const url = new URL(req.url());
 		if (

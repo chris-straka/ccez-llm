@@ -16,6 +16,21 @@ starred words in memory and never calls a model or the practice service.
 The [browser tests](../../e2e/public-demo.e2e.ts) cover direct visits,
 navigation from the app, and isolation from stored chats and credentials.
 
+After a Pages deployment, run the same checks against the public site from
+fresh Chromium and WebKit profiles.
+
+```sh
+bunx playwright install chromium webkit
+bun run test:demo:live
+```
+
+The live run blocks the analytics script that Cloudflare injects. The
+direct-visit test rejects API requests, writes to the network and outside
+origins. It also checks that the demo leaves existing local storage intact.
+If a module fails to load during a rollout, check the entry scripts named
+in the HTML. A missing script can return the site's HTML fallback with a
+successful HTTP status.
+
 ## Build
 
 ```sh

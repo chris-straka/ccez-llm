@@ -6,7 +6,7 @@ import process from "node:process";
 // server instead of sharing (and killing) port 5213 via reuseExistingServer.
 const PORT = Number(process.env.E2E_PORT ?? 5213);
 
-export default defineConfig({
+const config = defineConfig({
 	testDir: "e2e",
 	// Vitest's default include would also grab *.spec.ts, so e2e specs
 	// use *.e2e.ts and are invisible to `bun run test`.
@@ -96,3 +96,16 @@ export default defineConfig({
 		timeout: 120_000
 	}
 });
+
+// Restrict the public target to the credential-free demo checks, even
+// when the environment variable is inherited by a full test invocation.
+if (process.env.CCEZ_LIVE_DEMO === "1") {
+	delete config.webServer;
+	config.use = { ...config.use, baseURL: "https://llm.ccez.uk" };
+	config.workers = 1;
+	for (const project of config.projects ?? []) {
+		project.testMatch = "**/public-demo.e2e.ts";
+	}
+}
+
+export default config;
