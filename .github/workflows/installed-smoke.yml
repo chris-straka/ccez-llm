@@ -1,0 +1,93 @@
+name: Installed packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install and launch (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: CcezLLM-windows-x64-setup.exe
+          - os: ubuntu-24.04
+            asset: CcezLLM-linux-x64.deb
+    steps:
+      - name: Fetch an exact published release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $(gh release view "$TAG" --json isDraft --jq .isDraft) == false ]]
+          gh release download "$TAG" --pattern "$ASSET"
+      - name: Install NSIS and check the WebView2 window
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --mute-audio
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP 'LLM'
+          $installer = Start-Process -FilePath '.\CcezLLM-windows-x64-setup.exe' -ArgumentList '/S',"/D=$destination" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer exited with $($installer.ExitCode)" }
+          $binary = Get-ChildItem -Path $destination -Filter 'ccez-llm.exe' -Recurse | Select-Object -First 1
+          if (-not $binary) { throw 'Missing installed application' }
+          $app = Start-Process -FilePath $binary.FullName -PassThru
+          try {
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "App exited with $($app.ExitCode)" }
+              $webview = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($app.Id) AND Name = 'msedgewebview2.exe'"
+              if ($app.MainWindowHandle -ne 0 -and $webview) { break }
+            }
+            if ($app.MainWindowHandle -eq 0 -or -not $webview) { throw 'Missing window or WebView2 process' }
+            Start-Sleep -Seconds 5
+            $app.Refresh()
+            if ($app.HasExited -or -not $app.Responding) { throw 'Window stopped responding' }
+            Write-Output "Installed $($binary.FullName) and started WebView2"
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          }
+      - name: Install Debian package and check the WebKitGTK window
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PULSE_SERVER: unix:/dev/null
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ./CcezLLM-linux-x64.deb xvfb xauth xdotool dbus-x11 gnome-keyring
+          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' dbus-run-session -- bash -eu <<'SH'
+          printf 'ephemeral' | gnome-keyring-daemon --unlock --components=secrets
+          /usr/bin/ccez-llm &
+          app=$!
+          trap 'kill "$app" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$app"
+            if xdotool search --onlyvisible --pid "$app" getwindowgeometry | grep -qE 'Geometry: [0-9]{3,}x[0-9]{3,}'; then
+              break
+            fi
+            sleep 1
+          done
+          sleep 5
+          kill -0 "$app"
+          xdotool search --onlyvisible --pid "$app" getwindowgeometry | grep -E 'Geometry: [0-9]{3,}x[0-9]{3,}'
+          pgrep -af -P "$app" WebKitWebProcess
+          SH
