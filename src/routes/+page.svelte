@@ -1,4 +1,17 @@
 <script lang="ts">
+	import {
+		cjkWordRangeAtPoint,
+		hoverWordRange,
+		selectionHitsPoint,
+		wordRangeAtPoint,
+		wordUnderCursor
+	} from "$lib/word-at-point";
+	import {
+		selectWordAtPoint,
+		selectSentenceAtPoint,
+		selectParagraphAtPoint
+	} from "$lib/tap-selection";
+	import { createMessageDrag } from "$lib/message-drag";
 	// The chat workspace connects UI events to storage and platform services.
 	// Follow a reply through chat.ts and native-turns.svelte.ts, or a word
 	// lookup through annotate-mode.svelte.ts and reading.ts. Both flows
@@ -295,8 +308,6 @@
 		spreadPanelCenters,
 		highlightSteady,
 		panelCenterMoved,
-		lineStartOffset,
-		offChatDragLineY,
 		menuBtnTouchAction,
 		selMenuDragTarget
 	} from "$lib/sel-geometry";
@@ -379,11 +390,9 @@
 		selectionSlices,
 		shrinkPanelToContent,
 		spanRect,
-		textBlockAtPoint,
 		tintSelectionSpans,
 		unwrapFuriganaTint
 	} from "$lib/selTint";
-	import { caretOffsetInBlock, nodeAtBlockOffset } from "$lib/caret";
 	import { frontendPingOnDone } from "$lib/turns";
 	import {
 		APK_CHECK_KEY,
@@ -509,7 +518,6 @@
 		sliceRunsForQuote,
 		speechKanaForQuote,
 		quoteStartForContext,
-		wordBoundsAt,
 		groupRuns,
 		type GroupedRun,
 		type LocalAid,
@@ -4395,7 +4403,7 @@
 		const message = chat.messages[hoveredIdx];
 		const lang = chat.replyLang;
 		if (!message || !lang) return;
-		const hit = hoverWordRange();
+		const hit = hoverWordRange(lastPointer);
 		if (!hit || [...hit.word].length < 3) return;
 		if (wordList.status(lang, hit.word) === "known") return;
 		// The hovered occurrence, as A will file it: its paragraph is the
@@ -4437,40 +4445,6 @@
 				onPartial
 			})
 		);
-	}
-	/**
-	 * Word under the pointer for hover hotkeys: caret-precise (not
-	 * element hover), bounded with the word segmenter, null on
-	 * whitespace or outside text. The caller selects the range, so
-	 * the quote files exactly like a live selection.
-	 */
-	function hoverWordRange(): {
-		word: string;
-		node: Text;
-		start: number;
-		end: number;
-	} | null {
-		let range: Range | null;
-		try {
-			range = document.caretRangeFromPoint(lastPointer.x, lastPointer.y);
-		} catch {
-			return null;
-		}
-		if (!range) return null;
-		const node = range.startContainer;
-		if (!(node instanceof Text)) return null;
-		// Message text and news headlines only: action-row buttons,
-		// badges, and pills are words too, but filing UI chrome as an
-		// annotation is nonsense — those hovers keep the old aids
-		// behavior.
-		if (!node.parentElement?.closest(".rendered, .news-card-title"))
-			return null;
-		const text = node.textContent ?? "";
-		const bounds = wordBoundsAt(text, range.startOffset);
-		if (!bounds) return null;
-		const word = text.slice(bounds[0], bounds[1]);
-		if (!word.trim()) return null;
-		return { word, node, start: bounds[0], end: bounds[1] };
 	}
 	/**
 	 * Clicking into the main chat closes the sidebars: the settings
@@ -6137,86 +6111,6 @@
 		const article = target ? annotateMode.articleOf(target) : null;
 		if (!(article instanceof HTMLElement)) return null;
 		return messageIndexFromId(article.id, viewChat.messages.length);
-	}
-
-	/** Prose block owning a tap point's text (rendered message only),
-	with the caret range at the point. Null outside message text. */
-	/** Caret offset ↔ node math lives in $lib/caret (jsdom-tested). */
-	/** Triple-tap: select the sentence around the tap point. False
-	keeps native behavior (the override never fires blind). */
-	/** Shared tap-to-select engine: resolve the span with a bounds
-	function, then set the live selection to it. Word and sentence
-	taps differ only in the span function, so they share this (the
-	paragraph tap selects the whole block instead). */
-	function selectSpanAtPoint(
-		clientX: number,
-		clientY: number,
-		spanFor: (text: string, caret: number) => [number, number] | null
-	): boolean {
-		const found = textBlockAtPoint(clientX, clientY);
-		const selection = window.getSelection();
-		if (!found || !selection) return false;
-		const text = found.block.textContent ?? "";
-		const caret = caretOffsetInBlock(
-			document,
-			found.block,
-			found.range.startContainer,
-			found.range.startOffset
-		);
-		const span = spanFor(text, caret);
-		if (!span) return false;
-		const [start, end] = span;
-		if (end <= start) return false;
-		const anchor = nodeAtBlockOffset(document, found.block, start);
-		const focus = nodeAtBlockOffset(document, found.block, end);
-		if (!anchor || !focus) return false;
-		try {
-			selection.setBaseAndExtent(
-				anchor.node,
-				anchor.offset,
-				focus.node,
-				focus.offset
-			);
-		} catch {
-			return false;
-		}
-		return !selection.isCollapsed;
-	}
-
-	function selectSentenceAtPoint(clientX: number, clientY: number): boolean {
-		return selectSpanAtPoint(clientX, clientY, (text, caret) => {
-			const [start, end] = sentenceBounds(text, caret);
-			return end <= start ? null : [start, end];
-		});
-	}
-
-	/** Double-tap: select the word around the tap point. The native
-	double-tap gesture never fires for touch here (`touch-action:
-	manipulation` on html/body eats it — verified on-device: the pair
-	produces one empty selectionchange), so the run takes the word
-	itself (Segmenter bounds, CJK-aware) instead of leaving the pair
-	to the OS. Mouse double-click is unaffected. False keeps native
-	behavior. */
-	function selectWordAtPoint(clientX: number, clientY: number): boolean {
-		return selectSpanAtPoint(clientX, clientY, (text, caret) =>
-			wordBoundsAt(text, caret)
-		);
-	}
-
-	/** Quadruple-tap: select the whole paragraph block. */
-	function selectParagraphAtPoint(clientX: number, clientY: number): boolean {
-		const found = textBlockAtPoint(clientX, clientY);
-		const selection = window.getSelection();
-		if (!found || !selection) return false;
-		try {
-			const range = document.createRange();
-			range.selectNodeContents(found.block);
-			selection.removeAllRanges();
-			selection.addRange(range);
-		} catch {
-			return false;
-		}
-		return !selection.isCollapsed;
 	}
 
 	/** When a badge was last pressed: a click run that began on a
@@ -13307,7 +13201,7 @@
 				(bareAOnly || shiftAOnly) &&
 				(hoveredIdx >= 0 || newsMode.news !== null) &&
 				(window.getSelection()?.toString() ?? "") === ""
-					? hoverWordRange()
+					? hoverWordRange(lastPointer)
 					: null;
 			const msgFacts = {
 				...keyFacts(event),
@@ -14181,8 +14075,6 @@
 			if (!anchor?.closest(".messages .rendered")) return;
 			event.preventDefault();
 		};
-		/** Press point for the drag-vs-click read in onMouseUp below. */
-		let downClient: { x: number; y: number } | null = null;
 		// An open annotation popup (the create pill or an answer card)
 		// owns selection: a press over other text starts no selection
 		// (its click still closes the popup), so a stray drag can't
@@ -14214,10 +14106,6 @@
 		};
 		/** This press was refused by guardPopupSelection: no drag arms. */
 		let pressGuarded = false;
-		const noteDownPoint = (event: MouseEvent): void => {
-			downClient =
-				event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
-		};
 		/**
 		 * Middle-drag on a message: press (button 1) records the point
 		 * and owning message; a horizontal run folds it, a vertical run
@@ -14273,149 +14161,13 @@
 			midDown = null;
 			midActed = false;
 		};
-		/** Latest pointer point (drag-vs-click for the mid-drag
-		collapse restore below). Passive, one store per move. */
-		let lastMoveClient: { x: number; y: number } | null = null;
 		/** Latest window pointer point (keyboard speech chords read
 		the word/sentence/paragraph under it): passive, one store per
 		move into the component-level cell below, never reactive. */
 		const noteHoverPoint = (event: MouseEvent): void => {
 			lastHoverClient = { x: event.clientX, y: event.clientY };
 		};
-		const noteMovePoint = (event: MouseEvent): void => {
-			if (!selectingInMessage && !offChatDragArmed) return;
-			lastMoveClient = { x: event.clientX, y: event.clientY };
-			if (pressedArticle && movedSinceDown()) containDragTo(pressedArticle);
-			// Silent engine collapses (no selectionchange fires) get
-			// restored here, synchronously before paint; evented ones
-			// go through trimMessageDrag below. Plain lets only — no
-			// re-render for pointer travel.
-			const live = window.getSelection();
-			if (live) {
-				restoreDragSelection(live);
-				trackDragSelection(live);
-			}
-		};
-		// A drag that starts in message text never highlights its
-		// neighbors: while the button is down, any selection escaping
-		// the anchor article trims back live (mouseup's lock only fixed
-		// it after the fact, flashing two messages blue mid-drag).
-		let selectingInMessage = false;
-		// A drag that starts off-chat (gutter, margins, off-screen)
-		// never highlights above the cursor's current line: while the
-		// button is down, an anchor end outside message text pins back
-		// to the focus line's start on every selection change.
-		let offChatDragArmed = false;
-		// Cross-message drag containment (WebKit): the engine re-anchors
-		// a drag into the next selectable block, and the flip fires no
-		// selectionchange the lock can see — post-flip both ends sit in
-		// one article, so the highlight visibly jumps messages and the
-		// quote lands on the wrong one. While a message drag is down,
-		// every other article's prose goes unselectable inline (a
-		// stylesheet can't reach the child component's .rendered past
-		// scoping): the engine clamps at the anchor article's edge
-		// instead of flipping, and mouseup's lock only ever sees one
-		// article. Always cleared on mouseup/blur — never a resting state.
-		// It arms only once the pointer travels (noteMovePoint): clicks
-		// never move, and every other message going unselectable under
-		// each press of a double or triple click made WebKit draw their
-		// underlines across the clicked message's first line.
-		let dragAnchorArticle: Element | null = null;
-		/** The message a press in message text landed in. */
-		let pressedArticle: Element | null = null;
-		/** The message the drag belongs to, contained yet or not. */
-		const dragArticle = (): Element | null =>
-			dragAnchorArticle ?? pressedArticle;
-		const containDragTo = (article: Element | null): void => {
-			if (dragAnchorArticle === article) return;
-			for (const el of document.querySelectorAll("[data-drag-none]")) {
-				if (el instanceof HTMLElement) {
-					el.style.userSelect = "";
-					el.style.removeProperty("-webkit-user-select");
-				}
-				el.removeAttribute("data-drag-none");
-			}
-			dragAnchorArticle?.removeAttribute("data-drag-anchor");
-			dragAnchorArticle = article;
-			if (!article) return;
-			article.setAttribute("data-drag-anchor", "1");
-			const scope = article.closest(".messages") ?? document;
-			for (const prose of scope.querySelectorAll(
-				'article[id^="msg-"]:not([data-drag-anchor]) .rendered'
-			)) {
-				if (prose instanceof HTMLElement) {
-					prose.setAttribute("data-drag-none", "1");
-					prose.style.userSelect = "none";
-					prose.style.setProperty("-webkit-user-select", "none");
-				}
-			}
-		};
-		// Last in-article drag selection (nodes + offsets): WebKit folds
-		// the whole drag when the focus crosses into unselectable
-		// content (gaps, contained articles), collapsing mid-gesture.
-		// While the button stays down and moving, that collapse is
-		// never intent — put the last good selection back before paint
-		// so the highlight freezes at the anchor article's edge instead
-		// of vanishing. Clicks never move (>4px, the onMouseUp line),
-		// so click-deselect still clears. Nodes are re-checked on every
-		// restore (stream swaps detach them).
-		let lastGoodDragRange: {
-			an: Node;
-			ao: number;
-			fn: Node;
-			fo: number;
-		} | null = null;
-		const movedSinceDown = (): boolean => {
-			if (!downClient || !lastMoveClient) return false;
-			return (
-				Math.hypot(
-					lastMoveClient.x - downClient.x,
-					lastMoveClient.y - downClient.y
-				) > 4
-			);
-		};
-		const trackDragSelection = (live: Selection): void => {
-			if (live.isCollapsed || live.rangeCount === 0) return;
-			const anchorNode = live.anchorNode;
-			const focusNode = live.focusNode;
-			if (!anchorNode || !focusNode) return;
-			const anchorArticle = annotateMode.articleOf(anchorNode);
-			if (anchorArticle && anchorArticle === dragArticle()) {
-				lastGoodDragRange = {
-					an: anchorNode,
-					ao: live.anchorOffset,
-					fn: focusNode,
-					fo: live.focusOffset
-				};
-			}
-		};
-		const restoreDragSelection = (live: Selection): boolean => {
-			if (!live.isCollapsed) return false;
-			if (!movedSinceDown() || !lastGoodDragRange) return false;
-			// Dragging home to the anchor point cancels: only resurrect
-			// collapses stranded outside the anchor article.
-			if (annotateMode.articleOf(live.anchorNode) === dragArticle())
-				return false;
-			// Collapses inside the prompt or a control are that
-			// gesture's business (editor selections), never the
-			// message drag's.
-			const collapsedEl =
-				live.anchorNode instanceof Element
-					? live.anchorNode
-					: live.anchorNode?.parentElement;
-			if (collapsedEl?.closest("input, textarea")) return false;
-			const { an, ao, fn, fo } = lastGoodDragRange;
-			if (!document.contains(an) || !document.contains(fn)) {
-				lastGoodDragRange = null;
-				return false;
-			}
-			try {
-				live.setBaseAndExtent(an, ao, fn, fo);
-				return true;
-			} catch {
-				return false;
-			}
-		};
+		const drag = createMessageDrag((node) => annotateMode.articleOf(node));
 		const armMessageDrag = (event: MouseEvent): void => {
 			const target = event.target instanceof Element ? event.target : null;
 			// Clicking off dismisses the pinyin overlay even when the
@@ -14426,39 +14178,11 @@
 			// the readings panel for Han quotes (see openBadge), and
 			// this listener runs after it in the same gesture.
 			if (!target?.closest("[data-ann-badge]")) dismissSelPanels();
-			const guarded = pressGuarded;
+			drag.begin(event, pressGuarded, androidUI);
 			pressGuarded = false;
-			selectingInMessage =
-				!guarded &&
-				event.button === 0 &&
-				!!target?.closest(".messages .rendered");
-			offChatDragArmed =
-				!guarded &&
-				event.button === 0 &&
-				!target?.closest(".messages .rendered");
-			lastGoodDragRange = null;
-			pressedArticle = selectingInMessage
-				? annotateMode.articleOf(target)
-				: null;
-			containDragTo(null);
-			// Third press on: WebKit picks the whole paragraph on the
-			// press, then the release swaps in the sentence (a paragraph
-			// flash). Holding the press keeps the last pick; the release
-			// picks from the point (onSelectEnd).
-			if (selectingInMessage && event.detail >= 3 && !androidUI)
-				event.preventDefault();
 		};
 		const trimMessageDrag = (): void => {
-			if (selectingInMessage) {
-				const live = window.getSelection();
-				if (live) {
-					restoreDragSelection(live);
-					trackDragSelection(live);
-					lockSelectionToMessage(live, (n) => annotateMode.articleOf(n));
-				}
-				return;
-			}
-			clampOffChatDrag();
+			if (drag.trim()) return;
 			// The readings overlays belong to one highlight: a changed
 			// or cleared selection dismisses them (mid-drag leaves them
 			// until release, like the menu's own paths).
@@ -14519,173 +14243,8 @@
 				fieldLive
 			);
 		};
-		/** The caret at a screen point (WebKit and Chromium spell it
-		 * differently); null off text. */
-		const caretAt = (
-			x: number,
-			y: number
-		): { node: Node; offset: number } | null => {
-			const doc = document as Document & {
-				caretPositionFromPoint?: (
-					x: number,
-					y: number
-				) => { offsetNode: Node; offset: number } | null;
-			};
-			if (typeof doc.caretPositionFromPoint === "function") {
-				const pos = doc.caretPositionFromPoint(x, y);
-				return pos ? { node: pos.offsetNode, offset: pos.offset } : null;
-			}
-			const range = document.caretRangeFromPoint?.(x, y);
-			return range
-				? { node: range.startContainer, offset: range.startOffset }
-				: null;
-		};
-		/** The screen box of the line holding a caret (a collapsed
-		 * range has no box at some positions: measure a character). */
-		const caretLineBox = (node: Node, offset: number): DOMRect | null => {
-			const range = document.createRange();
-			try {
-				range.setStart(node, offset);
-				range.collapse(true);
-				const box = range.getClientRects()[0];
-				if (box && box.height > 0) return box;
-				const len = node instanceof Text ? node.length : node.childNodes.length;
-				if (offset < len) range.setEnd(node, offset + 1);
-				else if (offset > 0) range.setStart(node, offset - 1);
-				const near = range.getClientRects();
-				const pick = offset < len ? near[0] : near[near.length - 1];
-				return pick && pick.height > 0 ? pick : null;
-			} catch {
-				return null;
-			}
-		};
-		/**
-		 * Where an off-chat drag over this message's text starts: the
-		 * start of the visual line under the press (beside the text),
-		 * else of the cursor's own line. Measured from layout: wrapped
-		 * lines carry no newline. Null when layout can't say.
-		 */
-		const offChatLineStart = (
-			focusNode: Node,
-			focusOffset: number
-		): { node: Node; offset: number } | null => {
-			const focusEl =
-				focusNode instanceof Element ? focusNode : focusNode.parentElement;
-			const rendered = focusEl?.closest(".messages .rendered");
-			if (!rendered) return null;
-			const line = caretLineBox(focusNode, focusOffset);
-			if (!line) return null;
-			const text = rendered.getBoundingClientRect();
-			const y = offChatDragLineY(
-				downClient?.y ?? line.top,
-				text.top,
-				line.top,
-				line.bottom
-			);
-			const start = caretAt(text.left + 1, y);
-			return start && rendered.contains(start.node) ? start : null;
-		};
-		/** Document order of two carets: negative when `a` is first. */
-		const caretOrder = (
-			a: { node: Node; offset: number },
-			b: { node: Node; offset: number }
-		): number => {
-			const ra = document.createRange();
-			ra.setStart(a.node, a.offset);
-			const rb = document.createRange();
-			rb.setStart(b.node, b.offset);
-			return ra.compareBoundaryPoints(Range.START_TO_START, rb);
-		};
-		const clampOffChatDrag = (): void => {
-			if (!offChatDragArmed) return;
-			try {
-				const live = window.getSelection();
-				if (!live || live.rangeCount === 0) return;
-				// Mid-drag engine collapse first (same restore as the
-				// in-message path below): WebKit folds the drag when
-				// the focus crosses unselectable content.
-				restoreDragSelection(live);
-				if (live.isCollapsed) return;
-				const anchorNode = live.anchorNode;
-				const focusNode = live.focusNode;
-				if (!anchorNode || !focusNode) return;
-				const anchorEl =
-					anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
-				const focusEl =
-					focusNode instanceof Element ? focusNode : focusNode.parentElement;
-				if (!focusEl?.closest(".messages .rendered")) return;
-				// Anchors in the prompt or a control are their own
-				// gesture (editor selections, button presses) — never
-				// an off-chat message drag.
-				if (anchorEl?.closest("input, textarea")) return;
-				const anchor = { node: anchorNode, offset: live.anchorOffset };
-				const focus = { node: focusNode, offset: live.focusOffset };
-				const sameArticle =
-					!!anchorEl?.closest(".messages .rendered") &&
-					annotateMode.articleOf(anchorNode) ===
-						annotateMode.articleOf(focusNode);
-				// First contact with message text anchors the drag: later
-				// moves into other articles clamp at this article's edge
-				// instead of flipping the anchor (see containDragTo).
-				containDragTo(annotateMode.articleOf(focusNode));
-				// A margin press has no text under it, so the engine seats
-				// the anchor at some nearby selectable spot — often an
-				// earlier paragraph. The drag starts where the press was
-				// instead: the visual line beside it (or the cursor's
-				// line), never above. Anchors on or after that line in
-				// this message stay (a drag leftwards or down is real).
-				const start = offChatLineStart(focusNode, live.focusOffset);
-				if (start) {
-					const keep =
-						sameArticle &&
-						caretOrder(anchor, start) >= 0 &&
-						caretOrder(anchor, focus) <= 0;
-					if (!keep && caretOrder(start, focus) <= 0)
-						live.setBaseAndExtent(
-							start.node,
-							start.offset,
-							focusNode,
-							live.focusOffset
-						);
-					trackDragSelection(live);
-					return;
-				}
-				// No layout to read (text-only fallback): newline lines.
-				if (sameArticle) return;
-				if (focusNode instanceof Text) {
-					const text = focusNode.textContent ?? "";
-					const lineStart = lineStartOffset(text, live.focusOffset);
-					live.setBaseAndExtent(
-						focusNode,
-						lineStart,
-						focusNode,
-						live.focusOffset
-					);
-				}
-				trackDragSelection(live);
-			} catch {
-				// Selection trimming is cosmetic: never break the drag.
-			}
-		};
 		const onMouseUp = (event: MouseEvent) => {
-			// Release-restore before the clears below: a drag that died
-			// mid-gesture (WebKit folds it crossing unselectable
-			// content) summons off its last live selection instead of
-			// nothing. Clicks never moved (restore no-ops) so
-			// click-deselect still clears; releases outside the chat
-			// stay silent (sidebar release = cancel); right-click keeps
-			// its speak path.
-			const upTarget = event.target instanceof Element ? event.target : null;
-			if (event.button !== 2 && upTarget?.closest(".messages")) {
-				const liveUp = window.getSelection();
-				if (liveUp) restoreDragSelection(liveUp);
-			}
-			selectingInMessage = false;
-			offChatDragArmed = false;
-			lastGoodDragRange = null;
-			lastMoveClient = null;
-			pressedArticle = null;
-			containDragTo(null);
+			const dragged = drag.release(event);
 			// Compat mouseup trailing a touch-handled selection: the menu
 			// is already up, and the staleness check below would clear it
 			// as a no-change click (touchMenuAt lives with the touchend
@@ -14726,13 +14285,7 @@
 				// included). Drags ending on a control keep the old path
 				// (a selection drawn across into a button still summons).
 				if (!target?.closest(".sel-menu, .ann-dock")) {
-					const endedDrag = downClient
-						? Math.hypot(
-								event.clientX - downClient.x,
-								event.clientY - downClient.y
-							) > 4
-						: false;
-					if (!endedDrag) {
+					if (!dragged) {
 						// WebKit: clearing the selection on mouseup after a
 						// field took focus destroys the just-placed caret —
 						// later keystrokes dispatch yet never become text
@@ -14754,12 +14307,6 @@
 			// Clicks clear stale highlights; drags never do — a press in
 			// the gutter that travels into the chat keeps the highlight
 			// it started with (the press itself is preserved above).
-			const dragged = downClient
-				? Math.hypot(
-						event.clientX - downClient.x,
-						event.clientY - downClient.y
-					) > 4
-				: false;
 			// A plain click anywhere dismisses: the stale-highlight path
 			// below clears it (a changed selection from a multi-click
 			// reselect is new work, not a collapse — it falls through to
@@ -14807,287 +14354,6 @@
 			}
 			onSelectEnd(event, event.clientX);
 		};
-		// Base-text char under a point: aid readings (pinyin ruby,
-		// furigana .frb/.frt spans) split prose into elements, so the
-		// caret can land on a wrapper or on the reading itself.
-		// Readings never speak — resolve to the base char under the
-		// point instead.
-		function baseCharAtPoint(
-			root: Element,
-			x: number,
-			y: number
-		): { node: Text; index: number } | null {
-			try {
-				const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-				let n: Node | null = null;
-				while ((n = walker.nextNode())) {
-					const textNode = n as Text;
-					if (textNode.parentElement?.closest("rt, rp, .frt")) continue;
-					const text = textNode.textContent ?? "";
-					if (text.length === 0) continue;
-					const nodeRect = document.createRange();
-					nodeRect.selectNodeContents(textNode);
-					const bounds = nodeRect.getBoundingClientRect();
-					if (
-						x < bounds.left - 2 ||
-						x > bounds.right + 2 ||
-						y < bounds.top - 2 ||
-						y > bounds.bottom + 2
-					)
-						continue;
-					for (let i = 0; i < text.length; i++) {
-						try {
-							const char = document.createRange();
-							char.setStart(textNode, i);
-							char.setEnd(textNode, i + 1);
-							const rect = char.getBoundingClientRect();
-							if (rect.width === 0 && rect.height === 0) continue;
-							if (
-								x >= rect.left - 2 &&
-								x <= rect.right + 2 &&
-								y >= rect.top - 2 &&
-								y <= rect.bottom + 2
-							)
-								return { node: textNode, index: i };
-						} catch {
-							continue;
-						}
-					}
-				}
-			} catch {
-				return null;
-			}
-			return null;
-		}
-		/** CJK scripts whose double-click (and caret) boundaries round
-		engine-dependently: a click on 塔 can resolve the neighbor や. */
-		const CJK_WORD_RE =
-			/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
-
-		/** True when the live message selection's on-screen span covers
-		the point (same pad as rangeContainsPoint below): a right-click
-		with a highlight reads the highlight only when the click lands
-		inside it. WebKit word-selects on right-mousedown with its own
-		breaker (ルーブル beside a 館 click); Chromium leaves no
-		selection at all — so a highlight the click missed is the
-		engine's neighbor pick, never the user's, and the word under
-		the cursor wins instead. */
-		function selectionHitsPoint(x: number, y: number): boolean {
-			try {
-				const live = window.getSelection();
-				if (!live || live.rangeCount === 0 || live.isCollapsed) return false;
-				return [...live.getRangeAt(0).getClientRects()].some(
-					(rect) =>
-						x >= rect.left - 2 &&
-						x <= rect.right + 2 &&
-						y >= rect.top - 2 &&
-						y <= rect.bottom + 2
-				);
-			} catch {
-				return false;
-			}
-		}
-		/** True when the point lands inside the node's [start, end) screen span. */
-		function rangeContainsPoint(
-			node: Node,
-			start: number,
-			end: number,
-			x: number,
-			y: number
-		): boolean {
-			try {
-				const span = document.createRange();
-				const length = node.textContent?.length ?? 0;
-				span.setStart(node, Math.min(start, length));
-				span.setEnd(node, Math.min(end, length));
-				return [...span.getClientRects()].some(
-					(rect) =>
-						x >= rect.left - 2 &&
-						x <= rect.right + 2 &&
-						y >= rect.top - 2 &&
-						y <= rect.bottom + 2
-				);
-			} catch {
-				return false;
-			}
-		}
-
-		/**
-		 * Point-anchored CJK word range: candidate segments around the
-		 * caret, keeping the first whose on-screen rect actually
-		 * contains the point — the click, not the rounding, decides.
-		 * Null for non-CJK points (native selection stands).
-		 */
-		function cjkWordRangeAtPoint(x: number, y: number): Range | null {
-			return wordRangeAtPoint(x, y, true);
-		}
-
-		function wordRangeAtPoint(
-			x: number,
-			y: number,
-			cjkOnly: boolean
-		): Range | null {
-			const at = document.elementFromPoint(x, y);
-			const body =
-				at instanceof Element ? at.closest(".messages .rendered") : null;
-			if (!(body instanceof HTMLElement)) return null;
-			const origins: Array<{ node: Text; offset: number }> = [];
-			try {
-				if (typeof document.caretRangeFromPoint === "function") {
-					const pos = document.caretRangeFromPoint(x, y);
-					const container = pos?.startContainer ?? null;
-					if (
-						container &&
-						container.nodeType === Node.TEXT_NODE &&
-						body.contains(container) &&
-						!container.parentElement?.closest("rt, rp, .frt, [data-ann-badge]")
-					) {
-						origins.push({
-							node: container as Text,
-							offset: pos?.startOffset ?? 0
-						});
-					}
-				}
-			} catch {
-				// Fall through to the per-char scan below.
-			}
-			const base =
-				cjkOnly || !origins.length ? baseCharAtPoint(body, x, y) : null;
-			if (base && base.node !== origins[0]?.node)
-				origins.push({ node: base.node, offset: base.index });
-			for (const origin of origins) {
-				const text = origin.node.textContent ?? "";
-				const offsets = [
-					origin.offset,
-					origin.offset - 1,
-					origin.offset + 1
-				].filter(
-					(off, i, all) =>
-						off >= 0 && off <= text.length && all.indexOf(off) === i
-				);
-				for (const off of offsets) {
-					const bounds = wordBoundsAt(text, off);
-					if (!bounds) continue;
-					const word = text.slice(bounds[0], bounds[1]);
-					if (!word || (cjkOnly && !CJK_WORD_RE.test(word))) continue;
-					if (rangeContainsPoint(origin.node, bounds[0], bounds[1], x, y)) {
-						try {
-							const range = document.createRange();
-							range.setStart(origin.node, bounds[0]);
-							range.setEnd(origin.node, bounds[1]);
-							return range;
-						} catch {
-							continue;
-						}
-					}
-				}
-			}
-			return null;
-		}
-
-		// Word under the cursor, or "" on open space / non-text.
-		function wordUnderCursor(event: MouseEvent, body: Element): string {
-			let node: Node | null = null;
-			let offset = 0;
-			try {
-				if (typeof document.caretRangeFromPoint === "function") {
-					const range = document.caretRangeFromPoint(
-						event.clientX,
-						event.clientY
-					);
-					node = range?.startContainer ?? null;
-					offset = range?.startOffset ?? 0;
-				}
-			} catch {
-				node = null;
-			}
-			// Element landing (ruby/span wrappers, split boundaries)
-			// or a reading hit: resolve the base-text char under the
-			// point. Readings (rt/rp/.frt) never count as text hits
-			// either — the caret path below would speak the kana
-			// instead of the kanji.
-			if (
-				!node ||
-				node.nodeType !== Node.TEXT_NODE ||
-				!body.contains(node) ||
-				(node as Text).parentElement?.closest("rt, rp, .frt") !== null
-			) {
-				const hit = baseCharAtPoint(body, event.clientX, event.clientY);
-				if (!hit) return "";
-				node = hit.node;
-				offset = hit.index;
-			}
-			const text = node.textContent ?? "";
-			// Caret snapped past the text (open-space click resolving
-			// to a node edge): only retry inside the char when the
-			// point is actually over the text — far padding is message
-			// space, not the edge word.
-			if ((offset >= text.length || offset <= 0) && text.length > 0) {
-				try {
-					const edge = document.createRange();
-					if (offset >= text.length) {
-						edge.setStart(node, text.length - 1);
-						edge.setEnd(node, text.length);
-						if (event.clientX > edge.getBoundingClientRect().right + 2)
-							return "";
-					} else {
-						edge.setStart(node, 0);
-						edge.setEnd(node, 1);
-						if (event.clientX < edge.getBoundingClientRect().left - 2)
-							return "";
-					}
-				} catch {
-					// Unmeasurable edge: fall through to the word retry.
-				}
-			}
-			// Node-edge landings (a click on a glyph's far edge
-			// resolving past it) retry inside the char. Segmented
-			// bounds, not maximal-run expansion: an isolated CJK word
-			// inside an unspaced run must resolve to itself (没有,
-			// not the whole clause) — same segmentation the hover
-			// path uses.
-			const bounds = wordBoundsAt(text, offset);
-			if (!bounds) return "";
-			let word = text.slice(bounds[0], bounds[1]);
-			// CJK boundary rounding is engine-dependent (a click on 塔
-			// can resolve the neighbor や): when the raw pick is CJK
-			// but its rect misses the point, retry the adjacent
-			// offsets and keep the first pick containing it — other
-			// scripts keep the raw pick untouched.
-			if (
-				word &&
-				CJK_WORD_RE.test(word) &&
-				!rangeContainsPoint(
-					node,
-					bounds[0],
-					bounds[1],
-					event.clientX,
-					event.clientY
-				)
-			) {
-				word = "";
-				for (const off of [offset - 1, offset + 1]) {
-					if (off < 0 || off > text.length) continue;
-					const retry = wordBoundsAt(text, off);
-					if (!retry) continue;
-					const candidate = text.slice(retry[0], retry[1]);
-					if (!candidate || !CJK_WORD_RE.test(candidate)) continue;
-					if (
-						rangeContainsPoint(
-							node,
-							retry[0],
-							retry[1],
-							event.clientX,
-							event.clientY
-						)
-					) {
-						word = candidate;
-						break;
-					}
-				}
-			}
-			return word;
-		}
 		// Desktop right-click reads aloud (the selection, else the word
 		// under the cursor; open space reads nothing. A second
 		// right-click restarts it, never stops it) AND opens the
@@ -15382,10 +14648,7 @@
 			stopScrollHold();
 			// A drag released off-window never sees mouseup: drop the
 			// containment so prose stays selectable on return.
-			lastGoodDragRange = null;
-			lastMoveClient = null;
-			pressedArticle = null;
-			containDragTo(null);
+			drag.clearContainment();
 		};
 		// Coming back to the window lands you in the prompt (pill box when
 		// annotating), so Tab continues from there. Never yank focus out of
@@ -15655,10 +14918,9 @@
 		window.addEventListener("mousedown", onBadgePress, true);
 		window.addEventListener("mousedown", preserveMessageHighlight, true);
 		window.addEventListener("mousedown", snapSelection, true);
-		window.addEventListener("mousedown", noteDownPoint, true);
 		window.addEventListener("mousedown", armMessageDrag, true);
 		window.addEventListener("mousedown", noteMiddleDown, true);
-		window.addEventListener("mousemove", noteMovePoint, { passive: true });
+		window.addEventListener("mousemove", drag.move, { passive: true });
 		window.addEventListener("mousemove", noteMiddleMove, { passive: true });
 		window.addEventListener("mousemove", noteHoverPoint, { passive: true });
 		window.addEventListener("mouseup", clearMiddleDown);
@@ -15916,10 +15178,10 @@
 			window.removeEventListener("mousedown", onBadgePress, true);
 			window.removeEventListener("mousedown", preserveMessageHighlight, true);
 			window.removeEventListener("mousedown", snapSelection, true);
-			window.removeEventListener("mousedown", noteDownPoint, true);
 			window.removeEventListener("mousedown", armMessageDrag, true);
 			window.removeEventListener("mousedown", noteMiddleDown, true);
-			window.removeEventListener("mousemove", noteMovePoint);
+			window.removeEventListener("mousemove", drag.move);
+			drag.clearContainment();
 			window.removeEventListener("mousemove", noteMiddleMove);
 			window.removeEventListener("mousemove", noteHoverPoint);
 			window.removeEventListener("mouseup", clearMiddleDown);
