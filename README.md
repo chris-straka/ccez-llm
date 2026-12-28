@@ -63,8 +63,9 @@ Open the [web app](https://llm.ccez.uk/) or run `bun run dev` at
 **DeepSeek** with your own key or add an OpenAI-compatible provider.
 **DeepSeek (logged in)** and **DeepSeek (Mac)** require private access.
 
-The app stores chats locally and keeps the last five messages per chat
-by default. Remote providers receive the prompt and relevant context.
+New profiles keep full chat history locally. In **Settings → Chat** you
+can [back up and restore chats](docs/README.md#back-up-and-restore-chats)
+or opt into a five-message limit. Remote providers receive the prompt and relevant context.
 Word lookups and background grammar checks can also use API credit.
 See [setup and data handling](docs/README.md#connect-a-model).
 

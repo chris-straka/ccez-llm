@@ -22,6 +22,13 @@ function blankSettings() {
 }
 
 describe("settings", () => {
+	it("retains full chats unless the saved limit is explicitly on", () => {
+		expect(defaultSettings().keepRecentOnly).toBe(false);
+		for (const value of [undefined, null, "true", 1, false, true])
+			expect(
+				parseSettings(JSON.stringify({ keepRecentOnly: value })).keepRecentOnly
+			).toBe(value === true);
+	});
 	it("waits for key hydration and saves the latest state after a slow write", async () => {
 		let hydrate!: () => void;
 		let finish!: () => void;

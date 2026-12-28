@@ -1930,8 +1930,7 @@
 		if (hoverDwell) clearTimeout(hoverDwell);
 		hoverDwell = setTimeout(prefetchHovered, HOVER_DWELL_MS);
 	}
-	// Settings → Chat → Old msgs (on by default): every chat keeps its
-	// newest five messages; older ones and their notes are deleted.
+	// Opt-in retention applies to all chats and the attached notes.
 	$effect(() => {
 		if (!settings.keepRecentOnly) return;
 		void chatState.sendingChatIds.length;

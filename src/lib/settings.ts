@@ -587,7 +587,7 @@ export function defaultSettings(): AppSettings {
 		hoverUserActions: true,
 		hoverAssistantActions: true,
 		scaleActionsWithFont: true,
-		keepRecentOnly: true,
+		keepRecentOnly: false,
 		showMessageButtons: true,
 		messageGap: MESSAGE_GAP_DEFAULT,
 		lineHeight: LINE_HEIGHT_DEFAULT,
@@ -914,7 +914,7 @@ export function loadSettings(store?: KeyValueStore): AppSettings {
 		if (typeof merged.scaleActionsWithFont !== "boolean")
 			merged.scaleActionsWithFont = true;
 		if (typeof merged.keepRecentOnly !== "boolean")
-			merged.keepRecentOnly = true;
+			merged.keepRecentOnly = false;
 		// Touch-only toggles postdate older saves the same way.
 		if (typeof merged.inspectEnabled !== "boolean")
 			merged.inspectEnabled = true;

@@ -93,6 +93,11 @@ at the bottom of Settings.
 
 ## Back up and restore chats
 
+New profiles keep all messages. Existing profiles keep their saved
+setting. Check **Settings → Chat → Chat history** before you continue.
+Enabling the five-message limit permanently removes older messages and
+their notes from every chat. Disabling it stops future deletion.
+
 In **Settings → Chat → Backup**, choose **Download**. The JSON file
 contains saved conversations, attachments, word notes and follow-ups,
 display and study preferences, and your system prompt. Keep it private.

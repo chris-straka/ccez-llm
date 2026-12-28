@@ -1,8 +1,6 @@
 import { expect, test } from "./fixtures";
 import { seedChat } from "./helpers";
 
-/** Settings → Chat → Old msgs (owner, 2026-11-11): a chat keeps its
-newest five messages, and the notes on deleted ones go with them. */
 test("a long chat keeps its last five messages and drops their notes", async ({
 	page
 }) => {
@@ -59,4 +57,38 @@ test("with the switch off, nothing is deleted", async ({ page }) => {
 	await seedChat(page, messages, null, { keepRecentOnly: false });
 	await page.goto("/");
 	await expect(page.locator("article .rendered")).toHaveCount(8);
+});
+
+test("a new profile only trims after confirming deletion", async ({ page }) => {
+	await seedChat(
+		page,
+		Array.from({ length: 8 }, (_, i) => ({
+			role: "user" as const,
+			content: "entry " + i
+		})),
+		null,
+		{}
+	);
+	await page.goto("/");
+	const messages = page.locator("article .rendered");
+	await expect(messages).toHaveCount(8);
+	await page.keyboard.press("Meta+,");
+	await page
+		.locator(".settings-nav")
+		.getByRole("button", { name: "Chat", exact: true })
+		.click();
+	const group = page.getByRole("group", { name: "Chat history", exact: true });
+	const limit = group.getByRole("checkbox");
+	await expect(limit).not.toBeChecked();
+	await limit.press("Space");
+	await expect(group.getByRole("button", { name: "Cancel" })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(limit).toBeFocused();
+	await expect(messages).toHaveCount(8);
+	await limit.click();
+	await group.getByRole("button", { name: "Enable limit" }).click();
+	await expect(limit).toBeChecked();
+	await expect(messages).toHaveCount(5);
+	await limit.click();
+	await expect(limit).not.toBeChecked();
 });

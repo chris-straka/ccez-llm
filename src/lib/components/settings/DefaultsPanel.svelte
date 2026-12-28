@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from "svelte";
 	import type { ChatState } from "$lib/chat";
 	import { ui } from "$lib/ui.svelte";
 	import { activeProviderSettings, type AppSettings } from "$lib/settings";
@@ -45,6 +46,18 @@
 	// Packs need the native backend; the web build never downloads one.
 	const dictionaries = tauriBackendAvailable();
 	const reviewHint = $props.id();
+	const deletionHint = reviewHint + "-delete";
+	let confirmLimit = $state(false);
+	let limitInput: HTMLInputElement;
+	let cancelLimit = $state<HTMLButtonElement>();
+	$effect(() => {
+		if (!open || settings.keepRecentOnly) confirmLimit = false;
+	});
+	function chooseLimit(enable: boolean) {
+		confirmLimit = false;
+		settings.keepRecentOnly = enable;
+		limitInput.focus();
+	}
 	const active = $derived(activeProviderSettings(settings));
 	/** This model's thinking dial (native knob or prompt hints); hidden
 	 * when a single level exists. Recomputes from the model field, so a
@@ -101,9 +114,42 @@
 	<!-- The retention limit also applies to notes on older messages. -->
 	<SettingRow name={ui("Chat history")}>
 		<label class="check">
-			<input type="checkbox" bind:checked={settings.keepRecentOnly} />
+			<input
+				type="checkbox"
+				bind:this={limitInput}
+				checked={settings.keepRecentOnly}
+				aria-expanded={confirmLimit}
+				onchange={(event) => {
+					if (!event.currentTarget.checked) return chooseLimit(false);
+					event.currentTarget.checked = false;
+					confirmLimit = true;
+					void tick().then(() => cancelLimit?.focus());
+				}}
+			/>
 			<span>{ui("Keep only the last 5 messages")}</span>
 		</label>
+		{#snippet below()}
+			{#if confirmLimit}
+				<p class="note" id={deletionHint}>
+					{ui(
+						"Permanently delete older messages and their notes from every chat? Download a backup first if you want to keep them."
+					)}
+				</p>
+				<button
+					type="button"
+					class="set-action"
+					bind:this={cancelLimit}
+					aria-describedby={deletionHint}
+					onclick={() => chooseLimit(false)}>{ui("Cancel")}</button
+				>
+				<button
+					type="button"
+					class="set-action"
+					aria-describedby={deletionHint}
+					onclick={() => chooseLimit(true)}>{ui("Enable limit")}</button
+				>
+			{/if}
+		{/snippet}
 	</SettingRow>
 	{#if history}<HistoryBackup state={history} {settings} {open} />{/if}
 	{#if grammarReview.start}
