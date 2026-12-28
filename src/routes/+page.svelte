@@ -934,6 +934,7 @@
 			// the background — no haptic here, the service claim
 			// needs none.
 			if (document.visibilityState !== "visible") {
+				if (androidMic) cancelComposerMic();
 				drafts.suspend();
 				return;
 			}
@@ -1073,6 +1074,7 @@
 	const speakingSelection = $derived(playback.selection);
 	const { stop: stopVoice, voices: webVoices } = playback;
 	let canMic = $state(false);
+	let androidMic = $state(false);
 	/** Tap action armed on the current toast generation (reply-ready
 	navigation): bound into `Toasts`, which runs it instead of
 	copying. The generation pins the lifetime — an expired toast
@@ -3254,12 +3256,48 @@
 		});
 	}
 
+	const micSends = $derived(androidMic && !promptAnnEdit && !editingMsgId);
+	let voiceRequest = 0;
+
+	function cancelComposerMic() {
+		voiceRequest++;
+		microphone.stop("composer");
+	}
+
+	// Leaving a chat also retires a pending send, even if we return to it.
+	$effect(() => {
+		void chatState.activeChatId;
+		return cancelComposerMic;
+	});
+
 	function toggleMic() {
 		conversation.stop();
+		const request = ++voiceRequest;
 		const origin = chatState.activeChatId;
+		const draft = editor?.getText();
+		const files = attachments;
+		const send = micSends;
+		const current = () =>
+			request === voiceRequest && origin === chatState.activeChatId;
 		microphone.toggle("composer", (text) => {
-			if (chatState.activeChatId === origin)
-				editor?.insertText(dictationInsert(text));
+			if (!current() || !editor || !text.trim()) return;
+			if (!send) {
+				if (micSends) return;
+				editor.insertText(dictationInsert(text));
+				return;
+			}
+			// Keep the keyboard closed. A concurrent edit stays a draft, as
+			// does a question the normal Send action cannot accept.
+			if (!micSends || document.hidden) return;
+			const before = editor.getText();
+			editor.setText(appendDictation(before, text.trim()));
+			const canSend = () =>
+				current() &&
+				micSends &&
+				!document.hidden &&
+				!composerFiles.busy &&
+				attachments === files;
+			if (before === draft && canSend()) void submitDraft("send", canSend);
 		});
 	}
 
@@ -3513,6 +3551,7 @@
 	}
 
 	function onSubmit(kind: SubmitKind) {
+		if (androidMic) cancelComposerMic();
 		void submitDraft(kind);
 	}
 
@@ -5139,6 +5178,8 @@
 		});
 		isMac = platform.isMac;
 		canMic = platform.canMic;
+		androidMic =
+			tauriBackendAvailable() && isAndroidUserAgent(navigator.userAgent);
 
 		// Reconcile native turns immediately. Unanswered notes need credentials
 		// first, and their request must still belong to this page.
@@ -5910,6 +5951,7 @@
 			captureEnabled={settings.captureEnabled}
 			captureMenu={images.menu}
 			dictating={microphone.active === "composer"}
+			{micSends}
 			voiceOn={voiceOn()}
 			speaking={speakingId !== null}
 			conversePhase={conversation.phase}

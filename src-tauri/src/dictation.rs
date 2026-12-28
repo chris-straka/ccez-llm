@@ -72,9 +72,8 @@ pub fn dictate_start(app: AppHandle, lang: Option<String>) -> Result<(), String>
     }
 }
 
-/// End the in-progress utterance early. The recognizer still delivers what
-/// it captured as a final `dictate-result` (possibly the empty-transcript
-/// error signal); resolving here only means the stop was requested.
+/// Cancel the current Android utterance after the caller detaches its
+/// result listener. Only natural completion delivers a final transcript.
 #[allow(dead_code)] // non-Android builds register another platform pair.
 #[cfg_attr(target_os = "android", tauri::command)]
 pub fn dictate_stop(app: AppHandle) -> Result<(), String> {

@@ -75,6 +75,7 @@ card through the `tray` snippet. -->
 		captureEnabled: boolean;
 		captureMenu: CaptureMenuState;
 		dictating: boolean;
+		micSends: boolean;
 		voiceOn: boolean;
 		speaking: boolean;
 		/** Hands-free loop phase (idle hides the live state). */
@@ -122,6 +123,7 @@ card through the `tray` snippet. -->
 		captureEnabled,
 		captureMenu,
 		dictating,
+		micSends,
 		voiceOn,
 		speaking,
 		conversePhase,
@@ -166,6 +168,15 @@ card through the `tray` snippet. -->
 		);
 		return mine.findIndex((a) => a.id === ann.id) + 1 || 1;
 	}
+	const micTitle = $derived(
+		micSends
+			? dictating
+				? ui("Cancel")
+				: `${ui("Microphone dictation")} → ${ui("Send")}`
+			: dictating
+				? ui("Stop dictation")
+				: ui("Dictate into the prompt")
+	);
 	/** Hands-free toggle copy: idle invites, live names the phase. */
 	const converseLive = $derived(conversePhase !== "idle");
 	const converseTitle = $derived(
@@ -319,14 +330,12 @@ stop, so both rules below stay suppressed. -->
 				type="button"
 				class="mic-btn tool"
 				class:recording={dictating}
-				title={dictating ? ui("Stop dictation") : ui("Dictate into the prompt")}
-				aria-label={dictating
-					? ui("Stop dictation")
-					: ui("Dictate into the prompt")}
+				title={micTitle}
+				aria-label={micTitle}
 				aria-pressed={dictating}
 				onclick={actions.mic}
 			>
-				<ActionIcon kind="mic" />
+				<ActionIcon kind={micSends && dictating ? "close" : "mic"} />
 			</button>
 		{/if}
 		{#if canMic && micEnabled}

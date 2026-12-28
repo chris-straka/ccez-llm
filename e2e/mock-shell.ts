@@ -152,6 +152,7 @@ export async function seedMockShell(
 						if (cmd === "browser_find") return true;
 						return null;
 					}
+					if (cmd === "dictate_start" || cmd === "dictate_stop") return null;
 					if (cmd === "plugin:opener|open_url") return null;
 					// Launch-time calls the app tolerates failing.
 					if (cmd === "keychain_get") return null;
@@ -159,7 +160,7 @@ export async function seedMockShell(
 					if (cmd === "plugin:event|listen") {
 						const name = String(args["event"] ?? "");
 						(listeners[name] ??= []).push(Number(args["handler"]));
-						return listeners[name].length;
+						return Number(args["handler"]);
 					}
 					if (cmd === "plugin:event|unlisten") return null;
 					// Plugin listeners (Android's back button): the channel's
@@ -207,6 +208,15 @@ export async function seedMockShell(
 					}
 					return true;
 				};
+			(
+				window as unknown as Record<string, unknown>
+			).__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+				unregisterListener(event: string, handler: number) {
+					listeners[event] = (listeners[event] ?? []).filter(
+						(id) => id !== handler
+					);
+				}
+			};
 			(window as unknown as Record<string, unknown>).__ccezMockShell = true;
 			(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ =
 				shell;

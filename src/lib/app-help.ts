@@ -36,7 +36,9 @@ A chat app for language learners: bring your own API key, chat with the model, a
 - Inspect a single Han character for its components, strokes, radical and readings.
 
 ## Voice
-- Messages can be read aloud with word-by-word highlighting, and dictation types what you say.
+- On Android, the chat mic adds your words to the current prompt and sends it once when you finish speaking. Tap × while listening to cancel. If you edit the prompt while speaking, it stays a draft. The keyboard mic follows your keyboard settings.
+- On a computer, dictation types into the prompt. The note mic always fills in a note. Hands-free conversation listens again after reading the reply.
+- Messages can be read aloud with word-by-word highlighting.
 - Voice speed and volume are in Settings → Voice, and Add voices there opens the system's voice settings. On a Mac, better voices are installed in System Settings → Accessibility → Read & Speak → System Voice → Manage Voices.
 
 ## Chats

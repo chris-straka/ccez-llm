@@ -85,7 +85,7 @@ object Dictation {
         else -> "error-$code"
     }
 
-    private val listener = object : RecognitionListener {
+    private fun listener(engine: SpeechRecognizer) = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle) {}
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {}
@@ -94,17 +94,20 @@ object Dictation {
         override fun onEvent(eventType: Int, params: Bundle) {}
 
         override fun onPartialResults(partialResults: Bundle) {
+            if (recognizer !== engine) return
             val text = bestTranscript(partialResults)
             if (text.isNotEmpty()) nativeOnPartial(text)
         }
 
         override fun onResults(results: Bundle) {
+            if (recognizer !== engine) return
             val text = bestTranscript(results)
             tearDown()
             nativeOnFinal(text)
         }
 
         override fun onError(code: Int) {
+            if (recognizer !== engine) return
             val name = errorName(code)
             tearDown()
             nativeOnError(name)
@@ -112,15 +115,16 @@ object Dictation {
     }
 
     private fun tearDown() {
-        try {
-            recognizer?.cancel()
-        } catch (_: Exception) {
-        }
-        try {
-            recognizer?.destroy()
-        } catch (_: Exception) {
-        }
+        val engine = recognizer ?: return
         recognizer = null
+        try {
+            engine.cancel()
+        } catch (_: Exception) {
+        }
+        try {
+            engine.destroy()
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -179,7 +183,7 @@ object Dictation {
                     putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
                 }
                 val engine = SpeechRecognizer.createSpeechRecognizer(appContext)
-                engine.setRecognitionListener(listener)
+                engine.setRecognitionListener(listener(engine))
                 recognizer = engine
                 try {
                     engine.startListening(intent)
@@ -200,19 +204,10 @@ object Dictation {
         return outcome.get()
     }
 
-    /**
-     * End the in-progress utterance early. The recognizer still delivers
-     * what it captured through the listener (final or error); no-op when
-     * idle.
-     */
+    // The caller has detached its result listener. Cancel now so a late
+    // final cannot land in the next chat or a new recording.
     @JvmStatic
     fun stop() {
-        main.post {
-            try {
-                recognizer?.stopListening()
-            } catch (_: Exception) {
-                // Already finished or gone; the listener already reported.
-            }
-        }
+        main.post { tearDown() }
     }
 }
