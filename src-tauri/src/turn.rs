@@ -1849,6 +1849,8 @@ pub unsafe extern "C" fn Java_studio_ccez_app_MainActivity_nativeOnOpenChat(
 
 #[cfg(test)]
 mod tests {
+    mod provider_contract;
+
     #[test]
     fn the_app_guide_answers_its_own_address() {
         let guide = super::app_help_for("https://ccez-llm.invalid/help").unwrap();

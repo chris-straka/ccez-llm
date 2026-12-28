@@ -99,10 +99,26 @@ page. Both engines retract that provisional text, fetch the page, and
 continue with the result. They bound the number of tool rounds and
 calls per round.
 
-The cost of background execution is maintaining this behavior twice.
-[Provider tests](../src/lib/providers/openai-compat.test.ts) exercise
-fragmented tool calls, rejected tools, and answer replacement. The Rust
-runner has corresponding tests in [turn.rs](../src-tauri/src/turn.rs).
+[Shared examples](../fixtures/provider-turns.json) replay identical provider
+responses through [TypeScript](../src/lib/providers/provider-contract.test.ts)
+and [Rust](../src-tauri/src/turn/tests/provider_contract.rs). Both tests
+check the outgoing tool schema, tool results in later requests, the order
+of visible tokens and retractions, fetch indicators, final text and usage.
+The cases include a fragmented tool call, a follow-up that answers directly,
+an empty follow-up, an unknown tool, and a provider rejecting tools with
+HTTP 400. The TypeScript transport is stubbed. Rust talks to a loopback
+server. Both use the same synthetic page text.
+
+When fixing a discrepancy, add the provider response and expected behavior
+to the shared file. Run both clients from the repository root.
+
+```sh
+bunx vitest run src/lib/providers/provider-contract.test.ts
+cargo test --manifest-path src-tauri/Cargo.toml --locked --lib shared_provider_contract
+```
+
+The [provider tests](../src/lib/providers/openai-compat.test.ts) and
+[native tests](../src-tauri/src/turn.rs) also exercise engine-specific paths.
 [DeepSeek](../src/lib/providers/deepseek.ts) uses its own search and
 page-reading tools. The client keeps the returned steps and citations
 with the reply so the [sources list](../src/lib/web-sources.ts) reflects

@@ -1,0 +1,245 @@
+{
+	"tool": {
+		"type": "function",
+		"function": {
+			"name": "fetch_url",
+			"description": "Fetch a web page and return its readable text. Use this when the user asks about a URL or when current/external facts would answer better than training data. The user doesn't know it exists. Do not use it when no external information is required. It returns the page text (truncated when long) or a one-line error — never raw HTML. RSS/Atom feeds work too and are the best route to recent news: a feed returns its latest headlines as one line each. Prefer a feed URL you know for the outlet asked about. Call it at once when you need a page — never write that you will fetch without calling. When a fetch fails, call again with a different URL instead of stopping. To search the web, fetch https://html.duckduckgo.com/html/?q=<url-encoded query>: it returns the top results as one line each with their URLs, so fetch the best result next instead of guessing a URL. For questions about this app itself (how to annotate, its shortcuts, gestures or settings), fetch https://ccez-llm.invalid/help and answer from that guide.",
+			"parameters": {
+				"type": "object",
+				"properties": {
+					"url": {
+						"type": "string",
+						"description": "The full http(s) URL to fetch."
+					}
+				},
+				"required": ["url"]
+			}
+		}
+	},
+	"page": {
+		"url": "https://station.test/board",
+		"result": {
+			"role": "tool",
+			"content": "Train to Lyon, platform 3",
+			"tool_call_id": "lookup"
+		}
+	},
+	"cases": [
+		{
+			"name": "streamed words and a final usage frame",
+			"rounds": [
+				{
+					"stream": true,
+					"tools": true,
+					"response": [
+						{ "choices": [{ "delta": { "content": "Bon" } }] },
+						{ "choices": [{ "delta": { "content": "jour !" } }] },
+						{
+							"choices": [],
+							"usage": {
+								"prompt_tokens": 6,
+								"completion_tokens": 2,
+								"total_tokens": 8
+							}
+						}
+					],
+					"toolResult": false
+				}
+			],
+			"events": ["token Bon", "token jour !"],
+			"content": "Bonjour !",
+			"usage": { "prompt": 6, "completion": 2, "total": 8 }
+		},
+		{
+			"name": "fragmented tool arguments followed by a direct answer",
+			"rounds": [
+				{
+					"stream": true,
+					"tools": true,
+					"response": [
+						{ "choices": [{ "delta": { "content": "Checking…" } }] },
+						{
+							"choices": [
+								{
+									"delta": {
+										"tool_calls": [
+											{
+												"index": 0,
+												"id": "lookup",
+												"function": {
+													"name": "fetch_url",
+													"arguments": "{\"url\":\"https://station."
+												}
+											}
+										]
+									}
+								}
+							]
+						},
+						{
+							"choices": [
+								{
+									"delta": {
+										"tool_calls": [
+											{
+												"index": 0,
+												"function": { "arguments": "test/board\"}" }
+											}
+										]
+									}
+								}
+							]
+						}
+					],
+					"toolResult": false
+				},
+				{
+					"stream": false,
+					"tools": true,
+					"response": { "choices": [{ "message": { "content": "Quai 3." } }] },
+					"toolResult": true
+				}
+			],
+			"events": [
+				"token Checking…",
+				"retract",
+				"fetch https://station.test/board",
+				"fetched",
+				"token Quai 3."
+			],
+			"content": "Quai 3.",
+			"usage": null
+		},
+		{
+			"name": "empty follow-up followed by a streamed answer",
+			"rounds": [
+				{
+					"stream": true,
+					"tools": true,
+					"response": [
+						{ "choices": [{ "delta": { "content": "Checking…" } }] },
+						{
+							"choices": [
+								{
+									"delta": {
+										"tool_calls": [
+											{
+												"index": 0,
+												"id": "lookup",
+												"function": {
+													"name": "fetch_url",
+													"arguments": "{\"url\":\"https://station."
+												}
+											}
+										]
+									}
+								}
+							]
+						},
+						{
+							"choices": [
+								{
+									"delta": {
+										"tool_calls": [
+											{
+												"index": 0,
+												"function": { "arguments": "test/board\"}" }
+											}
+										]
+									}
+								}
+							]
+						}
+					],
+					"toolResult": false
+				},
+				{
+					"stream": false,
+					"tools": true,
+					"response": { "choices": [{ "message": { "content": "" } }] },
+					"toolResult": true
+				},
+				{
+					"stream": true,
+					"tools": true,
+					"response": [
+						{ "choices": [{ "delta": { "content": "Platform " } }] },
+						{ "choices": [{ "delta": { "content": "3." } }] }
+					],
+					"toolResult": true
+				}
+			],
+			"events": [
+				"token Checking…",
+				"retract",
+				"fetch https://station.test/board",
+				"fetched",
+				"token Platform ",
+				"token 3."
+			],
+			"content": "Platform 3.",
+			"usage": null
+		},
+		{
+			"name": "unknown call gets one retry without tools",
+			"rounds": [
+				{
+					"stream": true,
+					"tools": true,
+					"response": [
+						{
+							"choices": [
+								{
+									"delta": {
+										"tool_calls": [
+											{
+												"index": 0,
+												"id": "lookup",
+												"function": { "name": "unknown", "arguments": "{}" }
+											}
+										]
+									}
+								}
+							]
+						}
+					],
+					"toolResult": false
+				},
+				{
+					"stream": true,
+					"tools": false,
+					"response": [
+						{ "choices": [{ "delta": { "content": "No timetable." } }] }
+					],
+					"toolResult": false
+				}
+			],
+			"events": ["token No timetable."],
+			"content": "No timetable.",
+			"usage": null
+		},
+		{
+			"name": "provider rejects tools with HTTP 400",
+			"rounds": [
+				{
+					"stream": true,
+					"tools": true,
+					"status": 400,
+					"response": { "error": "tools unavailable" },
+					"toolResult": false
+				},
+				{
+					"stream": true,
+					"tools": false,
+					"response": [
+						{ "choices": [{ "delta": { "content": "Plain reply" } }] }
+					],
+					"toolResult": false
+				}
+			],
+			"events": ["token Plain reply"],
+			"content": "Plain reply",
+			"usage": null
+		}
+	]
+}
