@@ -8,7 +8,6 @@ import {
 	hydrateSecrets,
 	migrateLegacySecret,
 	persistSecrets,
-	withBlankedKeys,
 	secretAccount,
 	KEYCHAIN_SERVICE,
 	SECRET_BUNDLE_ACCOUNT,
@@ -33,28 +32,19 @@ describe("secrets fallback (no Tauri shell)", () => {
 		expect(await getSecret(secretAccount("deepseek"))).toBeNull();
 	});
 
-	it("never leaves the key as plaintext where WebCrypto exists", async () => {
-		if (!globalThis.crypto?.subtle) return; // Compat path: plaintext, see below.
-		await setSecret(secretAccount("deepseek"), "sk-test");
-		const stored = localStorage.getItem("ccez-keychain:provider:deepseek");
-		expect(stored).toContain("gcm1:");
-		expect(stored).not.toContain("sk-test");
-		expect(await getSecret(secretAccount("deepseek"))).toBe("sk-test");
+	it("keeps keys in memory when IndexedDB is unavailable", async () => {
+		await setSecret("test", "example-key");
+		expect(localStorage.length).toBe(0);
+		expect(await getSecret("test")).toBe("example-key");
+		resetSecretCacheForTests();
+		expect(await getSecret("test")).toBeNull();
 	});
-
-	it("still reads legacy plaintext entries (pre-encryption)", async () => {
+	it("reads a legacy key and removes its plaintext copy", async () => {
 		localStorage.setItem("ccez-keychain:provider:legacy", "sk-plain");
 		expect(await getSecret(secretAccount("legacy"))).toBe("sk-plain");
-		// The next write re-encrypts the entry.
-		await setSecret(secretAccount("legacy"), "sk-plain");
+		expect(localStorage.getItem("ccez-keychain:provider:legacy")).toBeNull();
 		expect(await getSecret(secretAccount("legacy"))).toBe("sk-plain");
-		if (globalThis.crypto?.subtle) {
-			expect(localStorage.getItem("ccez-keychain:provider:legacy")).toContain(
-				"gcm1:"
-			);
-		}
 	});
-
 	it("hydrates blank settings keys from the bundle only", async () => {
 		await setSecret(
 			SECRET_BUNDLE_ACCOUNT,
@@ -103,7 +93,7 @@ describe("secrets fallback (no Tauri shell)", () => {
 		expect(service).toBe(KEYCHAIN_SERVICE);
 	});
 
-	it("persists keys and blanks copies for shell storage", async () => {
+	it("bundles the provider keys without changing live settings", async () => {
 		const settings = defaultSettings();
 		settings.providers["deepseek"]!.apiKey = "sk-live";
 		settings.providers["opencode-zen"]!.apiKey = "";
@@ -113,8 +103,6 @@ describe("secrets fallback (no Tauri shell)", () => {
 		});
 		// One item for all providers: no per-provider entries are created.
 		expect(await getSecret(secretAccount("deepseek"))).toBeNull();
-		const blanked = withBlankedKeys(settings);
-		expect(blanked.providers["deepseek"]!.apiKey).toBe("");
 		expect(settings.providers["deepseek"]!.apiKey).toBe("sk-live");
 	});
 
@@ -225,4 +213,17 @@ describe("persistSecrets when storage refuses the key", () => {
 		const stored = await getSecret(SECRET_BUNDLE_ACCOUNT);
 		expect(decodeSecretBundle(stored ?? "")[first]).toBe("sk-full");
 	});
+});
+
+it("uses memory only when Web Crypto is unavailable", async () => {
+	vi.stubGlobal("crypto", {});
+	try {
+		await setSecret("test", "example-key");
+		expect(await getSecret("test")).toBe("example-key");
+		expect(localStorage.length).toBe(0);
+		resetSecretCacheForTests();
+		expect(await getSecret("test")).toBeNull();
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

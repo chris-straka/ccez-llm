@@ -23,7 +23,6 @@ const {
 	hydrateSecrets,
 	persistSecrets,
 	resetSecretCacheForTests,
-	secretsSurviveReload,
 	encodeSecretBundle,
 	SECRET_BUNDLE_ACCOUNT
 } = await import("./secrets");
@@ -90,7 +89,13 @@ describe("secrets in the shell", () => {
 		);
 	});
 
-	it("shell storage always outlives a reload", async () => {
-		await expect(secretsSurviveReload()).resolves.toBe(true);
+	it("restores the bundle after clearing the session cache", async () => {
+		const settings = defaultSettings();
+		settings.providers["deepseek"]!.apiKey = "test-key";
+		await persistSecrets(settings);
+		resetSecretCacheForTests();
+		settings.providers["deepseek"]!.apiKey = "";
+		await hydrateSecrets(settings);
+		expect(settings.providers["deepseek"]!.apiKey).toBe("test-key");
 	});
 });

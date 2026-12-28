@@ -249,10 +249,10 @@ describe("settings", () => {
 		expect(loadSettings(memoryStore).systemPrompt).toBe("Talk like a pirate.");
 	});
 
-	it("never clobbers a saved key when loading", () => {
+	it("keeps a legacy key in memory for migration", () => {
 		const s = blankSettings();
 		s.providers["deepseek"]!.apiKey = "typed";
-		saveSettings(s, memoryStore);
+		memoryStore.setItem("ccez-llm-settings-v1", JSON.stringify(s));
 		expect(loadSettings(memoryStore).providers["deepseek"]!.apiKey).toBe(
 			"typed"
 		);
@@ -260,10 +260,10 @@ describe("settings", () => {
 
 	it("round-trips through a store and survives corrupt JSON", () => {
 		const s = blankSettings();
-		s.providers["deepseek"]!.apiKey = "secret";
+		s.fontScale = 1.25;
 		saveSettings(s, memoryStore);
 		const loaded = loadSettings(memoryStore);
-		expect(loaded.providers["deepseek"]!.apiKey).toBe("secret");
+		expect(loaded.fontScale).toBe(1.25);
 
 		memoryStore.setItem("ccez-llm-settings-v1", "{not json");
 		expect(loadSettings(memoryStore)).toEqual(defaultSettings());
@@ -303,4 +303,14 @@ describe("saved prompt timeout", () => {
 			})
 		).toBe(false);
 	});
+});
+
+it("never serializes provider credentials with preferences", () => {
+	const settings = blankSettings();
+	settings.providers["deepseek"]!.apiKey = "example-key";
+	saveSettings(settings, memoryStore);
+	expect(
+		memoryStore.getItem("ccez-llm-settings-v1")?.includes("example-key")
+	).toBe(false);
+	expect(settings.providers["deepseek"]!.apiKey).toBe("example-key");
 });

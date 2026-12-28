@@ -1,12 +1,12 @@
-import { saveSettings, createSettingsSaver } from "./settings";
+import {
+	saveSettings,
+	storedSettingsHaveKeys,
+	createSettingsSaver
+} from "./settings";
 import { settingsFileEdit, settingsForFile } from "./settings-file";
 import type { ProviderId } from "./providers/registry";
 import { offlineTarget, onlineRestore } from "./offline";
-import {
-	secretsSurviveReload,
-	persistSecrets,
-	withBlankedKeys
-} from "./secrets";
+import { persistSecrets } from "./secrets";
 import { isIOSUserAgent, currentPlatform } from "./platform";
 import { watchSettingsFile, writeSettingsFile } from "./desktop";
 
@@ -39,15 +39,16 @@ export function createSettingsPersistence(
 		const original = restoreTarget(snapshot);
 		if (original) snapshot.activeProviderId = original;
 		await persistSecrets(snapshot);
-		saveSettings(
-			(await secretsSurviveReload()) ? withBlankedKeys(snapshot) : snapshot
-		);
+		saveSettings(snapshot);
 		await writeSettingsFile(settingsForFile(snapshot));
 	});
 
 	function persist() {
 		void save();
 	}
+
+	// Migrate keys saved by older builds even if no setting changes.
+	if (storedSettingsHaveKeys()) persist();
 
 	function cancel() {
 		if (timer !== null) clearTimeout(timer);

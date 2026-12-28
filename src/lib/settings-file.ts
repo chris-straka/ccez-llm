@@ -11,12 +11,7 @@ import { parseSettings, type AppSettings } from "./settings";
 const LAUNCH_ONLY = ["voice", "sidebarCollapsed"] as const;
 
 /** The settings as written to the file: keys blank, never on disk. */
-export function settingsForFile(settings: AppSettings): string {
-	const providers: AppSettings["providers"] = {};
-	for (const [id, conf] of Object.entries(settings.providers))
-		providers[id] = { ...conf, apiKey: "" };
-	return JSON.stringify({ ...settings, providers });
-}
+export { serializeSettings as settingsForFile } from "./settings";
 
 /** JSON with object keys sorted, so key order never reads as a change. */
 function stable(value: unknown): string {

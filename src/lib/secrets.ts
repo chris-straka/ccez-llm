@@ -7,14 +7,10 @@ import { KEY_SAVE_FAILURE_COPY, reportSaveFailure } from "./save-failure";
  * storage to Rust, which selects the platform backend. Browser builds
  * and tests use the same interface with a localStorage fallback.
  *
- * With Web Crypto, each encrypted entry uses AES-GCM and a `gcm1:`
- * envelope containing the IV and ciphertext. IndexedDB stores the
- * non-extractable encryption key separately from the entries. If the
- * key exists only in memory, those entries are readable for this session
- * only. If encryption fails or is unavailable, storage can fall back
- * to plaintext.
- * Legacy plaintext entries remain readable and are encrypted on the
- * next write when Web Crypto is available.
+ * Browser credentials use AES-GCM with a non-extractable key in
+ * IndexedDB. When either encryption or persistence fails, the new
+ * credential stays in this tab only. Older plaintext entries migrate
+ * when they are read.
  */
 
 const FALLBACK_PREFIX = "ccez-keychain:";
@@ -96,6 +92,8 @@ let lastKnownBundle: string | undefined = undefined;
 /** Test-only reset for the write-skip cache above. */
 export function resetSecretCacheForTests(): void {
 	lastKnownBundle = undefined;
+	webKeyPromise = null;
+	sessionSecrets.clear();
 }
 
 /** True inside the Tauri webview, where the Rust commands exist. */
@@ -155,6 +153,7 @@ function idbDatabase(): Promise<IDBDatabase> {
 				}
 			};
 			request.onsuccess = () => resolve(request.result);
+			request.onblocked = () => reject(new Error("Key storage blocked"));
 			request.onerror = () =>
 				reject(request.error ?? new Error("IndexedDB open failed"));
 		} catch (error) {
@@ -163,158 +162,117 @@ function idbDatabase(): Promise<IDBDatabase> {
 	});
 }
 
-function idbGetKey(): Promise<CryptoKey | null> {
-	return idbDatabase().then(
-		(db) =>
-			new Promise<CryptoKey | null>((resolve) => {
-				try {
-					const tx = db.transaction("keys", "readonly");
-					const request = tx.objectStore("keys").get("web-kek");
-					request.onsuccess = () => {
-						db.close();
-						resolve((request.result as CryptoKey | undefined) ?? null);
-					};
-					request.onerror = () => {
-						db.close();
-						resolve(null);
-					};
-				} catch {
+/** Check again inside the write transaction. Two fresh tabs must
+ * share a key even if both generated one before either could save it. */
+async function storedKey(candidate?: CryptoKey): Promise<CryptoKey | null> {
+	const db = await idbDatabase();
+	try {
+		return await new Promise<CryptoKey | null>((resolve, reject) => {
+			const tx = db.transaction("keys", candidate ? "readwrite" : "readonly");
+			const keys = tx.objectStore("keys");
+			const request = keys.get("web-kek");
+			let key: CryptoKey | null = null;
+			request.onsuccess = () => {
+				key = (request.result as CryptoKey | undefined) ?? null;
+				if (!key && candidate) {
 					try {
-						db.close();
-					} catch {
-						// Already closed.
+						keys.add(candidate, "web-kek");
+						key = candidate;
+					} catch (e) {
+						reject(e instanceof Error ? e : new Error("Key write failed"));
 					}
-					resolve(null);
 				}
-			})
-	);
-}
-
-function idbPutKey(key: CryptoKey): Promise<void> {
-	return idbDatabase().then(
-		(db) =>
-			new Promise<void>((resolve) => {
-				try {
-					const tx = db.transaction("keys", "readwrite");
-					tx.objectStore("keys").put(key, "web-kek");
-					tx.oncomplete = () => {
-						db.close();
-						resolve();
-					};
-					tx.onerror = () => {
-						db.close();
-						resolve();
-					};
-				} catch {
-					try {
-						db.close();
-					} catch {
-						// Already closed.
-					}
-					resolve();
-				}
-			})
-	);
-}
-
-let webKeyPromise: Promise<CryptoKey | null> | null = null;
-/** The web data key lives in IndexedDB (not session-only). */
-let webKeyDurable = false;
-
-/**
- * AES-GCM data key for the web fallback: the persisted non-extractable
- * IndexedDB key when available, else an in-memory ephemeral. Cached per
- * session; null where WebCrypto is missing (callers use plaintext).
- */
-function webDataKey(): Promise<CryptoKey | null> {
-	if (!webKeyPromise) {
-		webKeyPromise = (async () => {
-			const subtle = webSubtle();
-			if (!subtle) return null;
-			try {
-				const stored = await idbGetKey();
-				if (stored) {
-					webKeyDurable = true;
-					return stored;
-				}
-			} catch {
-				// No IndexedDB (private mode, tests): ephemeral below.
-			}
-			try {
-				const fresh = await subtle.generateKey(
-					{ name: "AES-GCM", length: 256 },
-					false,
-					["encrypt", "decrypt"]
-				);
-				try {
-					await idbPutKey(fresh);
-					webKeyDurable = true;
-				} catch {
-					// Persistence failed: the key stays session-only.
-				}
-				return fresh;
-			} catch {
-				return null;
-			}
-		})();
+			};
+			tx.oncomplete = () => resolve(key);
+			tx.onabort = () =>
+				reject(tx.error ?? new Error("Key storage unavailable"));
+			tx.onerror = () => reject(tx.error ?? new Error("Key storage failed"));
+		});
+	} finally {
+		db.close();
 	}
-	return webKeyPromise;
+}
+
+const sessionSecrets = new Map<string, string>();
+let webKeyPromise: Promise<CryptoKey | null> | null = null;
+
+async function webDataKey(subtle: SubtleCrypto): Promise<CryptoKey | null> {
+	webKeyPromise ??= (async () => {
+		const saved = await storedKey();
+		if (saved) return saved;
+		const candidate = await subtle.generateKey(
+			{ name: "AES-GCM", length: 256 },
+			false,
+			["encrypt", "decrypt"]
+		);
+		return storedKey(candidate);
+	})();
+	try {
+		return await webKeyPromise;
+	} catch {
+		// Let a subsequent settings save retry a temporarily blocked database.
+		webKeyPromise = null;
+		return null;
+	}
 }
 
 async function fallbackGet(account: string): Promise<string | null> {
-	let raw: string | null;
-	try {
-		raw = fallbackStore()?.getItem(FALLBACK_PREFIX + account) ?? null;
-	} catch {
-		return null;
-	}
+	const memory = sessionSecrets.get(account);
+	if (memory !== undefined) return memory;
+	const store = fallbackStore();
+	const name = FALLBACK_PREFIX + account;
+	const raw = store?.getItem(name);
 	if (!raw) return null;
-	if (!raw.startsWith(ENVELOPE_V1)) return raw; // Legacy plaintext entry.
-	const subtle = webSubtle();
-	const key = await webDataKey();
-	if (!subtle || !key) return null;
-	try {
-		const envelope = JSON.parse(raw.slice(ENVELOPE_V1.length)) as {
-			iv: string;
-			data: string;
-		};
-		const plain = await subtle.decrypt(
-			{ name: "AES-GCM", iv: b64ToBytes(envelope.iv) },
-			key,
-			b64ToBytes(envelope.data)
-		);
-		return new TextDecoder().decode(plain);
-	} catch {
-		return null;
+	if (!raw.startsWith(ENVELOPE_V1)) {
+		try {
+			await fallbackSet(account, raw);
+		} catch {
+			if (store?.getItem(name) === raw) store.removeItem(name);
+			reportSaveFailure(KEY_SAVE_FAILURE_COPY);
+		}
+		return raw;
 	}
+	const subtle = webSubtle();
+	const key = subtle && (await webDataKey(subtle));
+	// A locked store is different from an empty one. A later settings
+	// write must not replace an unread bundle with a partial one.
+	if (!subtle || !key) throw new Error("Cannot read saved credentials");
+	const envelope = JSON.parse(raw.slice(ENVELOPE_V1.length)) as {
+		iv: string;
+		data: string;
+	};
+	const plain = await subtle.decrypt(
+		{ name: "AES-GCM", iv: b64ToBytes(envelope.iv) },
+		key,
+		b64ToBytes(envelope.data)
+	);
+	return new TextDecoder().decode(plain);
 }
 
 async function fallbackSet(account: string, secret: string): Promise<void> {
-	const store = fallbackStore();
-	if (!store) return;
-	let value = secret;
-	const subtle = webSubtle();
-	const key = await webDataKey();
-	if (subtle && key) {
-		try {
-			const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-			const cipher = await subtle.encrypt(
-				{ name: "AES-GCM", iv },
-				key,
-				new TextEncoder().encode(secret)
-			);
-			value =
-				ENVELOPE_V1 +
-				JSON.stringify({
-					iv: bytesToB64(iv),
-					data: bytesToB64(new Uint8Array(cipher))
-				});
-		} catch {
-			value = secret;
-		}
+	try {
+		const store = fallbackStore();
+		const subtle = webSubtle();
+		const key = subtle && (await webDataKey(subtle));
+		if (!store || !subtle || !key) throw new Error("Cannot save credentials");
+		const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+		const cipher = await subtle.encrypt(
+			{ name: "AES-GCM", iv },
+			key,
+			new TextEncoder().encode(secret)
+		);
+		const value =
+			ENVELOPE_V1 +
+			JSON.stringify({
+				iv: bytesToB64(iv),
+				data: bytesToB64(new Uint8Array(cipher))
+			});
+		store.setItem(FALLBACK_PREFIX + account, value);
+		sessionSecrets.delete(account);
+	} catch (e) {
+		sessionSecrets.set(account, secret);
+		throw e;
 	}
-	// A full or private-mode store throws: the caller decides.
-	store.setItem(FALLBACK_PREFIX + account, value);
 }
 
 /** Like getSecret, but a failed shell read (locked or denied Keychain,
@@ -331,18 +289,6 @@ export async function getSecret(account: string): Promise<string | null> {
 	} catch {
 		return null;
 	}
-}
-
-/**
- * Whether keys put in secret storage this session read back after a
- * reload: always in the shell; on the web unless the AES key could not
- * be kept in IndexedDB (then the ciphertext dies with the session, and
- * the settings copy is the only one that lasts).
- */
-export async function secretsSurviveReload(): Promise<boolean> {
-	if (tauriBackendAvailable()) return true;
-	const key = await webDataKey();
-	return key === null || webKeyDurable;
 }
 
 /** Store a secret; throws when the store refused it (locked keychain,
@@ -376,6 +322,7 @@ export async function deleteSecret(account: string): Promise<void> {
 		return;
 	}
 	try {
+		sessionSecrets.delete(account);
 		fallbackStore()?.removeItem(FALLBACK_PREFIX + account);
 	} catch {
 		// Nothing to clean up.
@@ -397,7 +344,9 @@ export async function hydrateSecrets(settings: AppSettings): Promise<string[]> {
 		const raw = await readSecret(SECRET_BUNDLE_ACCOUNT);
 		if (raw !== null) {
 			const bundle = decodeSecretBundle(raw);
-			lastKnownBundle = encodeSecretBundle(bundle);
+			lastKnownBundle = sessionSecrets.has(SECRET_BUNDLE_ACCOUNT)
+				? undefined
+				: encodeSecretBundle(bundle);
 			for (const id of Object.keys(settings.providers)) {
 				const entry = settings.providers[id];
 				if (!entry) continue;
@@ -457,9 +406,8 @@ export async function migrateLegacySecret(
 }
 
 /**
- * Mirror non-empty in-memory keys into secret storage. In the Tauri shell
- * the stored settings must then be saved blank (see `withBlankedKeys`);
- * in the browser the settings file keeps working as before.
+ * Mirror non-empty in-memory keys into secret storage. Settings
+ * always omit credentials, even if this write fails.
  *
  * Writes only when the bundle actually changed (tracked since the last
  * hydrate/persist): saving an unrelated setting touches no Keychain
@@ -476,12 +424,17 @@ export async function persistSecrets(settings: AppSettings): Promise<void> {
 	}
 	const encoded = encodeSecretBundle(next);
 	if (lastKnownBundle !== undefined) {
-		if (encoded === lastKnownBundle) return;
+		if (
+			encoded === lastKnownBundle &&
+			!sessionSecrets.has(SECRET_BUNDLE_ACCOUNT)
+		)
+			return;
 	} else {
 		try {
 			const stored = await readSecret(SECRET_BUNDLE_ACCOUNT);
 			if (
 				stored !== null &&
+				!sessionSecrets.has(SECRET_BUNDLE_ACCOUNT) &&
 				encodeSecretBundle(decodeSecretBundle(stored)) === encoded
 			) {
 				lastKnownBundle = encoded;
@@ -496,6 +449,7 @@ export async function persistSecrets(settings: AppSettings): Promise<void> {
 			// Unreadable Keychain: writing now would replace a bundle we
 			// can't see (every other provider's key) with this one. The
 			// key stays session-only instead.
+			if (Object.keys(next).length) reportSaveFailure(KEY_SAVE_FAILURE_COPY);
 			return;
 		}
 	}
@@ -508,13 +462,4 @@ export async function persistSecrets(settings: AppSettings): Promise<void> {
 		// was, so the next save tries again, and the page warns.
 		reportSaveFailure(KEY_SAVE_FAILURE_COPY);
 	}
-}
-
-/** Copy of settings with provider keys blanked (Tauri shell persistence). */
-export function withBlankedKeys(settings: AppSettings): AppSettings {
-	const providers: AppSettings["providers"] = {};
-	for (const [id, conf] of Object.entries(settings.providers)) {
-		providers[id] = { ...conf, apiKey: "" };
-	}
-	return { ...settings, providers };
 }

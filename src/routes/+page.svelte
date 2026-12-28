@@ -405,7 +405,6 @@
 	const providerKeys = new ProviderKeys({
 		getSettings: () => settings,
 		mock: useMock,
-		secure: tauriBackendAvailable(),
 		isPhone: () => androidUI,
 		hydrate: hydrateSecrets,
 		migrateLegacy: migrateLegacySecret

@@ -23,7 +23,6 @@ function gate(): { promise: Promise<void>; open: () => void } {
 
 function harness(
 	opts: {
-		secure?: boolean;
 		mock?: boolean;
 		active?: ProviderId;
 		hydrate?: Promise<void>;
@@ -39,7 +38,6 @@ function harness(
 	const keys = new ProviderKeys({
 		getSettings: () => settings,
 		mock: opts.mock ?? false,
-		secure: opts.secure ?? false,
 		isPhone: () => false,
 		hydrate: async () => {
 			calls.hydrated++;
@@ -57,10 +55,9 @@ function harness(
 }
 
 describe("ProviderKeys lock", () => {
-	it("the shell waits for hydration before locking, then migrates the launch provider", async () => {
+	it("the composer waits for hydration before locking, then migrates the launch provider", async () => {
 		const hydration = gate();
 		const { keys, calls } = harness({
-			secure: true,
 			hydrate: hydration.promise
 		});
 		expect(calls.hydrated).toBe(1);
@@ -75,7 +72,6 @@ describe("ProviderKeys lock", () => {
 
 	it("a launch key parked in a legacy item unlocks after hydration", async () => {
 		const { keys } = harness({
-			secure: true,
 			legacy: { [DEEPSEEK]: "sk-old" }
 		});
 		await new Promise((r) => setTimeout(r, 0));
@@ -86,7 +82,7 @@ describe("ProviderKeys lock", () => {
 
 describe("ProviderKeys.tryLegacyWhenLocked", () => {
 	it("tries each locked provider's legacy item once, never the launch one again", async () => {
-		const { keys, settings, calls } = harness({ secure: true });
+		const { keys, settings, calls } = harness();
 		await new Promise((r) => setTimeout(r, 0));
 		expect(calls.migrated).toEqual([DEEPSEEK]);
 		keys.tryLegacyWhenLocked();
@@ -106,9 +102,11 @@ describe("ProviderKeys resolve", () => {
 	});
 
 	it("resolveActive folds a legacy key in before giving up", async () => {
-		const found = harness({ legacy: { [DEEPSEEK]: "sk-old" } });
+		const found = harness({ active: ZEN, legacy: { [DEEPSEEK]: "sk-old" } });
+		await found.keys.ready;
+		found.settings.activeProviderId = DEEPSEEK;
 		expect(await found.keys.resolveActive()).not.toBeNull();
-		expect(found.calls.migrated).toEqual([DEEPSEEK]);
+		expect(found.calls.migrated).toEqual([ZEN, DEEPSEEK]);
 		const none = harness();
 		expect(await none.keys.resolveActive()).toBeNull();
 	});

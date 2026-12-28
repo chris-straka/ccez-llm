@@ -91,7 +91,7 @@ at the bottom of Settings.
 
 - **On this device.** The app stores chats and annotations locally.
   Installed releases use the platform credential store for provider
-  keys. The web app uses browser storage and Web Crypto when available.
+  keys. The web app encrypts saved keys. When it cannot store one, the key stays in this tab until you reload or close it.
   [Storage details and fallbacks](architecture.md#storage-and-network-boundaries)
   matter on shared devices.
 - **At the provider.** A remote provider receives the prompt, relevant

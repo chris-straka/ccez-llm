@@ -11,9 +11,6 @@ export interface ProviderKeysDeps {
 	getSettings: () => AppSettings;
 	/** Mock provider on (never locks, never needs a key). */
 	mock: boolean;
-	/** Keys live in secure storage (the shell); browsers keep them in
-	settings, so they start loaded. */
-	secure: boolean;
 	isPhone: () => boolean;
 	/** Pull secure-storage keys into the live settings. */
 	hydrate: (settings: AppSettings) => Promise<unknown>;
@@ -67,18 +64,8 @@ export class ProviderKeys {
 	constructor(deps: ProviderKeysDeps) {
 		this.deps = deps;
 		const settings = deps.getSettings();
-		if (!deps.secure) {
-			// Browsers keep keys encrypted in local storage: no lock
-			// waits on the read, but launch work does.
-			this.ready = deps.hydrate(settings).then(
-				() => undefined,
-				() => undefined
-			);
-			return;
-		}
-		// Pull Keychain keys into memory before the first send. A key
-		// still parked in a pre-bundle item migrates here too: the
-		// no-key lock blocks typing, so waiting for a send would strand it.
+		// Both the browser and shell load keys after first paint. A legacy
+		// credential must be tried before an empty key can lock the prompt.
 		this.loaded = false;
 		const launchId = settings.activeProviderId;
 		this.legacyTried.add(launchId);
@@ -97,7 +84,7 @@ export class ProviderKeys {
 	/** Switching to a locked provider tries its pre-bundle item once.
 	The page runs this from an effect (reads subscribe). */
 	tryLegacyWhenLocked(): void {
-		if (!this.deps.secure || !this.locked) return;
+		if (!this.locked) return;
 		const settings = this.deps.getSettings();
 		const id = settings.activeProviderId;
 		if (this.legacyTried.has(id)) return;
@@ -126,6 +113,7 @@ export class ProviderKeys {
 	 * context, at most once per legacy key.
 	 */
 	async resolveActive(): Promise<ChatProvider | null> {
+		await this.ready;
 		const direct = this.resolve();
 		if (direct) return direct;
 		const settings = this.deps.getSettings();

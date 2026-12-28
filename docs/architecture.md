@@ -305,9 +305,24 @@ The [search tests](../src/lib/search-palette.test.ts) complete requests out of o
 | Chats and notes      | [Chat history](../src/lib/chat.ts) and [annotations](../src/lib/annotation-drafts-store.ts) use local storage. A [search index](../src/lib/chatSearchStore.ts) uses IndexedDB and a worker when available.                                                |
 | Settings             | [Settings persistence](../src/lib/settings-persistence.svelte.ts) waits for credential loading and flushes on page hide. The [save tests](../src/lib/settings-persistence.test.ts) cover redacted file copies and temporary offline provider changes.     |
 | Provider credentials | [Native releases](../src-tauri/src/lib.rs) use Keychain, Windows Credential Manager, Linux Secret Service, or Android Keystore. Desktop debug builds can cache credentials in a gitignored file.                                                          |
-| Browser credentials  | [Web storage](../src/lib/secrets.ts) normally encrypts keys with Web Crypto and stores the encryption key in IndexedDB. If encryption or durable key storage fails, the fallback can retain plaintext.                                                    |
+| Browser credentials  | [Web storage](../src/lib/secrets.ts) encrypts credentials with Web Crypto. IndexedDB holds the non-extractable key. If a write fails, the new credential stays in memory. [Browser tests](../e2e/web-credentials.e2e.ts) exercise both failures.          |
 | Model requests       | The selected endpoint receives the request context. The hosted login option uses a [Pages function](../functions/api/ai/deepseek/[[path]].ts) with a server-side key. The [provider registry](../src/lib/providers/registry.ts) defines the other routes. |
 | Study activity       | [Vocabulary](../src/lib/wordList.svelte.ts) and [grammar events](../src/lib/grammarHistory.ts) use the private practice service when reachable. The local demo disables both sync paths.                                                                  |
+
+### Saving from two tabs
+
+Each tab keeps its last local [chat snapshot](../src/lib/chat-archive.ts).
+On save, it applies changes by chat and message ID to the latest stored
+history. Web Locks serialize browser saves where available. A tab can
+keep streaming without replacing the conversation it has open. Reload
+to see another tab’s changes.
+
+Separate appends survive, and an unrelated save cannot revive a deleted
+chat. When both tabs edit the same message, the stored version wins and
+the other tab warns the reader to copy their edits before reloading.
+[Merge tests](../src/lib/chat-archive.test.ts) cover conflicts and failed
+writes. A [two-tab test](../e2e/persistence-reload.e2e.ts) adds a chat
+while an older tab renames a different one.
 
 ## Running the checks
 

@@ -11,9 +11,8 @@ function setup(ready = Promise.resolve()) {
 	const live = settings.defaultSettings();
 	live.activeProviderId = asProviderId("deepseek");
 	const vault = vi.spyOn(secrets, "persistSecrets").mockResolvedValue();
-	vi.spyOn(secrets, "secretsSurviveReload").mockResolvedValue(true);
 	const file = vi.spyOn(desktop, "writeSettingsFile").mockResolvedValue();
-	const store = vi.spyOn(settings, "saveSettings").mockImplementation(() => {});
+	const store = vi.spyOn(settings, "saveSettings");
 	const controller = createSettingsPersistence(() => live, ready);
 	return { controller, live, vault, file, store };
 }
@@ -21,6 +20,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 });
 afterEach(() => {
+	localStorage.clear();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
@@ -48,7 +48,10 @@ it("flushes a pending save after hydration without leaking a live key to either 
 	);
 	expect(file).toHaveBeenCalledOnce();
 	expect(file.mock.calls[0]![0]).not.toContain("test-key");
-	expect(store.mock.calls[0]![0].providers["deepseek"]!.apiKey).toBe("");
+	expect(store).toHaveBeenCalledOnce();
+	expect(localStorage.getItem("ccez-llm-settings-v1")).not.toContain(
+		"test-key"
+	);
 	expect(live.providers["deepseek"]!.apiKey).toBe("test-key");
 });
 

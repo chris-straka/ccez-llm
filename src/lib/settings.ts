@@ -1107,13 +1107,38 @@ export function createSettingsSaver(
 	};
 }
 
+/** All preference exports use the same credential boundary, including
+ * desktop file mirrors and the browser's local storage. */
+export function serializeSettings(settings: AppSettings): string {
+	return JSON.stringify(settings, (key, value: unknown) =>
+		key === "apiKey" ? "" : value
+	);
+}
+
+export function storedSettingsHaveKeys(): boolean {
+	try {
+		const store = browserStore();
+		const raw =
+			store?.getItem(STORAGE_KEY) ?? store?.getItem(LEGACY_STORAGE_KEY);
+		if (!raw) return false;
+		const parsed = JSON.parse(raw) as Partial<AppSettings>;
+		return Object.values(parsed.providers ?? {}).some(
+			(entry) => !!entry?.apiKey
+		);
+	} catch {
+		return false;
+	}
+}
+
 export function saveSettings(
 	settings: AppSettings,
 	store?: KeyValueStore
 ): void {
 	const backend = store ?? browserStore() ?? memoryStore;
 	try {
-		backend.setItem(STORAGE_KEY, JSON.stringify(settings));
+		backend.setItem(STORAGE_KEY, serializeSettings(settings));
+		if (!store && backend === browserStore())
+			localStorage.removeItem(LEGACY_STORAGE_KEY);
 	} catch {
 		reportSaveFailure();
 	}
