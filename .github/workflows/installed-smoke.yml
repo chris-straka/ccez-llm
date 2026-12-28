@@ -79,15 +79,23 @@ jobs:
           /usr/bin/ccez-llm &
           app=$!
           trap 'kill "$app" 2>/dev/null || true' EXIT
+          # With only --pid, a chained xdotool command is parsed as the
+          # search text. Query each returned XID in a separate invocation.
+          geometry() {
+            xdotool search --onlyvisible --pid "$app" | while read -r xid; do
+              xdotool getwindowgeometry "$xid"
+            done
+          }
           for attempt in {1..30}; do
             kill -0 "$app"
-            if xdotool search --onlyvisible --pid "$app" getwindowgeometry | grep -qE 'Geometry: [0-9]{3,}x[0-9]{3,}'; then
+            if geometry | grep -qE 'Geometry: [0-9]{3,}x[0-9]{3,}'; then
               break
             fi
             sleep 1
           done
           sleep 5
           kill -0 "$app"
-          xdotool search --onlyvisible --pid "$app" getwindowgeometry | grep -E 'Geometry: [0-9]{3,}x[0-9]{3,}'
-          pgrep -af -P "$app" WebKitWebProcess
+          geometry | grep -E 'Geometry: [0-9]{3,}x[0-9]{3,}'
+          # WebKit may use an intermediate sandbox process.
+          pgrep -af '/WebKitWebProcess( |$)'
           SH
