@@ -313,8 +313,8 @@
 	import { createRefMemo } from "$lib/aidLoading";
 	import { NewsMode } from "$lib/news-mode.svelte";
 	import { ListenMode, type NativeGradeResult } from "$lib/listen-mode.svelte";
-	import { listenKeyAction, summarizeDrill } from "$lib/listen";
-	import { openClip } from "$lib/listenChat";
+	import { summarizeDrill } from "$lib/listen";
+	import { handleListenShortcut } from "$lib/listen-shortcuts";
 	import { shellBackend } from "$lib/listenBackend";
 	import { nativeRouteFor } from "$lib/turns";
 	import { drillStates } from "$lib/listenChat";
@@ -7823,77 +7823,19 @@
 				readerSession.handleKey(event);
 				return;
 			}
-			// Listening drill keys: Space stops what sounds or plays the
-			// clip under the pointer (else it's the page's Space: the
-			// prompt), S slows and r replays from the start (the hovered
-			// clip, else the newest), ⌘Enter or a reveals, A shows the
-			// text (listenKeyAction).
-			const listenKey = listenKeyAction({
-				key: event.key,
-				code: event.code,
-				alt: event.altKey,
-				meta: event.metaKey,
-				ctrl: event.ctrlKey,
-				shift: event.shiftKey,
-				inDrill:
-					Boolean(chat.listen) && !reader && !shortcutsOpen && !palette.open,
-				composerEmpty: !hasText,
-				inComposer: isPromptEditorTarget(event.target),
-				inOtherField:
-					!isPromptEditorTarget(event.target) &&
-					event.target instanceof HTMLElement &&
-					(event.target.isContentEditable ||
-						event.target instanceof HTMLInputElement ||
-						event.target instanceof HTMLTextAreaElement),
-				hovered: hoveredIdx >= 0,
-				hoveredClip: chat.messages[hoveredIdx]?.clip !== undefined,
-				selection: window.getSelection()?.isCollapsed === false,
-				playing: listenMode.playing !== null,
-				overPlayer: listenMode.hoveredPlayer !== null,
-				waiting: openClip(chat) !== null,
-				revealed: openClip(chat)?.clip?.peeked === true
-			});
-			if (listenKey !== "pass" && !event.repeat) {
-				consumeEvent(event);
-				// S over a clip slows that clip; elsewhere the newest.
-				const hoveredClip = chat.messages[hoveredIdx]?.clip?.i;
-				if (listenKey === "reveal") listenMode.submit(null);
-				else if (listenKey === "peek") listenMode.peek();
-				else if (listenKey === "stop") listenMode.pause();
-				else if (listenKey === "play" && listenMode.hoveredPlayer !== null)
-					listenMode.playPause(listenMode.hoveredPlayer);
-				else if (listenKey === "slow" && hoveredClip !== undefined)
-					listenMode.toggle(hoveredClip, true);
-				else if (listenKey === "restart") listenMode.restart(hoveredClip);
-				else if (listenKey === "ask") {
-					promptVisibility.restore();
-					void tick().then(() => enterEditMode());
-				} else listenMode.replay(listenKey === "slow");
-				return;
-			}
-			// Browse screen: hover a channel and F folds its videos (the
-			// message F convention: never from a text field).
 			if (
-				listenMode.open &&
-				listenMode.hoveredChannel &&
-				event.code === "KeyF" &&
-				!event.metaKey &&
-				!event.ctrlKey &&
-				!event.altKey &&
-				!event.shiftKey &&
-				!event.repeat &&
-				!isPromptEditorTarget(event.target) &&
-				!(
-					event.target instanceof HTMLElement &&
-					(event.target.isContentEditable ||
-						event.target instanceof HTMLInputElement ||
-						event.target instanceof HTMLTextAreaElement)
-				)
-			) {
-				consumeEvent(event);
-				listenMode.toggleFold(listenMode.hoveredChannel);
+				handleListenShortcut(event, listenMode, {
+					chat,
+					hoveredIdx,
+					composerEmpty: !hasText,
+					blocked: shortcutsOpen || palette.open,
+					ask: () => {
+						promptVisibility.restore();
+						void tick().then(() => enterEditMode());
+					}
+				})
+			)
 				return;
-			}
 			// Idle-prompt restore allowlist: while hidden, only bare
 			// i / Enter / Space / backslash bring the prompt back
 			// (never typed — the key is a summon, like scroll mode's

@@ -353,6 +353,8 @@ export interface ListenKeyFacts {
 	shift: boolean;
 	/** The active chat is a drill with a clip to play. */
 	inDrill: boolean;
+	/** The listening browser is open with a channel under the pointer. */
+	overChannel: boolean;
 	/** The composer holds no text. */
 	composerEmpty: boolean;
 	/** Focus is in the composer. */
@@ -376,7 +378,15 @@ export interface ListenKeyFacts {
 }
 
 export type ListenKeyAction =
-	"play" | "stop" | "slow" | "restart" | "reveal" | "peek" | "ask" | "pass";
+	| "play"
+	| "stop"
+	| "slow"
+	| "restart"
+	| "reveal"
+	| "peek"
+	| "ask"
+	| "fold-channel"
+	| "pass";
 
 /**
  * Drill keys. The composer is a normal chat in a drill (questions
@@ -394,7 +404,19 @@ export type ListenKeyAction =
  * `code` where ⌥ rewrites the character (⌥S types ß).
  */
 export function listenKeyAction(f: ListenKeyFacts): ListenKeyAction {
-	if (!f.inDrill || f.inOtherField) return "pass";
+	if (f.inOtherField) return "pass";
+	// Channel folding is available before the user starts a drill.
+	if (
+		f.overChannel &&
+		f.code === "KeyF" &&
+		!f.meta &&
+		!f.ctrl &&
+		!f.alt &&
+		!f.shift &&
+		!f.inComposer
+	)
+		return "fold-channel";
+	if (!f.inDrill) return "pass";
 	if (f.meta || f.ctrl)
 		return f.key === "Enter" && !f.alt && f.composerEmpty ? "reveal" : "pass";
 	if (f.alt) {
