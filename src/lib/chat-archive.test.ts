@@ -128,3 +128,36 @@ describe("saving from multiple tabs", () => {
 		expect(activeChat(load()).title).toBe("Changed");
 	});
 });
+
+describe("damaged history", () => {
+	const key = "ccez-llm-chats-v1";
+	it.each([
+		'[{"id":"lost"',
+		"{}",
+		'[{"id":"broken"},{"id":"valid","messages":[]}]'
+	])("preserves the original bytes before replacing %s", (raw) => {
+		const data = new Map([[key, raw]]);
+		const store = {
+			getItem: (k: string) => data.get(k) ?? null,
+			setItem: (k: string, v: string) => void data.set(k, v)
+		};
+		const state = createChatState(store);
+		renameChat(state, state.activeChatId, "Working", store);
+		expect([...data.values()]).toContain(raw);
+		expect(store.getItem(key)).toContain("Working");
+		expect(activeChat(createChatState(store)).title).toBe("Working");
+	});
+	it("leaves the original untouched when a recovery copy cannot be written", () => {
+		let raw = '[{"id":"lost"';
+		const store = {
+			getItem: (k: string) => (k === key ? raw : null),
+			setItem: (k: string, v: string) => {
+				if (k !== key) throw new Error("quota");
+				raw = v;
+			}
+		};
+		const state = createChatState(store);
+		renameChat(state, state.activeChatId, "New", store);
+		expect(raw).toBe('[{"id":"lost"');
+	});
+});

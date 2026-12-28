@@ -106,3 +106,36 @@ test("a chat switch closes annotation surfaces and keeps answers loading", async
 	await expect(page.locator(".hero")).toBeVisible();
 	await expect(page.locator(".ann-answer")).toHaveCount(0);
 });
+
+test("two tabs can annotate the same message independently", async ({
+	page,
+	context,
+	pageErrors
+}) => {
+	await seedChat(page, [
+		{
+			role: "assistant",
+			content: "Kyoto has many temples and beautiful gardens."
+		}
+	]);
+	await page.goto("/");
+	await expect(page.locator("article .rendered")).toBeVisible();
+	const other = await context.newPage();
+	other.on("pageerror", (err) => pageErrors.push(err.message));
+	await other.goto("/");
+	await expect(other.locator("article .rendered")).toBeVisible();
+	for (const [tab, quote] of [
+		[page, "temples"],
+		[other, "gardens"]
+	] as const) {
+		await dragQuote(tab, 0, quote);
+		await expect(tab.locator(".sel-menu")).toBeVisible();
+		await tab.keyboard.press("A");
+		await expect(tab.locator(".ann-pop.fresh")).toBeVisible();
+		await tab.keyboard.press("Enter");
+		await expect(tab.locator("button.ccez-ann-badge.ans-ready")).toHaveCount(1);
+	}
+	await other.close();
+	await page.reload();
+	await expect(page.locator("button.ccez-ann-badge")).toHaveCount(2);
+});

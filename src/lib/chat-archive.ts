@@ -1,5 +1,6 @@
 import type { Chat, ChatMsg } from "./chat";
 import type { KeyValueStore } from "./settings";
+import { preserveDamaged, queueHistoryWrite } from "./history-storage";
 import { reportSaveFailure } from "./save-failure";
 
 export const CHAT_STORAGE_KEY = "ccez-llm-chats-v1";
@@ -19,7 +20,7 @@ function same(a: unknown, b: unknown) {
 
 /** Apply only this tab's edits to the latest saved IDs. The on-disk order
  * wins for existing rows. Independent appends stay in commit order. */
-function mergeRows<T extends Chat | ChatMsg>(
+export function mergeRows<T extends { id: string }>(
 	base: T[],
 	local: T[],
 	saved: T[],
@@ -100,13 +101,21 @@ function mergeChat(before: Chat, edited: Chat, current: Chat): Chat {
 export function createChatSaver(
 	initial: Chat[],
 	raw: string | null,
-	decode: (data: string) => Chat[]
+	decode: (data: string, onDamage?: () => void) => Chat[],
+	damaged = false
 ) {
 	let previous = JSON.stringify(initial);
 	let unchanged: string | null | undefined = raw;
 	function commit(store: KeyValueStore, next: string) {
 		try {
 			const latest = readArchive(store);
+			if (
+				damaged &&
+				latest !== null &&
+				latest === unchanged &&
+				!preserveDamaged(store, "chats", latest)
+			)
+				return;
 			const data =
 				latest === previous || latest === unchanged
 					? next
@@ -114,37 +123,33 @@ export function createChatSaver(
 							mergeRows(
 								JSON.parse(previous) as Chat[],
 								JSON.parse(next) as Chat[],
-								latest ? decode(latest) : [],
+								latest !== null
+									? decode(latest, () => {
+											throw new Error("History changed and cannot be decoded");
+										})
+									: [],
 								mergeChat
 							)
 						);
 			store.setItem(CHAT_STORAGE_KEY, data);
 			previous = next;
 			unchanged = undefined;
+			damaged = false;
 		} catch {
 			// Do not advance the baseline on a failed read or write.
 			reportSaveFailure();
 		}
 	}
-	// Serialize browser read/merge/write across tabs. Explicit stores and
-	// native shells retain their synchronous save path.
 	let pending: (() => void) | undefined;
 	function flush() {
 		const write = pending;
 		pending = undefined;
-		window.removeEventListener("pagehide", flush);
 		write?.();
 	}
 	return (chats: Chat[], store: KeyValueStore, web: boolean) => {
 		const next = JSON.stringify(chats);
-		if (!web || typeof navigator === "undefined" || !navigator.locks) {
-			commit(store, next);
-			return;
-		}
-		const queued = !!pending;
+		if (!web) return commit(store, next);
 		pending = () => commit(store, next);
-		if (queued) return;
-		window.addEventListener("pagehide", flush, { once: true });
-		void navigator.locks.request(CHAT_STORAGE_KEY, flush).catch(flush);
+		queueHistoryWrite(flush);
 	};
 }

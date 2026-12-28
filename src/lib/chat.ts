@@ -276,14 +276,18 @@ function browserStore(): KeyValueStore | null {
 export function createChatState(store?: KeyValueStore): ChatState {
 	let raw: string | null = null;
 	let chats: Chat[] = [];
+	let damaged = false;
 	try {
 		raw = readArchive(store ?? browserStore() ?? memoryStore);
-		if (raw) chats = decodeChats(raw);
+		if (raw !== null)
+			chats = decodeChats(raw, () => {
+				damaged = true;
+			});
 	} catch {
-		// Unavailable or corrupt storage starts fresh.
+		damaged = raw !== null;
 	}
 	const state: ChatState = {
-		saveArchive: createChatSaver(chats, raw, decodeChats),
+		saveArchive: createChatSaver(chats, raw, decodeChats, damaged),
 		chats,
 		activeChatId: chats[0]?.id ?? ("" as ChatId),
 		sending: false,
@@ -1946,16 +1950,17 @@ export function persistChats(state: ChatState, store?: KeyValueStore): void {
 	}
 }
 
-function decodeChats(raw: string): Chat[] {
+function decodeChats(raw: string, onDamage?: () => void): Chat[] {
 	const parsed = JSON.parse(raw) as Array<Chat & { pins?: unknown }>;
 	if (Array.isArray(parsed)) {
+		const valid = parsed.filter(
+			(c) => c && typeof c.id === "string" && Array.isArray(c.messages)
+		);
+		if (valid.length !== parsed.length) onDamage?.();
 		return (
-			parsed
+			valid
 				// One damaged chat is skipped, never the reason every
 				// chat loads empty (the next save would write that).
-				.filter(
-					(c) => c && typeof c.id === "string" && Array.isArray(c.messages)
-				)
 				.map((c) => {
 					// The old pins array is gone; top-posted messages replaced it.
 					delete c.pins;
@@ -2004,6 +2009,7 @@ function decodeChats(raw: string): Chat[] {
 				})
 		);
 	}
+	onDamage?.();
 	return [];
 }
 

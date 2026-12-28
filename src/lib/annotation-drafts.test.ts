@@ -548,3 +548,37 @@ describe("follow-up thread", () => {
 		expect(drafts.list[0]?.thread).toBeUndefined();
 	});
 });
+
+describe("sharing a chat between tabs", () => {
+	it("merges independent notes and preserves unseen additions on clear and switch", () => {
+		const a = harness().drafts,
+			b = harness().drafts;
+		a.setList([note({ id: "a" as AnnotationId })]);
+		a.autosave();
+		b.setList([note({ id: "b" as AnnotationId })]);
+		b.autosave();
+		expect(loadDraftAnnotations("c1").map((n) => n.id)).toEqual(["a", "b"]);
+		a.setList([]);
+		a.fileChat("c1" as ChatId);
+		b.autosave();
+		expect(loadDraftAnnotations("c1").map((n) => n.id)).toEqual(["b"]);
+	});
+	it("does not revive a note deleted in another tab", () => {
+		saveDraftAnnotations("c1", [note()], ["c1"]);
+		const a = harness().drafts,
+			b = harness().drafts;
+		a.setList([]);
+		a.autosave();
+		b.fileChat("c1" as ChatId);
+		expect(loadDraftAnnotations("c1")).toEqual([]);
+	});
+	it("keeps a recoverable copy of unreadable annotations", () => {
+		const damaged = '{"c1":[{"id":"kept"';
+		localStorage.setItem("ccez-llm-annotations-v1", damaged);
+		const { drafts } = harness();
+		drafts.setList([note()]);
+		drafts.autosave();
+		expect(Object.values(localStorage)).toContain(damaged);
+		expect(loadDraftAnnotations("c1")).toHaveLength(1);
+	});
+});

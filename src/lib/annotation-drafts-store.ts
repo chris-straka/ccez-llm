@@ -8,7 +8,8 @@ import type {
 	StoryAnchor
 } from "./annotations";
 import { cleanWordCard } from "./word-card";
-import { readArchive } from "./chat-archive";
+import { preserveDamaged, queueHistoryWrite } from "./history-storage";
+import { mergeRows, readArchive } from "./chat-archive";
 import { reportSaveFailure } from "./save-failure";
 
 /**
@@ -18,7 +19,7 @@ import { reportSaveFailure } from "./save-failure";
  * restore; quotes that no longer match simply list without a badge,
  * never an error.
  */
-const DRAFT_KEY = "ccez-llm-annotations-v1";
+export const DRAFT_KEY = "ccez-llm-annotations-v1";
 /** Pre-rename key (ccez-studio era): read once, then saves move to DRAFT_KEY. */
 const LEGACY_DRAFT_KEY = "ccez-studio-annotations-v1";
 
@@ -74,7 +75,7 @@ function cleanCard(
 	return card ? { card } : {};
 }
 
-function cleanDraftList(raw: unknown): Annotation[] {
+export function cleanDraftList(raw: unknown): Annotation[] {
 	if (!Array.isArray(raw)) return [];
 	const out: Annotation[] = [];
 	for (const item of raw) {
@@ -124,43 +125,114 @@ export function loadDraftAnnotations(chatId: string): Annotation[] {
 	}
 }
 
+/** Save the caller's changes relative to its own last snapshot. A
+ * replacement without a baseline is reserved for deliberate clears
+ * and callers which just read the file synchronously. */
 export function saveDraftAnnotations(
 	chatId: string,
 	list: Annotation[],
-	knownIds: string[]
-): void {
+	knownIds: string[],
+	before?: Annotation[]
+): boolean {
 	try {
-		if (typeof localStorage === "undefined") return;
-		let record: Record<string, unknown> = {};
+		if (typeof localStorage === "undefined") return false;
+		const raw =
+			localStorage.getItem(DRAFT_KEY) ?? localStorage.getItem(LEGACY_DRAFT_KEY);
+		let record: Record<string, unknown>;
 		try {
-			record =
-				(JSON.parse(
-					localStorage.getItem(DRAFT_KEY) ??
-						localStorage.getItem(LEGACY_DRAFT_KEY) ??
-						"{}"
-				) as Record<string, unknown>) ?? {};
+			const parsed: unknown = JSON.parse(raw ?? "{}");
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+				throw new Error("Expected annotations by chat");
+			record = Object.fromEntries(Object.entries(parsed));
 		} catch {
+			if (raw !== null && !preserveDamaged(localStorage, "notes", raw))
+				return false;
 			record = {};
 		}
-		if (list.length === 0) delete record[chatId];
-		else record[chatId] = list;
-		// Another tab can have saved notes on chats this tab has never seen.
-		// Check the shared archive before pruning an apparent orphan.
-		const unknown = Object.keys(record).filter(
-			(key) => !knownIds.includes(key)
-		);
-		if (unknown.length) {
-			const archive: unknown = JSON.parse(readArchive(localStorage) ?? "[]");
-			if (Array.isArray(archive)) {
-				const stored = new Set(
-					(archive as { id?: string }[]).map((row) => row?.id)
-				);
-				for (const key of unknown) if (!stored.has(key)) delete record[key];
+		const value = Object.hasOwn(record, chatId) ? record[chatId] : undefined;
+		const saved = cleanDraftList(value);
+		if (
+			raw !== null &&
+			value !== undefined &&
+			(!Array.isArray(value) || value.length !== saved.length) &&
+			!preserveDamaged(localStorage, "notes", raw)
+		)
+			return false;
+		const next = before ? mergeRows(before, list, saved) : list;
+		if (next.length === 0) delete record[chatId];
+		else
+			Object.defineProperty(record, chatId, {
+				value: next,
+				enumerable: true,
+				configurable: true
+			});
+		// Only explicit maintenance writes may prune orphans. A stale
+		// tab's normal autosave cannot know which chats still exist.
+		if (!before) {
+			const unknown = Object.keys(record).filter(
+				(key) => !knownIds.includes(key)
+			);
+			if (unknown.length) {
+				const archive: unknown = JSON.parse(readArchive(localStorage) ?? "[]");
+				if (Array.isArray(archive)) {
+					const stored = new Set(
+						(archive as { id?: string }[]).map((row) => row?.id)
+					);
+					for (const key of unknown) if (!stored.has(key)) delete record[key];
+				}
 			}
 		}
 		localStorage.setItem(DRAFT_KEY, JSON.stringify(record));
+		return true;
 	} catch {
-		// Storage full or blocked: drafts stay memory-only.
 		reportSaveFailure();
+		return false;
 	}
+}
+
+/** A chat can be switched out and back before the browser gives this
+ * tab the write lock. Retain the pending local view until it lands. */
+export function createDraftStore() {
+	const entries = new Map<
+		string,
+		{ base: Annotation[]; pending?: Annotation[] }
+	>();
+	function read(id: string) {
+		const pending = entries.get(id)?.pending;
+		if (pending) return pending;
+		const list = loadDraftAnnotations(id);
+		entries.set(id, { base: list });
+		return list;
+	}
+	function save(
+		id: string,
+		list: Annotation[],
+		ids: string[],
+		discard = false
+	) {
+		const entry = entries.get(id) ?? { base: [] };
+		const snapshot = cleanDraftList(JSON.parse(JSON.stringify(list)));
+		if (
+			!discard &&
+			JSON.stringify(entry.pending ?? entry.base) === JSON.stringify(snapshot)
+		)
+			return;
+		entries.set(id, entry);
+		entry.pending = snapshot;
+		queueHistoryWrite(() => {
+			if (entry.pending !== snapshot) return;
+			if (
+				saveDraftAnnotations(
+					id,
+					snapshot,
+					ids,
+					discard ? undefined : entry.base
+				)
+			) {
+				entries.delete(id);
+				if (!discard) entries.set(id, { base: snapshot });
+			}
+		});
+	}
+	return { read, save };
 }

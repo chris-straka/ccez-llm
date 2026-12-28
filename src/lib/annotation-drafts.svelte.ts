@@ -13,7 +13,7 @@ import {
 } from "./annotations";
 import {
 	loadDraftAnnotations,
-	saveDraftAnnotations
+	createDraftStore
 } from "./annotation-drafts-store";
 import type { ChatId } from "./chat";
 import type { ChatProvider } from "./providers/types";
@@ -73,6 +73,7 @@ export interface AnnotationDraftsDeps {
  */
 export class AnnotationDrafts {
 	private readonly deps: AnnotationDraftsDeps;
+	private readonly store = createDraftStore();
 
 	/**
 	 * Draft annotations for the active chat, restored from storage on
@@ -122,7 +123,7 @@ export class AnnotationDrafts {
 
 	constructor(deps: AnnotationDraftsDeps) {
 		this.deps = deps;
-		this.list = loadDraftAnnotations(deps.getActiveChatId());
+		this.list = this.store.read(deps.getActiveChatId());
 	}
 
 	/** The active chat's annotations as storage should see them: mid-edit
@@ -156,23 +157,23 @@ export class AnnotationDrafts {
 
 	/** File one chat's drafts away (verbatim chat-switch/new/drop save). */
 	fileChat(chatId: ChatId): void {
-		saveDraftAnnotations(chatId, this.filed(), this.deps.getChatIds());
+		this.store.save(chatId, this.filed(), this.deps.getChatIds());
 	}
 
 	/** Restore one chat's filed drafts into the live list. */
 	restoreChat(chatId: string): void {
-		this.list = loadDraftAnnotations(chatId);
+		this.list = this.store.read(chatId);
 	}
 
 	/** Dropping the open chat discards its drafts (the stored entry
 	prunes via the empty save over the surviving ids). */
 	discardChat(chatId: ChatId, remainingIds: ChatId[]): void {
-		saveDraftAnnotations(chatId, [], remainingIds);
+		this.store.save(chatId, [], remainingIds, true);
 	}
 
 	/** Autosave-tick write for the active chat. */
 	autosave(): void {
-		saveDraftAnnotations(
+		this.store.save(
 			this.deps.getActiveChatId(),
 			this.filed(),
 			this.deps.getChatIds()
@@ -364,9 +365,9 @@ export class AnnotationDrafts {
 			this.list = change(this.list);
 			return;
 		}
-		const stored = loadDraftAnnotations(chatId);
+		const stored = this.store.read(chatId);
 		if (stored.length === 0) return;
-		saveDraftAnnotations(chatId, change(stored), this.deps.getChatIds());
+		this.store.save(chatId, change(stored), this.deps.getChatIds());
 	}
 
 	/** Drop a chat's notes on messages that were deleted (the
@@ -557,9 +558,9 @@ export class AnnotationDrafts {
 				answer,
 				card
 			);
-		const stored = loadDraftAnnotations(chatId);
+		const stored = this.store.read(chatId);
 		if (!stored.some((a) => a.id === id)) return;
-		saveDraftAnnotations(
+		this.store.save(
 			chatId,
 			attachAnnotationAnswer(stored, id, answer, card),
 			this.deps.getChatIds()
