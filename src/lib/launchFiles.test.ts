@@ -50,3 +50,40 @@ describe("markdown filename split", () => {
 		});
 	});
 });
+
+it("drops unresolved file handles on close, including later queue callbacks", async () => {
+	let consume!: (params: LaunchParamsLike) => void;
+	const queue = {
+		setConsumer: (callback: typeof consume) => {
+			consume = callback;
+		}
+	};
+	const page = new AbortController();
+	const pending = Promise.withResolvers<File>();
+	let reads = 0;
+	const seen: File[] = [];
+	consumeLaunchFiles(
+		queue,
+		(files) => {
+			seen.push(...files);
+		},
+		page.signal
+	);
+	const launch = {
+		files: [
+			{
+				getFile: () => {
+					reads++;
+					return pending.promise;
+				}
+			}
+		]
+	};
+	consume(launch);
+	page.abort();
+	consume(launch);
+	pending.resolve(textFile("late.md"));
+	await pending.promise;
+	expect(reads).toBe(1);
+	expect(seen).toEqual([]);
+});

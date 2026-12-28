@@ -1,4 +1,11 @@
 <script lang="ts">
+	import {
+		watchLaunchFiles,
+		watchExternalText,
+		watchKeyboardImages
+	} from "$lib/external-input";
+	import { watchDrive } from "$lib/drive";
+	import { listenOnPage } from "$lib/shell-events";
 	import { watchMiddleButton } from "$lib/middle-button";
 	import { createMessageTaps } from "$lib/message-taps";
 	import { messageShortcut, annotateShortcut } from "$lib/message-shortcuts";
@@ -443,7 +450,6 @@
 	} from "$lib/submit";
 
 	import { isPermissionDismissal } from "$lib/intake";
-	import { consumeLaunchFiles, splitLaunchFiles } from "$lib/launchFiles";
 	import {
 		copyExportText,
 		downloadMarkdownFile,
@@ -461,7 +467,6 @@
 		beatAllowed
 	} from "$lib/uiHaptics";
 	import { backLayer, type BackFacts, type BackLayer } from "$lib/androidBack";
-	import { filesFromNative } from "$lib/imageIn";
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import { WordList } from "$lib/wordList.svelte";
 	import { learnInterest, lookupInterest } from "$lib/grammarInterests";
@@ -506,7 +511,6 @@
 	import {
 		clearStudyBadge,
 		dismissReplyNotificationAsync,
-		drainPendingExternalAsync,
 		ensureReplyNotificationPermissionAsync,
 		hapticBeatAsync,
 		notifyReplyDoneAsync,
@@ -542,16 +546,13 @@
 	import { BrowserPane } from "$lib/browser-pane.svelte";
 	import { pageExcerpt, plainMarkdown, selectQuote } from "$lib/browser";
 	import { voiceLocaleForInputSource } from "$lib/keyboardLang";
-	import { joinExternalDraft, routeExternalText } from "$lib/externalText";
+	import { joinExternalDraft } from "$lib/externalText";
 	import {
 		listenDeepLinks,
-		listenGameCapture,
+		watchCaptureShortcuts,
 		openAreaPicker,
-		listenAreaPicked,
-		listenAreaPickRequested,
 		showMainWindow,
 		isSummonHotkey,
-		type AreaPick,
 		studySheetMarkdown,
 		sheetTitle,
 		shareStudySheet,
@@ -5436,14 +5437,15 @@
 	 * back outside edits, live or from while the app was closed. The
 	 * changed fields apply like any change, so they save themselves.
 	 */
-	async function wireSettingsFile(): Promise<void> {
+	async function wireSettingsFile(signal: AbortSignal): Promise<void> {
 		const apply = (raw: string): void => {
 			const edit = settingsFileEdit(raw, $state.snapshot(settings));
 			if (edit) Object.assign(settings, edit);
 		};
 		await providerKeys.ready;
-		const watched = await watchSettingsFile(apply);
-		if (!watched) return;
+		if (signal.aborted) return;
+		const watched = await watchSettingsFile(signal, apply);
+		if (!watched || signal.aborted) return;
 		if (watched.now !== null) apply(watched.now);
 		// The file now matches the app (the backend skipped the saves
 		// made before this read).
@@ -5459,9 +5461,9 @@
 	 * saves a chat. CLI requests through the local socket leave the
 	 * conversation history unchanged.
 	 */
-	function wireAgent(): void {
+	function wireAgent(signal: AbortSignal): void {
 		// The Mac's quick Ask (⌃⌥Space): answered here, filed as a chat of its own.
-		void serveQuickAsk({
+		void serveQuickAsk(signal, {
 			resolve: () => providerKeys.resolve(),
 			save: (chat, thread, cited) => {
 				// The new answer takes this turn's sources; earlier ones keep theirs.
@@ -5481,7 +5483,7 @@
 			},
 			open: (id) => openChatById(id)
 		});
-		void serveAgent({
+		void serveAgent(signal, {
 			resolve: (id) =>
 				id
 					? resolveProviderFor({
@@ -6734,10 +6736,10 @@
 	 * macOS the menu consumes its accelerators before the webview ever
 	 * sees them, so the two paths don't double-fire.
 	 */
-	async function listenMenuActions(): Promise<void> {
+	async function listenMenuActions(signal: AbortSignal): Promise<void> {
 		if (!tauriBackendAvailable()) return;
 		try {
-			await listen<string>("menu-action", (event) => {
+			await listenOnPage<string>(signal, "menu-action", (event) => {
 				const action = event.payload;
 				if (action === "settings") {
 					toggleSettingsPanel();
@@ -6785,15 +6787,20 @@
 	 * Game chat, and the backend reports its close so the settings
 	 * toggle mirrors the window.
 	 */
-	async function listenGameLine(): Promise<void> {
+	async function listenGameLine(signal: AbortSignal): Promise<void> {
 		if (!tauriBackendAvailable()) return;
 		try {
-			await listen(GAME_LINE_OPEN_EVENT, () => void pushGameLine());
-			await listen<GameLineFile>(
+			await listenOnPage(
+				signal,
+				GAME_LINE_OPEN_EVENT,
+				() => void pushGameLine()
+			);
+			await listenOnPage<GameLineFile>(
+				signal,
 				GAME_LINE_FILE_EVENT,
 				(event) => void fileGameAnnotation(event.payload)
 			);
-			await listen(GAME_LINE_CLOSED_EVENT, () => {
+			await listenOnPage(signal, GAME_LINE_CLOSED_EVENT, () => {
 				if (!settings.gameLine) return;
 				settings.gameLine = false;
 				persistSettings();
@@ -6806,12 +6813,6 @@
 		}
 	}
 
-	/**
-	 * `ccez://` deep links (desktop shell only): `ccez://chat/<id>`
-	 * opens the chat when it exists (unknown ids are ignored, never
-	 * an error toast), `ccez://new` mints a chat. Cold-start links
-	 * wait in the backend drain slot; live ones arrive as events.
-	 */
 	/**
 	 * Exchanges asked from the phone's home screen (ccez-launcher's Ask,
 	 * AskService.kt) wait in a file until the window takes them into its
@@ -6841,16 +6842,24 @@
 		enterEditMode();
 	}
 
-	async function wireDeepLinks(): Promise<void> {
+	/**
+	 * `ccez://` deep links (desktop shell only): `ccez://chat/<id>`
+	 * opens the chat when it exists (unknown ids are ignored, never
+	 * an error toast), `ccez://new` mints a chat. Cold-start links
+	 * wait in the backend drain slot; live ones arrive as events.
+	 */
+	async function wireDeepLinks(signal: AbortSignal): Promise<void> {
 		if (!tauriBackendAvailable()) return;
 		await takeHomeAsks();
 		try {
-			await listenDeepLinks((link) => {
+			await listenDeepLinks(signal, (link) => {
 				if (link.kind === "new-chat") {
 					doNewChat();
 					return;
 				}
-				const open = (): void => openChatById(link.chatId);
+				const open = (): void => {
+					if (!signal.aborted) openChatById(link.chatId);
+				};
 				// A thread from the home screen may still be in the file.
 				if (link.chatId.startsWith(HOME_ASK_PREFIX))
 					void takeHomeAsks().then(open);
@@ -7230,19 +7239,13 @@
 
 	onMount(() => {
 		const pageEvents = new AbortController();
-		// A keyboard's picture (ImageInsert.kt on Android) attaches like
-		// a pasted one: to the message being edited when its field has
-		// the caret, else to the composer.
-		const imagesIn = (items: unknown): void => {
-			const files = filesFromNative(items);
-			if (files.length === 0) return;
+		const { signal } = pageEvents;
+		watchKeyboardImages(signal, (files) => {
 			const at = document.activeElement;
 			if (editingMsgId && at instanceof Element && !at.closest(".prompt"))
 				inlineEditor.pasteImages(files);
 			else composerFiles.handlers.onImagesPasted(files);
-		};
-		(window as unknown as { __ccezImagesIn?: typeof imagesIn }).__ccezImagesIn =
-			imagesIn;
+		});
 		// What other apps starred or knew since last time, and as they do.
 		const stopWords = wordList.watch();
 		const stopGrammar = watchGrammar();
@@ -7263,7 +7266,17 @@
 			if (saveWarned.includes(copy)) return;
 			saveWarned.push(copy);
 			flashErrorToast(copy);
-		});
+		}, signal);
+		signal.addEventListener(
+			"abort",
+			() => {
+				stopWords();
+				stopGrammar();
+				stopReview();
+				clearTimeout(cardImport);
+			},
+			{ once: true }
+		);
 		try {
 			// iOS rides the same phone UI (touch composer, no hover,
 			// native voice picker): the name is historical. Touch
@@ -7287,44 +7300,8 @@
 			androidUI = false;
 			iosUI = false;
 		}
-		browserHost.mount(pageEvents.signal);
-		// Debug builds: scripts/drive.ts runs JavaScript here (lib.rs
-		// drive_result). Release builds have no drive_ready: no listener.
-		if (tauriBackendAvailable()) {
-			void import("@tauri-apps/api/core").then(({ invoke }) =>
-				invoke("drive_ready")
-					.then(() => {
-						// The browser pane's state, for drive scripts to read.
-						(
-							window as unknown as { __ccezBrowser: BrowserPane }
-						).__ccezBrowser = browser;
-						return listen<{ id: string; script: string; window?: string }>(
-							"drive-js",
-							({ payload }) => {
-								// Aimed at another window (drive.ts --window): theirs.
-								if (payload.window && payload.window !== "main") return;
-								void (async () => {
-									let value: unknown;
-									try {
-										// Debug builds only (no drive_ready in release): running the script is the point.
-										// eslint-disable-next-line @typescript-eslint/no-implied-eval
-										const run = new Function(
-											`return (async () => { ${payload.script} })()`
-										) as () => Promise<unknown>;
-										value = { ok: true, data: (await run()) ?? null };
-									} catch (error) {
-										value = { ok: false, error: String(error) };
-									}
-									await invoke("drive_result", { id: payload.id, value }).catch(
-										() => {}
-									);
-								})();
-							}
-						);
-					})
-					.catch(() => {})
-			);
-		}
+		browserHost.mount(signal);
+		void watchDrive(signal, browser);
 		// Phones keep the prompt on screen instead of idle-hiding it:
 		// there is no keyboard summon (i/Enter/Space) and the sliders
 		// are hidden, so migrate an uncustomized timeout to "never"
@@ -7374,61 +7351,38 @@
 		// voices when it is not. The settings panel repeats the probe
 		// for its picker; this is the silent path.
 		void nativeTtsSupported().then((supported) => {
+			if (signal.aborted) return;
 			const want = supported ? "native" : "web";
 			if (settings.voiceEngine !== want) {
 				settings.voiceEngine = want;
 				persistSettings();
 			}
 		});
-		// External-text bridge (Android OS selection menu): the entry
-		// comes from the Annotate/Speak/Inspect manifest aliases, so
-		// the text it carries is either a share from another app or
-		// the selection just made in-app. Foreign text prefills the
-		// composer; matching (or absent) text runs the tapped action
-		// on the live web selection. The web row itself is untouched.
-		if (tauriBackendAvailable()) {
-			try {
-				void listen<{ text: string | null; action: string | null }>(
-					"annotate-external",
-					(event) => {
-						const text = event.payload?.text ?? null;
-						const live = window.getSelection()?.toString() ?? "";
-						const route = routeExternalText(event.payload?.action, text, live);
-						if (route === "prefill" && text) {
-							if (!chatState.activeChatId) newChat(chatState);
-							editor?.setText(joinExternalDraft(editor?.getText() ?? "", text));
-							// A share, deep link, or send-text chord is an
-							// explicit summon: bring an idle-hidden prompt back
-							// so the text never lands in an invisible editor.
-							promptVisibility.restore();
-							editor?.focus();
-							return;
-						}
-						annotateMode.placeSelMenu();
-						if (!annotateMode.selMenu?.quote.trim()) {
-							flashToast(
-								`Select text first, then ${route === "speak" ? "Speak" : route === "inspect" ? "Inspect" : "Annotate"}.`
-							);
-							return;
-						}
-						if (route === "speak") void speakSelection();
-						else if (route === "inspect") openInspect();
-						else annotateMode.annotate();
-					}
-				).then(() => {
-					// Cold start: a share that arrived before setup parked
-					// in Rust — the listener is registered now, so drain it.
-					void drainPendingExternalAsync({
-						shell: tauriBackendAvailable()
-					});
-				});
-			} catch (error) {
-				console.warn(
-					"External-text events unavailable:",
-					error instanceof Error ? error.message : String(error)
-				);
-			}
+		function appendDraft(text: string): void {
+			if (!chatState.activeChatId) newChat(chatState);
+			editor?.setText(joinExternalDraft(editor?.getText() ?? "", text));
 		}
+		void watchExternalText(
+			signal,
+			(text) => {
+				appendDraft(text);
+				// A share can arrive while the prompt is idle-hidden.
+				promptVisibility.restore();
+				editor?.focus();
+			},
+			(route) => {
+				annotateMode.placeSelMenu();
+				if (!annotateMode.selMenu?.quote.trim()) {
+					flashToast(
+						`Select text first, then ${route === "speak" ? "Speak" : route === "inspect" ? "Inspect" : "Annotate"}.`
+					);
+					return;
+				}
+				if (route === "speak") void speakSelection();
+				else if (route === "inspect") openInspect();
+				else annotateMode.annotate();
+			}
+		);
 		// Native turns left behind: a killed process leaves streaming
 		// files (marked interrupted here, with Retry) and finished ones
 		// (rendered onto their placeholders). Chats load at module
@@ -7439,33 +7393,17 @@
 		// once the stored keys are in (answered drafts never refire,
 		// keyless boots stay silent) — blue badges turn orange on
 		// their own.
-		void providerKeys.ready.then(() => drafts.resumeUnanswered());
-		// File Handling launch: a .md file opened with the app lands
-		// its text in the composer (blank-line joined like shared
-		// text); anything else rides the attachments path. Where
-		// launchQueue is missing no launch can arrive, and the
-		// consumer stays unset.
-		const launchQueue = window.launchQueue ?? null;
-		consumeLaunchFiles(launchQueue, async (files) => {
-			const { markdown, rest } = splitLaunchFiles(files);
-			for (const file of markdown) {
-				try {
-					const text = await file.text();
-					if (!chatState.activeChatId) newChat(chatState);
-					editor?.setText(joinExternalDraft(editor?.getText() ?? "", text));
-				} catch (error) {
-					failAttach(error instanceof Error ? error.message : String(error));
-				}
-			}
-			if (markdown.length > 0) {
+		void providerKeys.ready.then(() => {
+			if (!signal.aborted) drafts.resumeUnanswered();
+		});
+		watchLaunchFiles(signal, {
+			append: appendDraft,
+			opened: (message) => {
 				editor?.focus();
-				flashToast(
-					markdown.length === 1
-						? "Opened file in the composer"
-						: "Opened files in the composer"
-				);
-			}
-			if (rest.length) await composerFiles.addFiles(rest);
+				flashToast(message);
+			},
+			attach: composerFiles.addFiles,
+			fail: failAttach
 		});
 		// A pill-owned voice must not leak past its chat: when the
 		// launch chat carries no reply pill and nobody pinned the
@@ -7488,7 +7426,6 @@
 				shell: tauriBackendAvailable()
 			});
 		}
-		const gestures = new AbortController();
 		// Swiping toward one drawer first dismisses the opposite drawer.
 		// Another swipe in the same direction leaves an open drawer alone.
 		function applyDrawer(target: EdgePanel): void {
@@ -7506,7 +7443,7 @@
 				persistSettings();
 			}
 		}
-		watchDrawerDrag(gestures.signal, () => androidUI, applyDrawer);
+		watchDrawerDrag(signal, () => androidUI, applyDrawer);
 		let edgeTouch: {
 			id: number;
 			x: number;
@@ -7566,7 +7503,7 @@
 					cancelPromptAnnEdit();
 				}
 			},
-			{ signal: gestures.signal }
+			{ signal }
 		);
 		window.addEventListener(
 			"touchstart",
@@ -7688,7 +7625,7 @@
 					}, 500);
 				}
 			},
-			{ passive: true, signal: gestures.signal }
+			{ passive: true, signal }
 		);
 		// A travelling finger is a scroll or swipe, never a hold. A
 		// finger that rested first and then drags right opens the
@@ -7738,7 +7675,7 @@
 				}
 				buzzBeat("first");
 			},
-			{ passive: true, signal: gestures.signal }
+			{ passive: true, signal }
 		);
 		window.addEventListener(
 			"touchend",
@@ -7819,7 +7756,7 @@
 				});
 				if (target) applyDrawer(target);
 			},
-			{ passive: false, signal: gestures.signal }
+			{ passive: false, signal }
 		);
 		window.addEventListener(
 			"touchcancel",
@@ -7828,9 +7765,9 @@
 				messageTaps.reset();
 				clearEmptyHoldTimer();
 			},
-			{ passive: true, signal: gestures.signal }
+			{ passive: true, signal }
 		);
-		selectionEvents.watch(gestures.signal, annotateMode, {
+		selectionEvents.watch(signal, annotateMode, {
 			get phone() {
 				return androidUI;
 			},
@@ -7839,7 +7776,7 @@
 			},
 			hasMessage: (id) => chat.messages.some((m) => m.id === id)
 		});
-		const justRemovedBadge = watchBadgeHold(gestures.signal, {
+		const justRemovedBadge = watchBadgeHold(signal, {
 			get enabled() {
 				return androidUI && !iosUI;
 			},
@@ -7871,13 +7808,16 @@
 			},
 			dispatch: applyMultiTouch
 		});
-		function stopGestures() {
-			gestures.abort();
-			clearEmptyHoldTimer();
-			messageTaps.reset();
-			stopMultiTouch();
-		}
-		if (!promptEl) return stopGestures;
+		signal.addEventListener(
+			"abort",
+			() => {
+				clearEmptyHoldTimer();
+				messageTaps.reset();
+				stopMultiTouch();
+			},
+			{ once: true }
+		);
+		if (!promptEl) return () => pageEvents.abort();
 		// Plain-textarea composer: no measurement cache (no collapse)
 		// and no compositor layer games (no tap ghost).
 		editor = createTextareaEditor(promptEl, promptOptions());
@@ -7899,8 +7839,11 @@
 			if (el instanceof HTMLInputElement && el.type === "range")
 				ambientBeat("step", STEP_GAP_MS);
 		};
-		document.addEventListener("click", onPressHaptic, true);
-		document.addEventListener("input", onStepHaptic);
+		document.addEventListener("click", onPressHaptic, {
+			capture: true,
+			signal
+		});
+		document.addEventListener("input", onStepHaptic, { signal });
 		// Desktop lands in the prompt on launch; phones don't — popping
 		// the keyboard on every cold start is the mobile annoyance.
 		// Always-hide mode never takes focus on its own: the prompt is
@@ -9395,41 +9338,14 @@
 			canCapture = ok;
 		});
 		const stopWatchingVoices = playback.watchVoices();
-		window.addEventListener("focus", onWinFocus);
-		// OS-global capture chord (desktop.rs): the frontend runs the
-		// capture→OCR→send pipeline off it. Null outside the shell;
-		// the settings checkbox gates inside runCaptureFlow.
-		let unlistenCapture: (() => void) | null = null;
-		void listenGameCapture(() => {
-			void runCaptureFlow();
-		}).then((stop) => {
-			unlistenCapture = stop;
-		});
-		// Set-area request (global ⇧⌘U, desktop.rs): the checkbox
-		// gates like the capture chord; the picker waits on the
-		// desktop Space and the user tabs back to draw.
-		void listenAreaPickRequested(() => {
-			void openAreaOverlay();
-		});
-		// Area-picker reports (the ⇧⌘U overlay): saves persist the
-		// square the capture chord reuses, clears drop it, Esc
-		// cancels silently with no event at all.
-		void listenAreaPicked((pick: AreaPick) => {
-			if (pick.clear) {
-				settings.captureArea = null;
+		window.addEventListener("focus", onWinFocus, { signal });
+		watchCaptureShortcuts(signal, {
+			capture: () => void runCaptureFlow(),
+			pick: () => void openAreaOverlay(),
+			change: (area) => {
+				settings.captureArea = area;
 				void saveSettingsNow();
-				flashToast("Capture area cleared.");
-				return;
-			}
-			if (pick.rect) {
-				settings.captureArea = {
-					x: Math.round(pick.rect.x),
-					y: Math.round(pick.rect.y),
-					width: Math.round(pick.rect.width),
-					height: Math.round(pick.rect.height)
-				};
-				void saveSettingsNow();
-				flashToast("Capture area saved.");
+				flashToast(area ? "Capture area saved." : "Capture area cleared.");
 			}
 		});
 		const stopKeyboardViewport = watchKeyboardViewport({
@@ -9444,15 +9360,15 @@
 				if (openEdit) refitAndroidCard(openEdit.id);
 			}
 		});
-		void listenMenuActions();
-		void listenGameLine();
-		void wireDeepLinks();
-		void wireSettingsFile();
-		void wireAgent();
-		shortcutKeys.watch(pageEvents.signal, browserHost.keydown, onKey);
-		window.addEventListener("keyup", threadScroll.keys.release);
-		window.addEventListener("blur", onBlur);
-		window.addEventListener("focusin", onFocusIn);
+		void listenMenuActions(signal);
+		void listenGameLine(signal);
+		void wireDeepLinks(signal);
+		void wireSettingsFile(signal);
+		wireAgent(signal);
+		shortcutKeys.watch(signal, browserHost.keydown, onKey);
+		window.addEventListener("keyup", threadScroll.keys.release, { signal });
+		window.addEventListener("blur", onBlur, { signal });
+		window.addEventListener("focusin", onFocusIn, { signal });
 		// Stamp the thread position on every composer press (capture:
 		// the stamp must predate the focus pan). The focusin guard
 		// reads it back a frame after focus lands in the field.
@@ -9472,14 +9388,35 @@
 				st: scrollBox?.scrollTop ?? 0
 			};
 		};
-		window.addEventListener("pointerdown", onPromptPress, true);
-		window.addEventListener("mousedown", guardPopupSelection, true);
-		window.addEventListener("mousedown", dismissReview, true);
-		window.addEventListener("mousedown", onBadgePress, true);
-		window.addEventListener("mousedown", preserveMessageHighlight, true);
-		window.addEventListener("mousedown", snapSelection, true);
-		window.addEventListener("mousedown", armMessageDrag, true);
-		watchMiddleButton(pageEvents.signal, {
+		window.addEventListener("pointerdown", onPromptPress, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("mousedown", guardPopupSelection, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("mousedown", dismissReview, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("mousedown", onBadgePress, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("mousedown", preserveMessageHighlight, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("mousedown", snapSelection, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("mousedown", armMessageDrag, {
+			capture: true,
+			signal
+		});
+		watchMiddleButton(signal, {
 			messageAt: (index) => chat.messages[index]?.id,
 			fold: toggleFold,
 			step: (direction) => stepChat(direction, false),
@@ -9488,10 +9425,13 @@
 				stopVoice();
 			}
 		});
-		window.addEventListener("mousemove", drag.move, { passive: true });
-		window.addEventListener("mousemove", noteHoverPoint, { passive: true });
-		document.addEventListener("selectionchange", trimMessageDrag);
-		watchNativeTextMenu(pageEvents.signal, () => [
+		window.addEventListener("mousemove", drag.move, { passive: true, signal });
+		window.addEventListener("mousemove", noteHoverPoint, {
+			passive: true,
+			signal
+		});
+		document.addEventListener("selectionchange", trimMessageDrag, { signal });
+		watchNativeTextMenu(signal, () => [
 			promptEl,
 			settingsEl,
 			document.querySelector(".ann-answer")
@@ -9514,61 +9454,32 @@
 				}, 120)
 			);
 		};
-		window.addEventListener("scroll", onFadeScroll, true);
-		window.addEventListener("scroll", readingPanels.track, true);
-		window.addEventListener("resize", readingPanels.track);
+		window.addEventListener("scroll", onFadeScroll, { capture: true, signal });
+		window.addEventListener("scroll", readingPanels.track, {
+			capture: true,
+			signal
+		});
+		window.addEventListener("resize", readingPanels.track, { signal });
 		window.addEventListener("scroll", annotateMode.trackSelMenu, {
 			capture: true,
-			signal: pageEvents.signal
+			signal
 		});
 		window.addEventListener("resize", annotateMode.trackSelMenu, {
-			signal: pageEvents.signal
+			signal
 		});
-		window.addEventListener("resize", reanchorNote);
-		window.addEventListener("mouseup", onMouseUp);
-		window.addEventListener("dblclick", onDoubleClick);
-		window.addEventListener("contextmenu", onContextMenu, true);
+		window.addEventListener("resize", reanchorNote, { signal });
+		window.addEventListener("mouseup", onMouseUp, { signal });
+		window.addEventListener("dblclick", onDoubleClick, { signal });
+		window.addEventListener("contextmenu", onContextMenu, {
+			capture: true,
+			signal
+		});
 		return () => {
 			pageEvents.abort();
-			stopWords();
-			stopGrammar();
-			stopReview();
-			clearTimeout(cardImport);
 			promptGlide?.detach();
 			promptGlide = null;
-			document.removeEventListener("click", onPressHaptic, true);
-			document.removeEventListener("input", onStepHaptic);
 			stopKeyboardViewport();
-			stopGestures();
-			window.removeEventListener("focus", onWinFocus);
-			// Never let invoke throw into teardown (three-runtime rule).
-			try {
-				unlistenCapture?.();
-			} catch {
-				// Already torn down.
-			}
-			unlistenCapture = null;
-			window.removeEventListener("keyup", threadScroll.keys.release);
-			window.removeEventListener("blur", onBlur);
-			window.removeEventListener("focusin", onFocusIn);
-			window.removeEventListener("pointerdown", onPromptPress, true);
-			window.removeEventListener("mousedown", guardPopupSelection, true);
-			window.removeEventListener("mousedown", dismissReview, true);
-			window.removeEventListener("mousedown", onBadgePress, true);
-			window.removeEventListener("mousedown", preserveMessageHighlight, true);
-			window.removeEventListener("mousedown", snapSelection, true);
-			window.removeEventListener("mousedown", armMessageDrag, true);
-			window.removeEventListener("mousemove", drag.move);
 			drag.clearContainment();
-			window.removeEventListener("mousemove", noteHoverPoint);
-			document.removeEventListener("selectionchange", trimMessageDrag);
-			window.removeEventListener("scroll", onFadeScroll, true);
-			window.removeEventListener("scroll", readingPanels.track, true);
-			window.removeEventListener("resize", readingPanels.track);
-			window.removeEventListener("resize", reanchorNote);
-			window.removeEventListener("mouseup", onMouseUp);
-			window.removeEventListener("dblclick", onDoubleClick);
-			window.removeEventListener("contextmenu", onContextMenu, true);
 			quoteNavigation.destroy();
 			threadScroll.destroy();
 			searchPalette.destroy();

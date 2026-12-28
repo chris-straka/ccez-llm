@@ -14,6 +14,7 @@ import { learnInterest, questionInterest } from "./grammarInterests";
 import { learnGrammar } from "./grammarPractice";
 import { planPractice, practiceForHistory } from "./weakSpots";
 import type { ChatMessage, ChatProvider } from "./providers/types";
+import { listenOnPage } from "./shell-events";
 import { tauriBackendAvailable } from "./secrets";
 
 export const QUICK_ASK_LABEL = "quick-ask";
@@ -229,15 +230,18 @@ export async function answerAsk(
 }
 
 /** Serves the quick Ask's questions (the Mac shell's main window only). */
-export async function serveQuickAsk(deps: QuickAskDeps): Promise<void> {
+export async function serveQuickAsk(
+	signal: AbortSignal,
+	deps: QuickAskDeps
+): Promise<void> {
 	if (!tauriBackendAvailable()) return;
 	try {
-		const { listen, emitTo } = await import("@tauri-apps/api/event");
+		const { emitTo } = await import("@tauri-apps/api/event");
 		const { invoke } = await import("@tauri-apps/api/core");
 		const to = (event: string, payload: unknown): void => {
 			void emitTo(QUICK_ASK_LABEL, event, payload).catch(() => undefined);
 		};
-		await listen(QUICK_ASK_EVENT, (event) => {
+		await listenOnPage(signal, QUICK_ASK_EVENT, (event) => {
 			const ask = readAsk(event.payload);
 			if (!ask) return;
 			void answerAsk(ask, deps, to).then(async (outcome) => {
@@ -256,13 +260,17 @@ export async function serveQuickAsk(deps: QuickAskDeps): Promise<void> {
 				);
 			});
 		});
-		await listen<{ chat?: unknown }>(QUICK_ASK_OPEN_EVENT, (event) => {
-			const chat = event.payload?.chat;
-			if (typeof chat !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(chat))
-				return;
-			deps.open(`${QUICK_ASK_PREFIX}${chat}`);
-			void invoke("quick_ask_open_main").catch(() => undefined);
-		});
+		await listenOnPage<{ chat?: unknown }>(
+			signal,
+			QUICK_ASK_OPEN_EVENT,
+			(event) => {
+				const chat = event.payload?.chat;
+				if (typeof chat !== "string" || !/^[A-Za-z0-9-]{1,64}$/.test(chat))
+					return;
+				deps.open(`${QUICK_ASK_PREFIX}${chat}`);
+				void invoke("quick_ask_open_main").catch(() => undefined);
+			}
+		);
 	} catch {
 		// No shell events here (web, tests): nothing to serve.
 	}

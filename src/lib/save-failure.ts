@@ -6,8 +6,19 @@
 let handler: ((copy: string) => void) | null = null;
 
 /** The page's one listener (a toast); replaces any earlier one. */
-export function onSaveFailure(fn: ((copy: string) => void) | null): void {
+export function onSaveFailure(
+	fn: ((copy: string) => void) | null,
+	signal?: AbortSignal
+): void {
+	if (signal?.aborted) return;
 	handler = fn;
+	signal?.addEventListener(
+		"abort",
+		() => {
+			if (handler === fn) handler = null;
+		},
+		{ once: true }
+	);
 }
 
 /** What a full store means for the user. */

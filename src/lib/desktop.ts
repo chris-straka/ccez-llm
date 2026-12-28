@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listenOnPage } from "./shell-events";
 import { tauriBackendAvailable } from "./secrets";
 
 /**
@@ -126,66 +126,29 @@ export function sheetTitle(messages: StudyLine[]): string {
 	return "Untitled chat";
 }
 
-/**
- * Listen for Rust `deep-link` events, draining the pending cold-start
- * link first (same pending-then-live shape as the annotate bridge).
- * Resolves null outside the shell. Never throws.
- */
+/** Subscribe before draining parked links so a launch during startup reaches us. */
 export async function listenDeepLinks(
+	signal: AbortSignal,
 	callback: (link: DeepLink) => void
-): Promise<UnlistenFn | null> {
-	if (!tauriBackendAvailable()) return null;
-	try {
-		const stop = await listen<{ action: string; chat_id?: string | null }>(
-			DEEP_LINK_EVENT,
-			(event) => {
-				const link = payloadToLink(event.payload);
-				if (link) callback(link);
-			}
-		);
-		try {
-			const pending = await invoke<{
-				action: string;
-				chat_id?: string | null;
-			} | null>("desktop_drain_pending_link");
-			const link = pending ? payloadToLink(pending) : null;
-			if (link) callback(link);
-		} catch {
-			// Live events still flow; the drain is best-effort.
-		}
-		try {
-			// Android turn-notice taps park under the same payload
-			// shape; the desktop drain above throws off-shell, so a
-			// parked tap waits here instead. Same take-once contract.
-			const parked = await invoke<{
-				action: string;
-				chat_id?: string | null;
-			} | null>("turn_drain_pending_chat");
-			const tap = parked ? payloadToLink(parked) : null;
-			if (tap) callback(tap);
-		} catch {
-			// Desktop shells own no turn drain; nothing parked to lose.
-		}
-		return stop;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * Capture-chord listener: the OS-global ⇧⌘/Ctrl+O in desktop.rs emits
- * `game-capture` while another app is focused, and the page runs the
- * capture→OCR→send pipeline off it. Null outside the shell (same
- * three-runtime contract as `listenDeepLinks`).
- */
-export async function listenGameCapture(
-	callback: () => void
-): Promise<UnlistenFn | null> {
-	if (!tauriBackendAvailable()) return null;
-	try {
-		return await listen("game-capture", () => callback());
-	} catch {
-		return null;
+): Promise<void> {
+	if (!tauriBackendAvailable()) return;
+	type LinkPayload = { action: string; chat_id?: string | null };
+	const deliver = (payload: LinkPayload | null) => {
+		const link = payload && payloadToLink(payload);
+		if (link && !signal.aborted) callback(link);
+	};
+	await listenOnPage<LinkPayload>(signal, DEEP_LINK_EVENT, (event) =>
+		deliver(event.payload)
+	);
+	// Android notification taps and desktop links share a payload shape.
+	// Each shell supports only its own take-once command.
+	for (const command of [
+		"desktop_drain_pending_link",
+		"turn_drain_pending_chat"
+	]) {
+		if (signal.aborted) return;
+		const pending = await invoke<LinkPayload | null>(command).catch(() => null);
+		deliver(pending);
 	}
 }
 
@@ -233,39 +196,34 @@ export async function openAreaPicker(): Promise<boolean> {
 	}
 }
 
-/**
- * Area-picker listener: the overlay reports saves and clears through
- * `area-picked` (Esc cancels silently, no event). Null outside the
- * shell.
- */
-export async function listenAreaPicked(
-	callback: (pick: AreaPick) => void
-): Promise<UnlistenFn | null> {
-	if (!tauriBackendAvailable()) return null;
-	try {
-		return await listen<AreaPick>("area-picked", (event) =>
-			callback(event.payload)
-		);
-	} catch {
-		return null;
+/** The main window owns the capture pipeline and the picker overlay.
+ * A missing chord must not disable the others on older shells. */
+export function watchCaptureShortcuts(
+	signal: AbortSignal,
+	actions: {
+		capture: () => void;
+		pick: () => void;
+		change: (area: AreaPick["rect"]) => void;
 	}
-}
-
-/**
- * Set-area request (the global ⇧⌘U chord): the Rust side only emits
- * `area-pick-requested` — the main window opens the plain overlay
- * and the settings checkbox gates it like the capture chord. Null
- * outside the shell.
- */
-export async function listenAreaPickRequested(
-	callback: () => void
-): Promise<UnlistenFn | null> {
-	if (!tauriBackendAvailable()) return null;
-	try {
-		return await listen("area-pick-requested", () => callback());
-	} catch {
-		return null;
-	}
+): void {
+	void listenOnPage(signal, "game-capture", actions.capture).catch(() => {});
+	void listenOnPage(signal, "area-pick-requested", actions.pick).catch(
+		() => {}
+	);
+	void listenOnPage<AreaPick>(
+		signal,
+		"area-picked",
+		({ payload: { clear, rect } }) => {
+			if (clear) actions.change(null);
+			else if (rect)
+				actions.change({
+					x: Math.round(rect.x),
+					y: Math.round(rect.y),
+					width: Math.round(rect.width),
+					height: Math.round(rect.height)
+				});
+		}
+	).catch(() => {});
 }
 
 function payloadToLink(payload: {
@@ -369,13 +327,15 @@ export async function writeSettingsFile(json: string): Promise<void> {
  * shell too. Never throws.
  */
 export async function watchSettingsFile(
+	signal: AbortSignal,
 	callback: (json: string) => void
 ): Promise<{ now: string | null } | null> {
 	if (!tauriBackendAvailable()) return null;
 	try {
-		await listen<string>(SETTINGS_EXTERNAL_EVENT, (event) =>
+		await listenOnPage<string>(signal, SETTINGS_EXTERNAL_EVENT, (event) =>
 			callback(event.payload)
 		);
+		if (signal.aborted) return null;
 		return { now: await invoke<string | null>("settings_file_watch") };
 	} catch {
 		return null;

@@ -28,10 +28,23 @@ export interface LaunchQueueLike {
  */
 export function consumeLaunchFiles(
 	queue: LaunchQueueLike | null | undefined,
-	onFiles: (files: File[]) => void | Promise<void>
+	onFiles: (files: File[]) => void | Promise<void>,
+	signal?: AbortSignal
 ): boolean {
-	if (!queue || typeof queue.setConsumer !== "function") return false;
+	if (signal?.aborted || !queue || typeof queue.setConsumer !== "function")
+		return false;
+	let deliver: typeof onFiles | undefined = onFiles;
+	// LaunchQueue has no unsubscribe. Drop the reference to this page
+	// even if no later mount replaces its consumer.
+	signal?.addEventListener(
+		"abort",
+		() => {
+			deliver = undefined;
+		},
+		{ once: true }
+	);
 	queue.setConsumer((params) => {
+		if (!deliver) return;
 		void (async () => {
 			const files: File[] = [];
 			for (const handle of params.files ?? []) {
@@ -41,7 +54,7 @@ export function consumeLaunchFiles(
 					// One unreadable handle must not drop the readable rest.
 				}
 			}
-			if (files.length > 0) await onFiles(files);
+			if (files.length > 0) await deliver?.(files);
 		})();
 	});
 	return true;

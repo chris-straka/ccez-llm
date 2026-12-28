@@ -6,6 +6,7 @@
  */
 import type { AnnotationQuestion, AnnotationReply } from "./reading";
 import type { ChatProvider } from "./providers/types";
+import { listenOnPage } from "./shell-events";
 import { tauriBackendAvailable } from "./secrets";
 
 export interface AgentDeps {
@@ -96,12 +97,15 @@ export async function handleAgent(
 }
 
 /** Listens for the agent API's requests (the desktop shell only). */
-export async function serveAgent(deps: AgentDeps): Promise<void> {
+export async function serveAgent(
+	signal: AbortSignal,
+	deps: AgentDeps
+): Promise<void> {
 	if (!tauriBackendAvailable()) return;
 	try {
-		const { listen } = await import("@tauri-apps/api/event");
 		const { invoke } = await import("@tauri-apps/api/core");
-		await listen<{ id: number; cmd: string; args: unknown }>(
+		await listenOnPage<{ id: number; cmd: string; args: unknown }>(
+			signal,
 			"agent-request",
 			(event) => {
 				const { id, cmd, args } = event.payload;
