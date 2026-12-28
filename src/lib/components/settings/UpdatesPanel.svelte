@@ -12,7 +12,7 @@
 	import type { UpdatePhase } from "$lib/updates";
 	import { tauriBackendAvailable } from "$lib/secrets";
 	import { isIOSUserAgent } from "$lib/platform";
-	import { check } from "@tauri-apps/plugin-updater";
+	import { checkDesktopUpdate, relaunchDesktop } from "$lib/background-updates";
 	import "./panels.css";
 
 	interface Props {
@@ -83,6 +83,7 @@
 			}
 			return;
 		}
+		if (route.kind === "none") return;
 		if (route.kind === "dev") {
 			// Dev shells have no updater artifacts: explain instead of a fetch error.
 			sayUpdate(DEV_UPDATE_MESSAGE);
@@ -90,13 +91,10 @@
 		}
 		try {
 			await runUpdateFlow({
-				checkForUpdate: () => check(),
+				checkForUpdate: checkDesktopUpdate,
 				downloadAndInstall: (update, onEvent) =>
 					update.downloadAndInstall(onEvent),
-				relaunchApp: async () => {
-					const { relaunch } = await import("@tauri-apps/plugin-process");
-					await relaunch();
-				},
+				relaunchApp: relaunchDesktop,
 				report: sayUpdate,
 				onPhase: (phase) => {
 					updatePhase = phase;
