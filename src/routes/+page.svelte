@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createGameLineSession } from "$lib/game-line-session";
 	import { createPointerSpeech, quoteSpeechKey } from "$lib/pointer-speech";
 	import { createImageInput } from "$lib/image-input.svelte";
 	import { createSettingsPersistence } from "$lib/settings-persistence.svelte";
@@ -74,9 +75,7 @@
 		trimToRecent,
 		newChat,
 		selectChat,
-		ensureGameChat,
 		appendAssistantMessage,
-		newChatMsgId,
 		setChatReplyLang,
 		setChatCorrection,
 		restoreChatMessages,
@@ -161,7 +160,7 @@
 	import { ProviderKeys } from "$lib/provider-keys.svelte";
 	import { isOnDeviceProvider } from "$lib/ondevice/bridge";
 	import { getCurrentWindow } from "@tauri-apps/api/window";
-	import { emit, listen } from "@tauri-apps/api/event";
+	import { listen } from "@tauri-apps/api/event";
 	import {
 		type PromptEditor,
 		type PromptEditorOptions,
@@ -241,8 +240,6 @@
 		annotationCopyText,
 		promptAnnWashIdFor,
 		annEditCommitToast,
-		addAnnotation,
-		attachAnnotationAnswer,
 		unansweredAnnotations,
 		type Annotation,
 		type AnnotationId,
@@ -251,20 +248,6 @@
 	import { repeatInksByMessage, type RepeatInk } from "$lib/ann-repeats";
 	import { resolveSentRefTarget } from "$lib/quote-match";
 	import { commitRefsEdit, planClearSentRefs } from "$lib/annotation-block";
-	import {
-		loadDraftAnnotations,
-		saveDraftAnnotations
-	} from "$lib/annotation-drafts-store";
-	import {
-		GAME_LINE_CLOSED_EVENT,
-		GAME_LINE_EVENT,
-		GAME_LINE_FILE_EVENT,
-		GAME_LINE_OPEN_EVENT,
-		closeGameLine,
-		openGameLine,
-		translateGameLine,
-		type GameLineFile
-	} from "$lib/gameLine";
 	import { AnnotationDrafts } from "$lib/annotation-drafts.svelte";
 	import { wordEdgeExtensions } from "$lib/annotations-stamp";
 	import {
@@ -2947,122 +2930,21 @@
 		fileAssistantMessage(chatState, trimmed);
 		if (stuck) threadScroll.afterRender();
 		flashToast("Capture filed to chat.");
-		lastGameLine = trimmed;
-		if (settings.gameLine) void pushGameLine();
+		void gameLine.captured(trimmed);
 	}
 
-	/** Last captured line for the game overlay (pushed on open +
-	 * capture). Plain — handlers only, never the template. */
-	let lastGameLine: string | null = null;
-
-	/** Settings toggle: open/close the overlay window. The checkbox
-	 * bind flips the flag first; a failed invoke reverts it, so the
-	 * box never shows a window that isn't there (the browser preview
-	 * rejects and toasts instead of pretending). */
-	async function toggleGameLine(): Promise<void> {
-		const on = settings.gameLine;
-		try {
-			if (on) await openGameLine();
-			else await closeGameLine();
-		} catch {
-			settings.gameLine = !on;
-			persistSettings();
-			flashErrorToast("The game line needs the desktop app.");
-			return;
-		}
-		persistSettings();
-		if (on) void pushGameLine();
-	}
-
-	/** Push the last line (translated, cached per line) to the
-	 * overlay. No line, no provider, or no backend: silent — the
-	 * overlay keeps whatever it shows. */
-	async function pushGameLine(): Promise<void> {
-		const line = lastGameLine?.trim();
-		if (!line || !settings.gameLine || !tauriBackendAvailable()) return;
-		let translation: string | null = null;
-		try {
-			const provider = await providerKeys.resolveActive();
-			if (provider) translation = await translateGameLine(provider, line);
-		} catch {
-			translation = null;
-		}
-		const theme =
-			typeof document === "undefined"
-				? "light"
-				: (document.documentElement.dataset.theme ?? "light");
-		try {
-			await emit(GAME_LINE_EVENT, { line, translation, theme });
-		} catch {
-			// Overlay closed mid-push: the next open re-requests.
-		}
-	}
-
-	/** File an overlay selection into the Game chat: the line lands
-	 * as an assistant message (context + history), the annotation
-	 * files answered against it. Never touches the active chat or its view. */
-	async function fileGameAnnotation(file: GameLineFile): Promise<void> {
-		if (!file || typeof file.quote !== "string") return;
-		const quote = file.quote.trim();
-		if (!quote) return;
-		const line = lastGameLine?.trim() || quote;
-		const game = ensureGameChat(chatState);
-		// The line lands through the live entry (see ensureGameChat):
-		// appending to a stale reference would never persist.
-		const lineId =
-			appendAssistantMessage(chatState, game.id, line) ?? newChatMsgId();
-		let list = addAnnotation(
-			loadDraftAnnotations(game.id),
-			lineId,
-			quote,
-			file.comment.trim()
-		);
-		try {
-			const provider = await providerKeys.resolveActive();
-			if (provider) {
-				const { answer, card } = await annotationAnswer(
-					provider,
-					{ quote, question: file.comment.trim(), context: line },
-					undefined,
-					{
-						inPassageLang: settings.annotationAnswersInPassageLang,
-						lang: game.replyLang,
-						lookup: wordLookup
-					}
-				);
-				if (!useMock)
-					learnInterest(
-						provider,
-						lookupInterest(
-							{
-								quote,
-								question: file.comment.trim(),
-								context: line,
-								lang: game.replyLang
-							},
-							answer,
-							card
-						)
-					);
-				const added = list[list.length - 1];
-				if (added) list = attachAnnotationAnswer(list, added.id, answer, card);
-			}
-		} catch {
-			saveDraftAnnotations(
-				game.id,
-				list,
-				chatState.chats.map((c) => c.id)
-			);
-			flashErrorToast("Filed to Game chat, but the answer failed.");
-			return;
-		}
-		saveDraftAnnotations(
-			game.id,
-			list,
-			chatState.chats.map((c) => c.id)
-		);
-		flashToast("Filed to Game chat.");
-	}
+	const gameLine = createGameLineSession({
+		get settings() {
+			return settings;
+		},
+		chatState,
+		mock: useMock,
+		lookup: wordLookup,
+		provider: () => providerKeys.resolveActive(),
+		persist: persistSettings,
+		toast: flashToast,
+		error: flashErrorToast
+	});
 	/** Delegated history-tag popup action: the inline card's
 	 * Copy/OCR buttons carry data attributes (raw `{@html}` holds no
 	 * Svelte handlers). Missing attachments stay silent — a card can
@@ -5335,38 +5217,6 @@
 	}
 
 	/**
-	 * Game-line overlay channel (desktop shell only): the overlay
-	 * requests the current line on boot, files selections into the
-	 * Game chat, and the backend reports its close so the settings
-	 * toggle mirrors the window.
-	 */
-	async function listenGameLine(signal: AbortSignal): Promise<void> {
-		if (!tauriBackendAvailable()) return;
-		try {
-			await listenOnPage(
-				signal,
-				GAME_LINE_OPEN_EVENT,
-				() => void pushGameLine()
-			);
-			await listenOnPage<GameLineFile>(
-				signal,
-				GAME_LINE_FILE_EVENT,
-				(event) => void fileGameAnnotation(event.payload)
-			);
-			await listenOnPage(signal, GAME_LINE_CLOSED_EVENT, () => {
-				if (!settings.gameLine) return;
-				settings.gameLine = false;
-				persistSettings();
-			});
-		} catch (error) {
-			console.warn(
-				"Game-line events unavailable:",
-				error instanceof Error ? error.message : String(error)
-			);
-		}
-	}
-
-	/**
 	 * Exchanges asked from the phone's home screen (ccez-launcher's Ask,
 	 * AskService.kt) wait in a file until the window takes them into its
 	 * chats: at start, on every return, and before a "Carry on" link
@@ -6663,7 +6513,7 @@
 			}
 		});
 		void listenMenuActions(signal);
-		void listenGameLine(signal);
+		void gameLine.watch(signal);
 		void wireDeepLinks(signal);
 		void settingsPersistence.watchFile(signal);
 		wireAgent(signal);
@@ -7512,7 +7362,7 @@
 			drawerClose: () => {
 				settingsOpen = false;
 			},
-			gameLine: () => void toggleGameLine(),
+			gameLine: () => void gameLine.toggle(),
 			testVoice
 		}}
 		voiceTesting={readAloud.testing}
