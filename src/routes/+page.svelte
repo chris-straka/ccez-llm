@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { watchMiddleButton } from "$lib/middle-button";
+	import { createMessageTaps } from "$lib/message-taps";
 	import { messageShortcut, annotateShortcut } from "$lib/message-shortcuts";
 	import { createShortcutKeys } from "$lib/shortcut-keys.svelte";
 	import { createSelectionEvents } from "$lib/selection-events";
@@ -33,11 +35,9 @@
 		cjkWordRangeAtPoint,
 		hoverWordRange,
 		selectionHitsPoint,
-		wordRangeAtPoint,
 		wordUnderCursor
 	} from "$lib/word-at-point";
 	import {
-		selectWordAtPoint,
 		selectSentenceAtPoint,
 		selectParagraphAtPoint
 	} from "$lib/tap-selection";
@@ -345,16 +345,11 @@
 		holdSwipeOpensChats,
 		messageFoldSwipe,
 		switcherVeilStep,
-		nextTapCount,
-		isMessageTap,
-		WORD_TAP_SETTLE_MS,
-		multiTapOwnsRelease,
 		visibleProviderIds,
 		stepCyclicId,
 		touchPastSlop,
 		androidMajorFromUA,
 		osConfirmsClipboard,
-		type TapSequence,
 		type FlickZone,
 		type EdgePanel
 	} from "$lib/platform";
@@ -392,7 +387,6 @@
 		isSidebarTarget,
 		mouseupKeepsSelection,
 		isAnnotationUiTarget,
-		middleDragGesture,
 		flickZoneOfTarget,
 		isNewsChipsTarget
 	} from "$lib/events";
@@ -2926,11 +2920,25 @@
 	 * closes itself after 3s. Tapping controls never toggles.
 	 */
 	let shownActionsId: ChatMsgId | null = $state(null);
-	/** Phone only: the second tap of a message double-tap pins the just
-	revealed row open — without this its click would toggle it shut
-	(the tap word-selects natively). Stamped in the touchend below,
-	consumed by the click's toggle path. */
-	let msgDoubleTapPin: { id: ChatMsgId; at: number } | null = null;
+	const messageTaps = createMessageTaps({
+		get scrollTop() {
+			return scrollBox?.scrollTop ?? 0;
+		},
+		canAnnotate: (id) =>
+			settings.sidebarCollapsed &&
+			!settingsOpen &&
+			!shortcutsOpen &&
+			!readerOpen &&
+			!inspector.char &&
+			!foldedIds.has(id),
+		messageAt(node) {
+			const article = annotateMode.articleOf(node);
+			return article
+				? viewChat.messages[Number(article.id.slice(4))]?.id
+				: undefined;
+		},
+		annotate: () => annotateMode.annotateTappedWord()
+	});
 	/**
 	 * Chat switcher overlay (phones): a two-finger hold on the main
 	 * chat opens it; swipes inside cycle chats, tapping away closes.
@@ -3033,11 +3041,7 @@
 		if (shownActionsTimer) clearTimeout(shownActionsTimer);
 		shownActionsTimer = null;
 		if (shownActionsId === id) {
-			// The second tap of a message double-tap word-selects
-			// instead of toggling shut (see the touchend below):
-			// re-arm, never close. Desktop has no pin, so its toggle
-			// rhythm is untouched.
-			if (msgDoubleTapPin?.id === id && Date.now() - msgDoubleTapPin.at < 500) {
+			if (messageTaps.keepsRowOpen(id)) {
 				armActionsTimer(id);
 				return;
 			}
@@ -7533,52 +7537,6 @@
 			}
 		}
 		const emptyTaps = createEmptySpaceTaps();
-		/** Consecutive-tap run on message text (phones): double-tap
-		selects the word, triple-tap the sentence and quadruple-tap
-		the paragraph (see the touchend overrides below — native
-		double-tap never fires under `touch-action: manipulation`).
-		Own pairing — empty-space taps keep theirs above. */
-		let msgTapSeq: TapSequence | null = null;
-		let wordTimer: ReturnType<typeof setTimeout> | null = null;
-		function clearWordTap(): void {
-			if (wordTimer !== null) clearTimeout(wordTimer);
-			wordTimer = null;
-		}
-		// Snapshot the actual word before clicks or keyboard changes can
-		// move it. Never file an unrelated live selection from the timer.
-		function queueWordTap(run: TapSequence, messageId: ChatMsgId): void {
-			const range = wordRangeAtPoint(run.x, run.y, false);
-			if (!range || range.collapsed) return;
-			const quote = range.toString();
-			const top = scrollBox?.scrollTop ?? 0;
-			wordTimer = setTimeout(() => {
-				wordTimer = null;
-				const selection = window.getSelection();
-				if (
-					msgTapSeq !== run ||
-					!selection?.isCollapsed ||
-					!range.startContainer.isConnected ||
-					range.toString() !== quote ||
-					Math.abs((scrollBox?.scrollTop ?? 0) - top) > 10 ||
-					!settings.sidebarCollapsed ||
-					settingsOpen ||
-					shortcutsOpen ||
-					readerOpen ||
-					inspector.char ||
-					foldedIds.has(messageId)
-				)
-					return;
-				const article = annotateMode.articleOf(range.startContainer);
-				if (
-					!article ||
-					viewChat.messages[Number(article.id.slice(4))]?.id !== messageId
-				)
-					return;
-				selection.removeAllRanges();
-				selection.addRange(range);
-				annotateMode.annotateTappedWord();
-			}, WORD_TAP_SETTLE_MS);
-		}
 		function flickZoneOf(target: EventTarget | null): FlickZone {
 			// Priority lives in flickZoneOfTarget (pinned in
 			// events.test.ts); the page only injects its article
@@ -7613,7 +7571,7 @@
 		window.addEventListener(
 			"touchstart",
 			(event) => {
-				clearWordTap();
+				messageTaps.cancelPending();
 				// Mobile in-prompt note edit: a stroke starting outside
 				// the composer cancels it (tapping out drops the draft).
 				// Composer taps keep it; the send arrow commits instead
@@ -7850,47 +7808,7 @@
 					}
 					if (tap === "focus") editor?.focus();
 				}
-				// One tap annotates. Additional taps select increasingly large
-				// spans and keep the message actions available.
-				if (androidUI && start.msgId && !start.rowSwipe) {
-					const now = Date.now();
-					if (isMessageTap(start, ended, now, scrollBox?.scrollTop ?? 0)) {
-						msgTapSeq = nextTapCount(
-							msgTapSeq,
-							now,
-							ended.clientX,
-							ended.clientY,
-							WORD_TAP_SETTLE_MS
-						);
-						if (msgTapSeq.count === 1 && start.canAnnotate)
-							queueWordTap(msgTapSeq, start.msgId);
-						// Use the same glyph hit as the single tap. A caret on the
-						// right half of the last glyph can resolve to the space.
-						if (msgTapSeq.count === 2) {
-							msgDoubleTapPin = { id: start.msgId, at: now };
-							const word = wordRangeAtPoint(
-								ended.clientX,
-								ended.clientY,
-								false
-							);
-							const pick = window.getSelection();
-							if (word && pick) {
-								pick.removeAllRanges();
-								pick.addRange(word);
-								// The compatibility click must not collapse this selection.
-								if (event.cancelable) event.preventDefault();
-							} else selectWordAtPoint(ended.clientX, ended.clientY);
-						}
-						// Triple-tap takes the sentence, quadruple-tap the
-						// paragraph (this counter only ever sees
-						// single-finger taps). A false return keeps the
-						// native pick: the override never fires blind.
-						else if (msgTapSeq.count === 3)
-							selectSentenceAtPoint(ended.clientX, ended.clientY);
-						else if (msgTapSeq.count === 4)
-							selectParagraphAtPoint(ended.clientX, ended.clientY);
-					}
-				}
+				if (androidUI) messageTaps.release(start, ended, event);
 				const target = touchDrawerTarget(start, ended, {
 					width: window.innerWidth,
 					phone: androidUI,
@@ -7907,6 +7825,7 @@
 			"touchcancel",
 			() => {
 				edgeTouch = null;
+				messageTaps.reset();
 				clearEmptyHoldTimer();
 			},
 			{ passive: true, signal: gestures.signal }
@@ -7955,7 +7874,7 @@
 		function stopGestures() {
 			gestures.abort();
 			clearEmptyHoldTimer();
-			clearWordTap();
+			messageTaps.reset();
 			stopMultiTouch();
 		}
 		if (!promptEl) return stopGestures;
@@ -8951,35 +8870,6 @@
 			}
 			return true;
 		};
-		/**
-		 * Middle-click toggles the shortcuts modal from anywhere
-		 * (links included — the app has no external links worth a
-		 * new tab): open when closed, close when open. Either way
-		 * it interrupts speech like Esc does — a modal over talking
-		 * is never what the click meant.
-		 */
-		const onMiddleClick = (event: MouseEvent) => {
-			if (event.button !== 1) return;
-			// The browser pane's own middle-click closes a tab (its target
-			// may be gone by now: the path still has the pane).
-			if (
-				event
-					.composedPath()
-					.some((el) => el instanceof Element && el.matches("aside.browser"))
-			)
-				return;
-			// A middle-drag just acted: the release is the gesture's
-			// end, never a shortcuts toggle.
-			if (midDragged) {
-				midDragged = false;
-				midDown = null;
-				midActed = false;
-				return;
-			}
-			event.preventDefault();
-			shortcutsOpen = !shortcutsOpen;
-			stopVoice();
-		};
 		const onDoubleClick = (event: MouseEvent) => {
 			if (!clickGuardsPass(event)) return;
 			// Native double-click rounds CJK boundaries
@@ -9083,61 +8973,6 @@
 		};
 		/** This press was refused by guardPopupSelection: no drag arms. */
 		let pressGuarded = false;
-		/**
-		 * Middle-drag on a message: press (button 1) records the point
-		 * and owning message; a horizontal run folds it, a vertical run
-		 * switches chats (up older, down newer). One action per press —
-		 * `midActed` latches so a long stroke never folds twice. Below
-		 * the arming distance the press stays a click and auxclick keeps
-		 * its shortcuts toggle (see onMiddleClick); `midDragged` tells
-		 * it to stand down instead.
-		 */
-		let midDown: { x: number; y: number; id: ChatMsgId } | null = null;
-		let midDragged = false;
-		let midActed = false;
-		const noteMiddleDown = (event: MouseEvent): void => {
-			midDown = null;
-			midDragged = false;
-			midActed = false;
-			if (event.button !== 1) return;
-			const target = event.target instanceof Element ? event.target : null;
-			if (
-				!target ||
-				target.closest(
-					"button, a, input, textarea, select, summary, [contenteditable], .prompt, aside, .modal"
-				)
-			)
-				return;
-			const article = target.closest('article[id^="msg-"]');
-			if (!article) return;
-			const index = Number(article.id.slice(4));
-			const id = chat.messages[index]?.id;
-			if (!id) return;
-			midDown = { x: event.clientX, y: event.clientY, id };
-		};
-		const noteMiddleMove = (event: MouseEvent): void => {
-			if (!midDown || midActed) return;
-			// Middle button held (buttons bitmask 4): a move without it
-			// is a stray, never a gesture.
-			if ((event.buttons & 4) === 0) return;
-			const gesture = middleDragGesture(
-				event.clientX - midDown.x,
-				event.clientY - midDown.y
-			);
-			if (!gesture) return;
-			midDragged = true;
-			midActed = true;
-			if (gesture === "fold-message") toggleFold(midDown.id);
-			else stepChat(gesture === "older-chat" ? -1 : 1, false);
-		};
-		/** Release clears an unacted press (the click's auxclick owns
-		the toggle and needs no state); an acted drag persists until
-		auxclick consumes it above. */
-		const clearMiddleDown = (event: MouseEvent): void => {
-			if (event.button !== 1 || midDragged) return;
-			midDown = null;
-			midActed = false;
-		};
 		/** Latest window pointer point (keyboard speech chords read
 		the word/sentence/paragraph under it): passive, one store per
 		move into the component-level cell below, never reactive. */
@@ -9218,21 +9053,14 @@
 			// below clears it (a changed selection from a multi-click
 			// reselect is new work, not a collapse — it falls through to
 			// the normal summon path). Escape / the timer still dismiss.
-			// Phones exempt a fresh multi-tap run: the double-tap word
-			// pick (and the triple/quad sentence/paragraph overrides)
-			// land between touchend and this compatibility mouseup, so
-			// downSel already includes the fresh pick and the equality
-			// below misreads it as "nothing changed" — clearing the
-			// word the tap just selected. msgTapSeq only ever counts
-			// past one on Android (see the touchend run tracker), so
-			// desktop multi-clicks keep the old path untouched.
+			// A phone's compatibility mouseup must keep the fresh multi-tap selection.
 			if (
 				!dragged &&
 				liveText === downSel &&
 				(event.detail <= 1 ||
 					(event.detail >= 4 &&
 						!target?.closest(".rendered, .news-card-title"))) &&
-				!multiTapOwnsRelease(msgTapSeq, Date.now())
+				!messageTaps.ownsMouseRelease()
 			) {
 				// A plain click changed nothing: blank space, a collapsed
 				// caret, or inside the old highlight (the engine collapses
@@ -9651,11 +9479,17 @@
 		window.addEventListener("mousedown", preserveMessageHighlight, true);
 		window.addEventListener("mousedown", snapSelection, true);
 		window.addEventListener("mousedown", armMessageDrag, true);
-		window.addEventListener("mousedown", noteMiddleDown, true);
+		watchMiddleButton(pageEvents.signal, {
+			messageAt: (index) => chat.messages[index]?.id,
+			fold: toggleFold,
+			step: (direction) => stepChat(direction, false),
+			shortcuts: () => {
+				shortcutsOpen = !shortcutsOpen;
+				stopVoice();
+			}
+		});
 		window.addEventListener("mousemove", drag.move, { passive: true });
-		window.addEventListener("mousemove", noteMiddleMove, { passive: true });
 		window.addEventListener("mousemove", noteHoverPoint, { passive: true });
-		window.addEventListener("mouseup", clearMiddleDown);
 		document.addEventListener("selectionchange", trimMessageDrag);
 		watchNativeTextMenu(pageEvents.signal, () => [
 			promptEl,
@@ -9693,8 +9527,6 @@
 		window.addEventListener("resize", reanchorNote);
 		window.addEventListener("mouseup", onMouseUp);
 		window.addEventListener("dblclick", onDoubleClick);
-		// Middle-click anywhere opens the shortcuts modal (no autoscroll).
-		window.addEventListener("auxclick", onMiddleClick);
 		window.addEventListener("contextmenu", onContextMenu, true);
 		return () => {
 			pageEvents.abort();
@@ -9726,12 +9558,9 @@
 			window.removeEventListener("mousedown", preserveMessageHighlight, true);
 			window.removeEventListener("mousedown", snapSelection, true);
 			window.removeEventListener("mousedown", armMessageDrag, true);
-			window.removeEventListener("mousedown", noteMiddleDown, true);
 			window.removeEventListener("mousemove", drag.move);
 			drag.clearContainment();
-			window.removeEventListener("mousemove", noteMiddleMove);
 			window.removeEventListener("mousemove", noteHoverPoint);
-			window.removeEventListener("mouseup", clearMiddleDown);
 			document.removeEventListener("selectionchange", trimMessageDrag);
 			window.removeEventListener("scroll", onFadeScroll, true);
 			window.removeEventListener("scroll", readingPanels.track, true);
@@ -9739,7 +9568,6 @@
 			window.removeEventListener("resize", reanchorNote);
 			window.removeEventListener("mouseup", onMouseUp);
 			window.removeEventListener("dblclick", onDoubleClick);
-			window.removeEventListener("auxclick", onMiddleClick);
 			window.removeEventListener("contextmenu", onContextMenu, true);
 			quoteNavigation.destroy();
 			threadScroll.destroy();
