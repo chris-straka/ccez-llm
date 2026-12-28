@@ -12,6 +12,7 @@ start, and the app can run a network request outside the WebView.
 
 ```mermaid
 flowchart TD
+    A["Check the draft, chat and provider"] --> B
     B["Reserve a reply in the original chat"] -->|Web, desktop, images or on-device| D["TypeScript provider"]
     B -->|Android text chat with a remote model| E["Rust background task"]
     D -->|Stream callbacks| F["Update and save the matching reply"]
@@ -25,6 +26,14 @@ The [SvelteKit page](../src/routes/+page.svelte) wires together the
 The [routing decision](../src/lib/turns.ts) keeps image requests on the
 multimodal TypeScript path. Android’s on-device model uses its own
 [provider bridge](../src/lib/ondevice/provider.ts).
+
+[Sending and retrying](../src/lib/send-turn.ts) share the same checks.
+Resolving a provider can take long enough for the user to switch chats
+or press Send again. Before appending a question, the app checks the
+original chat, provider and last message again. The composer clears only
+if its text and attachments still match the submission. The
+[send tests](../src/lib/send-turn.test.ts) delay provider resolution to
+exercise these cases without a network request.
 
 ### Switching chats during a stream
 
@@ -42,6 +51,20 @@ already received and removes a still-empty placeholder.
 [Streaming tests](../e2e/streaming-integrity.e2e.ts) switch chats during
 a reply and check the second chat’s draft and scroll position. Another
 case adds an annotation to the sent message while the answer streams.
+
+### Editing a question while the answer streams
+
+The [inline editor](../src/lib/inline-editor.svelte.ts) opens a separate
+draft. It shows the question’s prose and rebuilds the saved annotation
+block from surviving references. The [editor tests](../src/lib/inline-editor.test.ts)
+check that an unrelated note never enters the saved message.
+
+If the user changes the question currently being answered,
+[reply activity](../src/lib/reply-activity.svelte.ts) stops the old
+request. After cancellation, it checks the chat and message IDs before
+discarding the partial answer and retrying. Editing an older question
+leaves later replies intact. The [cancellation tests](../src/lib/reply-activity.test.ts)
+cover a chat switch and a replacement reply arriving during that wait.
 
 ### Returning to Android
 
@@ -131,6 +154,7 @@ on discards the late result.
 | Select text                          | [Pointer lookup](../src/lib/word-at-point.ts), [multi-tap selection](../src/lib/tap-selection.ts) and [drag boundaries](../src/lib/message-drag.ts) resolve the range. The page preserves browser event order. | [Dragging across messages](../src/lib/message-drag.test.ts)               |
 | Display pronunciation                | [Reading panels](../src/lib/reading-panels.svelte.ts) own the pending reading and text tint. [Layout](../src/lib/reading-panel-layout.ts) locates each word in the rendered message.                           | [Repeated words and delayed readings](../src/lib/reading-panels.test.ts)  |
 | Show or hide the composer            | [Prompt visibility](../src/lib/prompt-visibility.svelte.ts) tracks activity and focus. [Composer layout](../src/lib/composer-layout.ts) reserves space for the draft.                                          | [Focus and idle timers](../src/lib/prompt-visibility.test.ts)             |
+| Paste an image                       | The composer and inline editor each have their own [attachment list](../src/lib/editor-attachments.svelte.ts). A file read belongs to the draft that started it.                                               | [Tag removal and late file reads](../src/lib/editor-attachments.test.ts)  |
 | Keep the composer above the keyboard | [Keyboard viewport](../src/lib/keyboard-viewport.ts) measures the visual viewport and applies a height limit when the WebView leaves the layout at full height.                                                | [Keyboard opening and closing](../e2e/keyboard-pin.e2e.ts)                |
 | Keep a reading position              | [Thread scroll](../src/lib/thread-scroll.svelte.ts) restores a saved message offset or follows a reply at the bottom.                                                                                          | [Resizing, previews and streaming](../src/lib/thread-scroll.test.ts)      |
 | Jump to a quote                      | [Quote navigation](../src/lib/quote-navigation.ts) checks the space above the composer and starts the highlight once the destination is visible or scrolling settles.                                          | [Overlapping jumps](../src/lib/quote-navigation.test.ts)                  |
@@ -141,6 +165,12 @@ on discards the late result.
 | Open the chat list                   | [Drawer gestures](../src/lib/drawer-gestures.ts) distinguish a swipe from scrolling code or dragging a text selection.                                                                                         | [Swipes and empty-chat taps](../src/lib/drawer-gestures.test.ts)          |
 | Use several fingers                  | [Multi-touch handling](../src/lib/multi-touch.ts) tracks the fingers through lifts, movement and cancellation.                                                                                                 | [Pinches, holds and partial lifts](../src/lib/multi-touch.test.ts)        |
 | Remove an annotation                 | A [badge hold](../src/lib/badge-hold.ts) checks the scroll position and the note again before deleting.                                                                                                        | [Interrupted holds](../src/lib/badge-hold.test.ts)                        |
+
+### Following a hands-free turn
+
+1. The [microphone](../src/lib/microphone.svelte.ts) serves the composer, notes and hands-free conversation one at a time. A [startup test](../src/lib/microphone.test.ts) delivers a transcript before the operating system returns its stop handle.
+2. The [conversation session](../src/lib/hands-free-session.svelte.ts) waits for the composer to accept the transcript, then tracks the reply by chat. [Session tests](../src/lib/hands-free-session.test.ts) cover stopping before the provider is ready and receiving another chat’s answer.
+3. [Read-aloud](../src/lib/read-aloud.ts) selects the language. [Speech playback](../src/lib/speech-playback.svelte.ts) tracks the current utterance across native and browser voices. A [late completion](../src/lib/speech-playback.test.ts) from a stopped utterance cannot restart the microphone.
 
 ### Following a search result
 
