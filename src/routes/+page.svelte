@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sendTurn, replyPractice, type TurnRequest } from "$lib/send-turn";
 	import { createReadAloud } from "$lib/read-aloud";
 	import { createSpeechPlayback } from "$lib/speech-playback.svelte";
 	import { escapeTarget } from "$lib/escape-key";
@@ -72,11 +73,9 @@
 		dismissFailedAssistant,
 		truncateToMessage,
 		editMessageContent,
-		resendLast,
 		waypoints,
 		waypointIndexAt,
 		waypointOffsets,
-		sendMessage,
 		fileAssistantMessage,
 		setPasteFold,
 		isSending,
@@ -166,18 +165,12 @@
 	} from "$lib/offline";
 	import { mockProviderEnabled } from "$lib/providers/mock";
 	import { ProviderKeys } from "$lib/provider-keys.svelte";
-	import {
-		isOnDeviceProvider,
-		onDeviceNotReadyCopy,
-		onDeviceStatus
-	} from "$lib/ondevice/bridge";
+	import { isOnDeviceProvider } from "$lib/ondevice/bridge";
 	import { getCurrentWindow } from "@tauri-apps/api/window";
 	import { emit, listen } from "@tauri-apps/api/event";
 	import {
-		sendPasteFolds,
 		bakeEditedMessage,
 		caretAfterPaste,
-		mergeFolds,
 		type PromptEditor,
 		type PromptEditorOptions,
 		type SubmitKind
@@ -523,20 +516,11 @@
 	import { filesFromNative } from "$lib/imageIn";
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import { WordList } from "$lib/wordList.svelte";
-	import { learnGrammar } from "$lib/grammarPractice";
-	import {
-		learnInterest,
-		lookupInterest,
-		questionInterest
-	} from "$lib/grammarInterests";
+	import { learnInterest, lookupInterest } from "$lib/grammarInterests";
 	import { importCardNames } from "$lib/grammarReview";
 	import { offerReview } from "$lib/grammarReview.svelte";
 	import { watchGrammar } from "$lib/grammarHistory";
-	import {
-		planPractice,
-		useWordSource,
-		type PracticeSelection
-	} from "$lib/weakSpots";
+	import { useWordSource } from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
 	import {
 		cleanPhraseForm,
@@ -823,6 +807,7 @@
 				previous,
 				saved.correction,
 				saved.grade && sameProvider ? providerKeys.resolve() : null,
+				useMock,
 				saved.selection
 			),
 		isShell: () => tauriBackendAvailable(),
@@ -6160,24 +6145,6 @@
 		persistSettings();
 	}
 
-	/**
-	 * On-device send gate: a not-ready local model refuses before the
-	 * composer clears, with the probe's own copy (downloading vs
-	 * missing vs unsupported) in the banner slot — never a sent turn
-	 * that fails without thinking. Cloud providers pass straight
-	 * through. True when the send is refused (caller returns, draft
-	 * intact).
-	 */
-	async function blockUnreadyOnDevice(): Promise<boolean> {
-		if (!isOnDeviceProvider(settings.activeProviderId)) return false;
-		const status = await onDeviceStatus();
-		if (status.state === "ready") return false;
-		const message = onDeviceNotReadyCopy(status);
-		showNotice(notices, "banner", message);
-		if (androidUI) flashErrorToast(message);
-		return true;
-	}
-
 	/** Seconds since the viewed chat started sending (the Thinking
 	chip counts the wait up). Each chat keeps its own start time, so
 	leaving a thinking chat and coming back shows the request's true
@@ -6254,17 +6221,8 @@
 		})();
 	}
 
-	/** Shared send tail (fresh sends, resends, native completions):
-	resolve the origin chat's last message, thump or ping, follow the
-	stream, read back, notify, and settle the composer. Reads pin to
-	the origin id, never the live chat. A deleted origin skips the
-	readback (there is nothing left to read aloud). */
-	/** Land a staged send's reply as its annotations' answers: blue
-	asked through the pill turn orange. Consumes this chat's pending
-	asks either way — a blank or failed reply renders as a plain
-	message and leaves its annotations blue, never stranded. A
-	background landing patches the origin chat's stored drafts; the
-	active chat's live list is only touched when it is the origin. */
+	/** Shared completion for fresh sends, retries and detached native replies.
+	 * A chat switch changes which viewport can follow the reply, never its owner. */
 	function afterSend(originId: ChatId, opts?: { native?: boolean }): void {
 		const { sent, stillHere } = resolveSendCompletion(
 			chatState,
@@ -6352,224 +6310,76 @@
 			// fresh message either way.
 			commitMessageEdit();
 		}
-		// Native route (Android shell, network text turns): decided
-		// before the provider resolves and the composer clears, so the
-		// native path never touches the Keychain (its key rides the
-		// turn request instead) and a missing key keeps the draft.
-		const nativeConfig = nativeTurns.route(attachments);
-		const nativeSystem = nativeConfig
-			? replySystemPrompt(settings, activeReplyCode, chat)
-			: "";
-		// The local model either answers or refuses here: no send into
-		// a missing/downloading Nano, and the draft stays for a retry.
-		if (!nativeConfig && (await blockUnreadyOnDevice())) return;
-		const provider = nativeConfig ? null : await providerKeys.resolveActive();
-		if (!provider && !nativeConfig) {
-			providerKeys.missing = true;
-			return;
-		}
-		providerKeys.missing = false;
-		focusMode = "edit";
-		stopVoice();
-		// Paste folds ride the send: same text composerText would give,
-		// plus collapsed-paste spans mapped into it (covers image-marker
-		// stripping and trim exactly — see sendPasteFolds).
-		const { text, folds } = sendPasteFolds(
-			editor?.getText() ?? "",
-			editor?.getPastes() ?? []
-		);
 		const outgoing = attachments;
-		// The prompt empties the moment the message goes out — not when the
-		// (possibly long) reply finishes streaming in. Filed annotations
-		// survive the send untouched (badges stay, answered or not;
-		// nothing rides along as context). Attachment pills clear with
-		// it (`outgoing` already captured them for the send).
-		editor?.clear();
-		attachments = [];
-		pendingAnn = null;
-		reviewOpen = false;
-		highlightAnnId = null;
-		settleAnnPop();
-		annPop = null;
-		// An open word card belongs to the passage left behind: the
-		// thread moves on to the new turn, so the card goes too.
-		if (annotateMode.answerPop) annotateMode.closeAnswerPop();
-		// Origin chat object (stable by reference): the post-send reads
-		// below must not follow a chat switch mid-stream.
-		const sentFrom = chat;
-		// sendMessage appends the user message (plus the thinking
-		// placeholder) synchronously; the scroll waits a tick for the
-		// render, or it measures the old height and lands short.
-		// Image literals ride the stored text (the tag reads as message
-		// text, paired back to its attachment by kind order); the
-		// provider payload strips them again in apiContent. Pasted-text
-		// pills splice back inline at their tags (kept attachments ride
-		// along; pasted ones are already prose).
-		const { stored, kept, pastedFolds } = spliceSendText(text, outgoing);
-		const baked = stored;
-		const pasteFolds = mergeFolds(folds, pastedFolds);
-		// Only fresh writing counts. Capture the provider and language here
-		// so a switch mid-reply can't send this text to a different model.
-		const grader =
-			outgoing.length || pasteFolds.length
-				? null
-				: (provider ?? providerKeys.resolve());
-		const language = sentFrom.replyLang;
-		const correcting = sentFrom.correction;
-		const last = sentFrom.messages.at(-1);
-		const previous = last?.role === "assistant" ? last.content : "";
-		const practiced = replyPractice(
-			language,
-			baked,
-			previous,
-			correcting,
-			grader
-		);
-		const { onAnswered } = practiced;
-		// Native turns detach here and complete via turn-done (or the
-		// return/boot scan); the shared tail runs at completion, not here.
-		if (nativeConfig) {
-			await nativeTurns.send({
-				baked,
-				kept,
-				pasteFolds,
-				planned: practiced.note,
-				practice: {
-					selection: practiced.selection,
-					replyLang: language,
-					correction: correcting,
-					grade: !!grader
-				},
-				onAnswered,
-				config: nativeConfig,
-				system: nativeSystem
-			});
-			return;
-		}
-		// Unreachable with a live provider (null returns above), but the
-		// narrowing keeps the call below honest without an assertion.
-		if (!provider) {
-			providerKeys.missing = true;
-			return;
-		}
-		// Before the append below (see threadScroll.atBottom): the provider
-		// await above is real time, so snapshot here, not earlier.
-		const stuck = threadScroll.atBottom();
-		const sending = sendMessage(
-			chatState,
-			provider,
-			replySystemPrompt(settings, activeReplyCode, chat),
-			baked,
-			{
-				attachments: kept,
-				thinking: activeThinkingId(settings),
-				pasteFolds,
-				planned: practiced.note,
-				onAnswered,
-				// Haptic rumble as the reply starts arriving — only while
-				// its chat is still open. A mid-stream switch must not
-				// rumble the new chat for the old one's reply.
-				onFirstToken: () => {
-					if (
-						shouldRumbleOnFirstToken(
-							chat.id,
-							sentFrom.id,
-							document.visibilityState === "visible"
-						)
-					)
-						buzzBeat("first");
-				},
-				onToken: () => {
-					lastTokenAt.set(sentFrom.id, Date.now());
-				}
+		const text = editor?.getText() ?? "";
+		return runTurn({
+			kind: "send",
+			text,
+			attachments: outgoing,
+			pastes: editor?.getPastes() ?? [],
+			commit: () => {
+				// The provider lookup can outlive an edit to this same chat.
+				if (
+					promptAnnEdit ||
+					attachments !== outgoing ||
+					(editor?.getText() ?? "") !== text
+				)
+					return false;
+				focusMode = "edit";
+				stopVoice();
+				editor?.clear();
+				attachments = [];
+				pendingAnn = null;
+				reviewOpen = false;
+				highlightAnnId = null;
+				settleAnnPop();
+				annPop = null;
+				if (annotateMode.answerPop) annotateMode.closeAnswerPop();
+				return true;
 			}
-		);
-		if (stuck) threadScroll.afterRender();
-		await sending;
-		// Keep drafts when the reply failed so nothing silently drops.
-		// Asked and answered annotations survive the landing (the
-		// send-time reset keeps them); the reply lands on them in
-		// afterSend, so nothing resets here.
-		afterSend(sentFrom.id);
+		});
 	}
 
-	function replyPractice(
-		language: string | null,
-		text: string,
-		previous: string,
-		correcting: boolean,
-		grader: ReturnType<typeof providerKeys.resolve>,
-		saved?: PracticeSelection
-	) {
-		const practiced = planPractice(language, text, previous, saved);
-		return {
-			note: practiced.note,
-			selection: practiced.selection,
-			onAnswered: (reply: string) => {
-				void practiced.answered?.(useMock ? null : grader, reply);
-				if (!grader) return;
-				void learnGrammar(grader, language, text, correcting ? reply : "");
-				if (!useMock)
-					learnInterest(
-						grader,
-						questionInterest(language, text, reply, previous)
-					);
-			}
-		};
-	}
-
-	async function resend() {
+	function resend() {
 		stopVoice();
-		// A resend is a send too: same tap, rumble, and thump as doSend.
 		buzzBeat("send");
-		// Native resends (Android): Retry buttons land here after
-		// dismissing the failed reply, so the retried turn survives the
-		// background exactly like a fresh one. Guards mirror the fresh
-		// send; the last user message's own attachments decide images.
-		const lastResend = chat.messages[chat.messages.length - 1];
-		const resendConfig = nativeTurns.route(lastResend?.attachments ?? []);
-		if (resendConfig) {
-			providerKeys.missing = false;
-			await nativeTurns.resend(resendConfig);
-			return;
-		}
-		// TypeScript resends resolve the provider (Keychain on first
-		// use); the native branch above never gets here.
-		const resentFrom = chat;
-		if (await blockUnreadyOnDevice()) return;
-		const provider = await providerKeys.resolveActive();
-		if (!provider) {
-			providerKeys.missing = true;
-			return;
-		}
-		providerKeys.missing = false;
-		// Another chat opened while the Keychain asked: the retry was
-		// for the first one, never the chat now on screen.
-		if (chatState.activeChatId !== resentFrom.id) return;
-		await resendLast(
-			chatState,
-			provider,
-			replySystemPrompt(settings, activeReplyCode, chat),
+		return runTurn({ kind: "retry" });
+	}
+
+	async function runTurn(request: TurnRequest) {
+		const outcome = await sendTurn(
 			{
-				thinking: activeThinkingId(settings),
-				onFirstToken: () => {
-					if (
+				state: chatState,
+				get settings() {
+					return settings;
+				},
+				mock: useMock,
+				keys: providerKeys,
+				native: nativeTurns,
+				viewport: threadScroll,
+				firstToken: (origin) =>
+					buzzBeat(
+						"first",
 						shouldRumbleOnFirstToken(
-							chat.id,
-							resentFrom.id,
+							chatState.activeChatId,
+							origin,
 							document.visibilityState === "visible"
 						)
-					)
-						buzzBeat("first");
-				},
-				onToken: () => {
-					lastTokenAt.set(resentFrom.id, Date.now());
-				}
-			}
+					),
+				markToken: (origin) => lastTokenAt.set(origin, Date.now())
+			},
+			request
 		);
-		// Same origin-chat discipline as a fresh send: the live
-		// `chat` may point at a new thread by now.
-		afterSend(resentFrom.id);
+		if (outcome.kind === "blocked") {
+			if (outcome.message) {
+				showNotice(notices, "banner", outcome.message);
+				if (androidUI) flashErrorToast(outcome.message);
+			}
+			return false;
+		}
+		// Native turns finish through the event listener or recovery scan.
+		if (outcome.kind === "finished") afterSend(outcome.origin);
+		return true;
 	}
 
 	/** The tall composer dwarfs a one-line draft: taps on its empty
