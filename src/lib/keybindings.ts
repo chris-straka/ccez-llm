@@ -587,15 +587,8 @@ export type CommandChord =
 	| "capture-window"
 	| "set-capture-area";
 
-/**
- * Modifier-chord table in handler dispatch order: each condition is the
- * handler's verbatim guard (no narrowed re-spelling — Ctrl+O deliberately
- * ignores meta, the T chord deliberately ignores alt/shift). Bodies keep
- * their carve-outs (the send field check, the find modal split, the
- * pastes toggle result); only the chord match moves here. Callers chain
- * `if (chord === ...)` — never a switch — so a body whose target is
- * gone keeps falling through exactly like the handler did.
- */
+/** Physical key and platform mapping. The chat command resolver applies
+ * focus rules and decides whether the page or the browser gets the key. */
 export function commandChord(facts: CommandChordFacts): CommandChord | null {
 	const cmd = facts.metaKey || facts.ctrlKey;
 	const mac = facts.isMac ?? true;

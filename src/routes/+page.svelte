@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { idlePromptKey, promptKey, focusFilter } from "$lib/prompt-shortcuts";
+	import { chatCommand } from "$lib/chat-commands";
 	import { createSidebarList } from "$lib/sidebar-list.svelte";
 	import { createLanguageMenu } from "$lib/language-menu.svelte";
 	import {
@@ -355,19 +357,10 @@
 	(imports `$lib/shortcuts` there). */
 	import {
 		chromeChord,
-		commandChord,
-		deleteScope,
 		keyFacts,
 		answerCardKeyAction,
-		pastesKeyAction,
-		promptIdleKeyAction,
-		sendKeyAction,
-		summonHideAction,
 		quickLangIndex,
-		zoomNarrows,
-		shortcutsFilterBlocksKey,
-		spaceKeyAction,
-		enterKeyAction
+		zoomNarrows
 	} from "$lib/keybindings";
 	import {
 		closestFromTarget,
@@ -375,10 +368,6 @@
 		isClickControlTarget,
 		isEditableTarget,
 		isFieldTarget,
-		isFilterTarget,
-		isIdleOwnedTarget,
-		isPromptEditorTarget,
-		isPromptTarget,
 		isSidebarTarget,
 		mouseupKeepsSelection,
 		isAnnotationUiTarget,
@@ -464,7 +453,6 @@
 		phraseFormMessages
 	} from "$lib/phrase-list";
 	import {
-		stageOwnedByOverlay,
 		pointInRect,
 		sendHoldAction,
 		columnBounds,
@@ -7612,6 +7600,117 @@
 			requestAnimationFrame(() => editor?.remeasure())
 		);
 
+		function restorePrompt() {
+			promptVisibility.restore();
+			// Focus only after the hidden composer is back in the layout.
+			void tick().then(() => enterEditMode());
+		}
+
+		function handleCommand(event: KeyboardEvent, inEditor: boolean): boolean {
+			const command = chatCommand({
+				...keyFacts(event),
+				inShell: tauriBackendAvailable(),
+				isMac,
+				altGraph: event.getModifierState("AltGraph"),
+				shortcutsOpen,
+				inEditor,
+				inEditable: isEditableTarget(event.target),
+				inField: isFieldTarget(event.target),
+				summon: isSummonHotkey(event),
+				hovered: hoveredIdx >= 0,
+				hoverBadgeId: annotateMode.hoverBadgeId
+			});
+			if (!command) return false;
+			if (command === "field-keeps") return true;
+			if (command === "delete-message" && !chat.messages[hoveredIdx])
+				return false;
+			consumeEvent(event);
+			switch (command) {
+				case "focus-filter":
+					focusFilter(shortcutInputEl);
+					break;
+				case "escape":
+					dismissEscape(inEditor);
+					break;
+				case "toggle-palette":
+					if (palette.open) closeSearch();
+					else searchPalette.open();
+					break;
+				case "toggle-fullscreen":
+					void toggleFullscreen();
+					break;
+				case "edit-newest": {
+					const newest = newestUserMessageIndex(chat.messages);
+					if (newest === null) buzzNo();
+					else editMessage(newest);
+					break;
+				}
+				case "find-toggle":
+					if (find.open) closeFind();
+					else openFind();
+					break;
+				case "hide-window":
+					void hideSummonWindow();
+					break;
+				case "toggle-pastes":
+					editor?.togglePastes();
+					break;
+				case "block-open":
+					break;
+				case "send":
+					onSubmit("send");
+					break;
+				case "provider-next":
+				case "provider-prev":
+					cycleProvider(command === "provider-next" ? 1 : -1);
+					break;
+				case "thinking-next":
+				case "thinking-prev":
+					cycleThinking(command === "thinking-next" ? 1 : -1);
+					break;
+				case "new-chat":
+					doNewChat();
+					break;
+				case "toggle-voice":
+					setVoiceEnabled(!voiceOn());
+					break;
+				case "toggle-annotation-lang":
+					settings.annotationAnswersInPassageLang =
+						!settings.annotationAnswersInPassageLang;
+					persistSettings();
+					flashToast(
+						settings.annotationAnswersInPassageLang
+							? "Annotation answers in the passage's language"
+							: "Annotation answers in English"
+					);
+
+					break;
+				case "capture-window":
+					void runCaptureFlow();
+					break;
+				case "set-capture-area":
+					void openAreaOverlay();
+					break;
+				case "delete-chat": {
+					// Delete the conversation on screen, including a sidebar preview.
+					const id = viewChat.id;
+					endPreview();
+					dropChat(id);
+					editor?.focus();
+					break;
+				}
+				case "delete-badge":
+					if (annotateMode.hoverBadgeId !== null)
+						annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
+					break;
+				case "delete-message":
+					removeMessage(hoveredIdx);
+					break;
+				default:
+					return command satisfies never;
+			}
+			return true;
+		}
 		const onKey = (event: KeyboardEvent) => {
 			// An open language menu owns letters, arrows, and Enter.
 			if (languageMenu.handleKey(event)) {
@@ -7628,325 +7727,40 @@
 					hoveredIdx,
 					composerEmpty: !hasText,
 					blocked: shortcutsOpen || palette.open,
-					ask: () => {
-						promptVisibility.restore();
-						void tick().then(() => enterEditMode());
-					}
+					ask: restorePrompt
 				})
 			)
 				return;
-			// Idle-prompt restore allowlist: while hidden, only bare
-			// i / Enter / Space / backslash bring the prompt back
-			// (never typed — the key is a summon, like scroll mode's
-			// i). Every other key merely re-arms the hide timer via
-			// the stamp listener.
 			if (promptVisibility.idle) {
-				const inPromptEditor = isPromptEditorTarget(event.target);
-				const idleAction = promptIdleKeyAction({
-					...keyFacts(event),
-					repeat: event.repeat,
-					isComposing: event.isComposing,
-					inPromptEditor,
-					activeInPrompt: isPromptTarget(document.activeElement),
-					overlayOpen: stageOwnedByOverlay({
-						shortcutsOpen,
-						searchOpen: palette.open,
-						inspectOpen: inspector.char !== null,
-						findOpen: find.open,
-						settingsOpen,
-						sidebarOpen: !settings.sidebarCollapsed
-					}),
-					inOwnedTarget: isIdleOwnedTarget(event.target)
+				const idle = idlePromptKey(event, {
+					shortcutsOpen,
+					searchOpen: palette.open,
+					inspectOpen: inspector.char !== null,
+					findOpen: find.open,
+					settingsOpen,
+					sidebarOpen: !settings.sidebarCollapsed
 				});
-				if (idleAction === "restore") {
+				if (idle) {
 					event.preventDefault();
-					promptVisibility.restore();
-					// The visibility flip flushes async: focusing now
-					// would hit a still-hidden composer (a no-op), so
-					// land once the tick makes it focusable again.
-					void tick().then(() => enterEditMode());
-					return;
-				}
-				if (idleAction === "swallow") {
-					event.preventDefault();
+					if (idle === "restore") restorePrompt();
 					return;
 				}
 			}
 			if (inspector.handleKey(event)) return;
-			// The shortcuts filter types freely: bare keys never reach
-			// the global bindings — only Esc (close) and ⌘F (focus)
-			// keep theirs, both handled below. Modified chords pass
-			// through like any other input.
-			if (
-				shortcutsFilterBlocksKey({
-					...keyFacts(event),
-					inFilter: isFilterTarget(event.target)
-				})
-			) {
-				return;
-			}
-			// Bare Space or backslash on an empty composer dismisses:
-			// no message starts with a space, so it is never content
-			// (backslash rides as the Space-equivalent) — blur (and
-			// always-hide hides on blur). Repeats are swallowed while
-			// focused; the restore path above already ignores repeats,
-			// so a held key can't bounce the prompt back open. Own-
-			// message edits and attachment drafts are exempt: clearing
-			// real work must stay explicit (Escape).
-			const spaceAction = spaceKeyAction({
-				...keyFacts(event),
-				repeat: event.repeat,
-				isComposing: event.isComposing,
+			const promptAction = promptKey(event, {
 				editing: editingMsgId !== null,
 				hasAttachments: attachments.length > 0,
-				composerEmpty: composerText() === "",
-				inPrompt: isPromptEditorTarget(event.target)
+				text: composerText
 			});
-			if (spaceAction === "dismiss-composer") {
-				event.preventDefault();
-				editor?.blur();
-				return;
-			}
-			if (spaceAction === "swallow-repeat") {
-				event.preventDefault();
-				return;
-			}
-			// Bare Enter on an empty composer dismisses like Space
-			// (Shift+Enter stays a newline); text still sends below.
-			if (
-				enterKeyAction({
-					...keyFacts(event),
-					repeat: event.repeat,
-					isComposing: event.isComposing,
-					editing: editingMsgId !== null,
-					hasAttachments: attachments.length > 0,
-					composerEmpty: composerText() === "",
-					inPrompt: isPromptEditorTarget(event.target)
-				}) === "dismiss-composer"
-			) {
-				event.preventDefault();
-				editor?.blur();
+			if (promptAction) {
+				if (promptAction !== "field-keeps") event.preventDefault();
+				if (promptAction === "dismiss-composer") editor?.blur();
 				return;
 			}
 			shortcutKeys.noteEscape(event);
 			const inEditor = closestFromTarget(event.target, ".ta-input");
-			// One snapshot for the whole modifier-chord table below (see
-			// commandChord): priority lives in the table, bodies stay here
-			// as `if (chord === ...)` chains, never a switch.
-			// The modal owns ⌘/Ctrl+F while open on every runtime (it
-			// filters this list only, never the chat): this intercept
-			// runs ahead of the shell-gated find chord so the browser
-			// preview keeps it too.
-			if (
-				shortcutsOpen &&
-				(event.metaKey || event.ctrlKey) &&
-				!event.altKey &&
-				!event.shiftKey &&
-				event.code === "KeyF"
-			) {
-				consumeEvent(event);
-				const shortcutInput: HTMLInputElement | null = shortcutInputEl;
-				if (shortcutInput) {
-					/* eslint-disable @typescript-eslint/no-unsafe-call -- lint-program-only: the $state rune type
-						does not resolve under eslint's program here, but svelte-check (real tsc) types both calls. */
-					shortcutInput.focus();
-					shortcutInput.select();
-					/* eslint-enable @typescript-eslint/no-unsafe-call */
-				}
-				return;
-			}
-			const chord = commandChord({
-				...keyFacts(event),
-				// Browser preview leaves print/find to the browser;
-				// only the shell owns those chords.
-				inShell: tauriBackendAvailable(),
-				isMac,
-				altGraph: event.getModifierState("AltGraph")
-			});
-			if (event.key === "Escape") {
-				// One ladder for every layer (see dismissEscape):
-				// topmost first, exactly one per press.
-				consumeEvent(event);
-				dismissEscape(!!inEditor);
-				return;
-			}
-			if (chord === "toggle-palette") {
-				// Full-text search palette across chats/annotations.
-				// Browsers reserve Ctrl+P for print and may keep it; the
-				// shell owns the combo and always delivers it.
-				consumeEvent(event);
-				if (palette.open) closeSearch();
-				else searchPalette.open();
-				return;
-			}
-			if (chord === "toggle-fullscreen") {
-				// Fullscreen toggle: Ctrl+Cmd+F on the Mac, F11
-				// elsewhere (⌘E / Ctrl+E edits now).
-				// Claimed before find below, so the dual-modifier
-				// chord never reads as Cmd/Ctrl+F.
-				consumeEvent(event);
-				void toggleFullscreen();
-				return;
-			}
-			if (chord === "edit-newest") {
-				// ⌘E pulls the newest own message into in-place
-				// editing from anywhere — same gates as E (a second
-				// press toggles back off). With
-				// no own message it buzzes instead, like an
-				// off-text speak chord.
-				consumeEvent(event);
-				const newest = newestUserMessageIndex(chat.messages);
-				if (newest === null) {
-					buzzNo();
-					return;
-				}
-				editMessage(newest);
-				return;
-			}
-			if (chord === "find-toggle") {
-				// In-chat find across the visible messages, cycling hits.
-				// The fullscreen chords are claimed above, so
-				// Ctrl+Cmd+F never lands here. The modal-open ⌘F
-				// intercept runs ahead of chord dispatch (every
-				// runtime), so reaching here means the modal is shut.
-				consumeEvent(event);
-				// Repeat ⌘F closes the bar it opened.
-				if (find.open) closeFind();
-				else openFind();
-				return;
-			}
-			if (
-				summonHideAction({
-					summon: isSummonHotkey(event),
-					inEditor: inEditor !== null
-				}) === "hide"
-			) {
-				// The OS-global half in desktop.rs fires too; hide is
-				// idempotent.
-				consumeEvent(event);
-				void hideSummonWindow();
-				return;
-			}
-			const pastesAction = pastesKeyAction({
-				pastesChord: chord === "toggle-pastes",
-				inEditor: inEditor !== null
-			});
-			if (pastesAction !== null) {
-				if (pastesAction === "toggle") editor?.togglePastes();
-				consumeEvent(event);
-				return;
-			}
-			const sendAction = sendKeyAction({
-				sendChord: chord === "send",
-				inField: isFieldTarget(event.target)
-			});
-			if (sendAction === "send") {
-				consumeEvent(event);
-				onSubmit("send");
-				return;
-			}
-			if (sendAction === "field-keeps") return;
-			if (
-				chord === "provider-next" ||
-				chord === "provider-prev" ||
-				chord === "thinking-next" ||
-				chord === "thinking-prev"
-			) {
-				// Capture phase (see listener below): fires before the editor can
-				// swallow the combo, so the shortcuts work from anywhere.
-				consumeEvent(event);
-				if (chord === "provider-next") cycleProvider(1);
-				else if (chord === "provider-prev") cycleProvider(-1);
-				else if (chord === "thinking-next") cycleThinking(1);
-				else cycleThinking(-1);
-				return;
-			}
-			if (chord === "new-chat") {
-				// New chat from anywhere, even inside the prompt. The
-				// Ctrl+Alt+N spelling uses the physical key code: macOS
-				// Option+N reports key "~". ⇧⌘N does the same:
-				// single-window app, so there is no new window to open.
-				// Note: browsers reserve ⌘N for a new window, so in a
-				// plain browser tab this never arrives — the shell owns it.
-				consumeEvent(event);
-				doNewChat();
-				return;
-			}
-			if (chord === "toggle-voice") {
-				consumeEvent(event);
-				setVoiceEnabled(!voiceOn());
-				return;
-			}
-			if (chord === "toggle-annotation-lang") {
-				consumeEvent(event);
-				settings.annotationAnswersInPassageLang =
-					!settings.annotationAnswersInPassageLang;
-				persistSettings();
-				flashToast(
-					settings.annotationAnswersInPassageLang
-						? "Annotation answers in the passage's language"
-						: "Annotation answers in English"
-				);
-				return;
-			}
-			if (chord === "capture-window") {
-				// Screen-capture OCR from anywhere, editor included:
-				// the flow gates on the settings checkbox and toasts
-				// where no backend answers (browser preview).
-				consumeEvent(event);
-				void runCaptureFlow();
-				return;
-			}
-			if (chord === "set-capture-area") {
-				// Set-area from anywhere: the overlay gates on the
-				// settings checkbox and toasts where no backend
-				// answers (browser preview) — same flow as the
-				// global chord, one path for both.
-				consumeEvent(event);
-				void openAreaOverlay();
-				return;
-			}
-			const delScope = deleteScope({
-				...keyFacts(event),
-				inEditor: inEditor !== null,
-				inEditable: isEditableTarget(event.target),
-				hovered: hoveredIdx >= 0,
-				hoverBadgeId: annotateMode.hoverBadgeId
-			});
-			if (delScope === "chat") {
-				// ⇧⌘Delete drops the whole current chat (a blank one takes
-				// its place, so the composer never strands) and resets the
-				// voice language to the checked keyboard. Works from
-				// anywhere, typing targets included. Mid hover preview it
-				// drops the chat on screen, never the hidden active one:
-				// chat deletes have no undo.
-				consumeEvent(event);
-				const onScreen = viewChat.id;
-				endPreview();
-				dropChat(onScreen);
-				editor?.focus();
-				return;
-			}
-			if (delScope === "badge" && annotateMode.hoverBadgeId !== null) {
-				// ⌘Delete over a hovered badge drops its annotation,
-				// never the message underneath (same path as bare
-				// Delete on the badge).
-				consumeEvent(event);
-				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-				return;
-			}
-			if (delScope === "message") {
-				// ⌘Delete drops the hovered message, never the chat (Mac
-				// Delete-key reports Backspace; forward-delete reports
-				// Delete). Typing targets keep the plain chord for
-				// line-kill habits, and with nothing hovered it no-ops.
-				const target = chat.messages[hoveredIdx];
-				if (target) {
-					consumeEvent(event);
-					removeMessage(hoveredIdx);
-					return;
-				}
-			}
+			if (handleCommand(event, inEditor !== null)) return;
+
 			// One snapshot for the sidebar/settings/zoom cluster (see
 			// chromeChord): same token across spellings, bodies stay
 			// here as `if (chrome === ...)` chains, never a switch.
