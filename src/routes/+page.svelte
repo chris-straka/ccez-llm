@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createReadingPanels } from "$lib/reading-panels.svelte";
 	import {
 		cjkWordRangeAtPoint,
 		hoverWordRange,
@@ -206,12 +207,7 @@
 	import ShortcutsModal from "$lib/components/ShortcutsModal.svelte";
 	import SearchPalette from "$lib/components/SearchPalette.svelte";
 	import InspectOverlay from "$lib/components/InspectOverlay.svelte";
-	import { romajaOf } from "$lib/romaja";
-	import {
-		hanjaReading,
-		quoteReadingLang,
-		type QuoteReadingLang
-	} from "$lib/hanja";
+	import { hanjaReading, panelVoice } from "$lib/hanja";
 	import { escapeHtml } from "$lib/render-math";
 	import AnnPop from "$lib/components/AnnPop.svelte";
 	import AnnAnswer from "$lib/components/AnnAnswer.svelte";
@@ -292,7 +288,7 @@
 		type StoryAnchor
 	} from "$lib/annotations";
 	import { repeatInksByMessage, type RepeatInk } from "$lib/ann-repeats";
-	import { resolveSentRefTarget, locateQuote } from "$lib/quote-match";
+	import { resolveSentRefTarget } from "$lib/quote-match";
 	import {
 		withAnnotations,
 		annRefsFor,
@@ -302,12 +298,7 @@
 	import {
 		pressExpandedSelection,
 		selMenuPlacement,
-		readingPanelPlacement,
 		menuYAbovePanel,
-		clampPanelCenterX,
-		spreadPanelCenters,
-		highlightSteady,
-		panelCenterMoved,
 		menuBtnTouchAction,
 		selMenuDragTarget
 	} from "$lib/sel-geometry";
@@ -339,8 +330,6 @@
 		unwrapMark,
 		invalidateWashPaint,
 		lockSelectionToMessage,
-		quoteTextNodes,
-		repaintLiveWash,
 		snapSelectionToWordEdges,
 		wordEdgeExtensions
 	} from "$lib/annotations-stamp";
@@ -385,13 +374,7 @@
 	import {
 		joinSlicesWithBlocks,
 		scopeSlices,
-		scopePlainOffset,
-		scopePlainText,
-		selectionSlices,
-		shrinkPanelToContent,
-		spanRect,
-		tintSelectionSpans,
-		unwrapFuriganaTint
+		scopePlainText
 	} from "$lib/selTint";
 	import { frontendPingOnDone } from "$lib/turns";
 	import {
@@ -406,8 +389,6 @@
 	} from "$lib/updates";
 	import { NativeTurns } from "$lib/native-turns.svelte";
 	import { replySystemPrompt } from "$lib/replyPrompt";
-	import { pinyinRuby } from "$lib/pinyin";
-	import { furiganaHtml } from "$lib/furigana";
 	import { fetchStrokePaths } from "$lib/kanjivg";
 	import {
 		isAndroidUserAgent,
@@ -510,16 +491,9 @@
 		selectAidInput,
 		spliceAidResult,
 		messageAidKinds,
-		readingsOnly,
 		annotationAnswer,
 		annotationFollowUp,
 		tidyAnnotationAnswer,
-		annotatedRunsWithOffsets,
-		sliceRunsForQuote,
-		speechKanaForQuote,
-		quoteStartForContext,
-		groupRuns,
-		type GroupedRun,
 		type LocalAid,
 		type HanOverlayLang
 	} from "$lib/reading";
@@ -1453,67 +1427,13 @@
 	 * departure. Plain timestamp, never state: no render may hinge on it.
 	 */
 	let promptPressAt = 0;
-	/**
-	 * Selection readings overlay: right-clicking a highlight that
-	 * contains Han shows readings for just the highlight. The
-	 * Japanese side renders one panel per back-to-back kanji group:
-	 * furigana only, colors cycling continuously across the
-	 * highlight — never kanji, never kana. A lone single-run popup
-	 * renders plain. The selected kanji glow in their popup color
-	 * in the document (unwrapped on dismiss). Pinyin stays one flat
-	 * string. Read-only
-	 * and pointer-transparent, so nothing disturbs the highlight —
-	 * and the highlight clearing dismisses everything at once via
-	 * selectionchange below.
-	 */
-	let selPinyin = $state<{
-		x: number;
-		y: number;
-		above: boolean;
-		quote: string;
-		messageId: ChatMsgId;
-		/** Quote occurrence for scroll re-anchoring (see rectForQuoteSpan). */
-		at: number;
-		html: string;
-	} | null>(null);
-	/** One furigana panel: a single back-to-back kanji group's
-	readings, anchored to that group's screen rect. `plain` is the
-	lone single-run highlight: with nothing to disambiguate it
-	renders in ink with no document tint. */
-	interface FuriganaPanel {
-		x: number;
-		y: number;
-		above: boolean;
-		quote: string;
-		messageId: ChatMsgId;
-		/** Quote occurrence for scroll re-anchoring (see rectForQuoteSpan). */
-		at: number;
-		runs: GroupedRun[];
-		plain: boolean;
-		/** Resolved slice offsets (sentence offsets plus the quote
-		shift) for scroll re-anchoring: the group re-measures
-		against the live selection instead of its open-frame rect. */
-		span: { start: number; end: number } | null;
-	}
-	let selFurigana = $state<FuriganaPanel[] | null>(null);
-	/** Pinned panels belong to an open pill/answer, not the live
-	highlight: creating/answering steals focus (collapsing the
-	document selection), so the watcher must not dismiss them on
-	empty — only on a mismatched new highlight, or explicitly on
-	submit/cancel/close (dismissSelPanels resets this). */
-	let panelsPinned = $state(false);
-	/** Drop every selection overlay at once: the flat panel, the
-	furigana panels, and the document tint. Every dismiss site below
-	uses this — a bare selPinyin clear would strand tinted kanji. */
-	function dismissSelPanels(): void {
-		panelsPinned = false;
-		selPinyin = null;
-		selFurigana = null;
-		unwrapFuriganaTint();
-		// Unwrap surgery breaks live wash ranges the same way wraps
-		// do (see above): repair a wash that outlives its panels.
-		repaintLiveWash();
-	}
+	const readingPanels = createReadingPanels({
+		currentQuote: () => annotateMode.currentQuote(),
+		messages: () => chat.messages,
+		replyCode: () => activeReplyCode,
+		refocus: refocusAnnPop
+	});
+
 	/**
 	 * An unanswered selection menu never lingers (clicking away still
 	 * dismisses instantly). Desktop gives a 6s idle window, and any
@@ -1858,8 +1778,8 @@
 		// Japanese kanji speak their sentence reading, never the raw
 		// fragment (right-click parity): になる美 alone converts to
 		// になるうつくしい — the bare quote would read 美 as ビ with
-		// no sentence to correct it. showSelectionFurigana also shows
-		// the popup, so this path skips popupSelectionReadings.
+		// no sentence to correct it. readingPanels.showFurigana also shows
+		// the popup, so this path skips readingPanels.preview.
 		const probe = sentenceForQuote(menu.context, menu.quote) ?? menu.context;
 		// Headline picks read aloud with no readings panels
 		// (message-DOM placement has nothing to place on).
@@ -1868,7 +1788,7 @@
 			[...menu.quote].some((ch) => isHanChar(ch)) &&
 			hanOverlayLangFor(probe) === "ja"
 		) {
-			const kana = await showSelectionFurigana({
+			const kana = await readingPanels.showFurigana({
 				quote: menu.quote,
 				messageId: menu.messageId
 			});
@@ -1885,12 +1805,12 @@
 		// Korean voice, the panel showing the same.
 		const hanja =
 			[...menu.quote].some((ch) => isHanChar(ch)) &&
-			readingsLangFor(menu) === "ko"
+			readingPanels.language(menu) === "ko"
 				? hanjaReading(menu.quote)
 				: null;
 		if (hanja !== null) {
 			if (menu.messageId)
-				placeSelPinyin(
+				readingPanels.showPinyin(
 					{ quote: menu.quote, messageId: menu.messageId },
 					escapeHtml(hanja)
 				);
@@ -1899,13 +1819,11 @@
 			return;
 		}
 		if (menu.messageId) {
-			void popupSelectionReadings(
-				menu.quote,
-				menu.messageId,
-				menu.context
-			).then(() => {
-				if (androidUI) liftSelMenuAboveReadings();
-			});
+			void readingPanels
+				.preview(menu.quote, menu.messageId, menu.context)
+				.then(() => {
+					if (androidUI) liftSelMenuAboveReadings();
+				});
 		}
 		void speakQuote(menu.quote, selSpeakKey(menu), true, menu.context);
 	}
@@ -1922,7 +1840,11 @@
 	 */
 	function liftSelMenuAboveReadings(): void {
 		if (!androidUI || !annotateMode.selMenu) return;
-		if (!selPinyin?.above && !selFurigana?.some((panel) => panel.above)) return;
+		if (
+			!readingPanels.pinyin?.above &&
+			!readingPanels.furigana?.some((panel) => panel.above)
+		)
+			return;
 		requestAnimationFrame(() => {
 			const tops: number[] = [];
 			document.querySelectorAll(".sel-pinyin.above").forEach((el) => {
@@ -1938,508 +1860,6 @@
 			const y = menuYAbovePanel(Math.min(...tops), mr.height);
 			if (y < current.y) annotateMode.selMenu = { ...current, y };
 		});
-	}
-	/**
-	 * Center the readings panel on its highlight. CSS handles the first
-	 * placement before the width is known. On subsequent frames, use
-	 * the measured width to keep panels near either edge on screen.
-	 * Index 0 is the single panel or the first of the furigana groups.
-	 */
-	function panelXY(
-		rect: {
-			left: number;
-			top: number;
-			bottom: number;
-			width: number;
-			height: number;
-		},
-		index?: number
-	): {
-		x: number;
-		y: number;
-		above: boolean;
-	} {
-		const placed = readingPanelPlacement({
-			rect,
-			viewportWidth: window.innerWidth,
-			viewportHeight: window.innerHeight
-		});
-		if (index === undefined) return placed;
-		const node = document.querySelectorAll(".sel-pinyin")[index];
-		const w = node instanceof HTMLElement ? node.offsetWidth : 0;
-		if (w === 0) return placed;
-		return { ...placed, x: clampPanelCenterX(placed.x, w, window.innerWidth) };
-	}
-	/**
-	 * Readings panels track their highlight through scrolls like the
-	 * menu does: a fixed panel placed against its open-frame rect
-	 * drifts as replies stream and the thread moves under it (at
-	 * large type the drift reads as "far away"). Each panel
-	 * re-measures against the live selection while it still covers
-	 * the panel's quote; moved-on or collapsed selections leave
-	 * panels alone (the watcher dismisses those).
-	 */
-	function trackReadingsPanels(): void {
-		if (!selPinyin && !selFurigana) return;
-		try {
-			const selection = window.getSelection();
-			const range =
-				selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-			if (!range || range.collapsed) return;
-			if (
-				!document.contains(range.startContainer) ||
-				!document.contains(range.endContainer)
-			)
-				return;
-			const slices = selectionSlices(range);
-			if (!slices) return;
-			const walkText = slices
-				.map((s) => (s.node.textContent ?? "").slice(s.start, s.end))
-				.join("");
-			if (selPinyin && walkText.includes(selPinyin.quote)) {
-				const rect = range.getBoundingClientRect();
-				if (rect.width > 0 || rect.height > 0) {
-					const placed = panelXY(rect, 0);
-					if (
-						placed.x !== selPinyin.x ||
-						placed.y !== selPinyin.y ||
-						placed.above !== selPinyin.above
-					)
-						selPinyin = { ...selPinyin, ...placed };
-				}
-			}
-			if (selFurigana) {
-				const quote = selFurigana[0]?.quote;
-				if (!quote || !walkText.includes(quote)) return;
-				let moved = false;
-				const next = selFurigana.map((panel, i) => {
-					const rect = panel.span
-						? spanRect(slices, panel.span.start, panel.span.end)
-						: null;
-					const placed = panelXY(rect ?? range.getBoundingClientRect(), i);
-					if (
-						placed.x !== panel.x ||
-						placed.y !== panel.y ||
-						placed.above !== panel.above
-					)
-						moved = true;
-					return { ...panel, ...placed };
-				});
-				if (moved) selFurigana = next;
-			}
-		} catch {
-			// Measurement races leave panels where they are.
-		}
-	}
-	/** Nudge every readings panel back inside by its true width
-	(the placement pass only knows the highlight center): same
-	correction placeSelPinyin runs for the flat panel, mapped by
-	order — at settle the nodes ARE the panels in order (the flat
-	panel is null while groups are up, and vice versa). A
-	mismatch skips instead of shuffling panels. */
-	function correctPanelWidths(
-		current: { x: number; y: number }[],
-		apply: (xs: number[]) => void
-	): void {
-		requestAnimationFrame(() => {
-			const nodes = [...document.querySelectorAll(".sel-pinyin")];
-			if (nodes.length !== current.length) return;
-			const sized = current.map((panel, i) => {
-				const node = nodes[i];
-				if (!(node instanceof HTMLElement)) return { ...panel, w: 0 };
-				// Narrow scrunched glass to its longest line first:
-				// the clamp below then guards text, not empty slab.
-				const w = shrinkPanelToContent(node);
-				if (w === 0) return { ...panel, w: 0 };
-				return {
-					x: clampPanelCenterX(panel.x, w, window.innerWidth),
-					y: panel.y,
-					w
-				};
-			});
-			// Neighbouring kanji groups on one line centre their
-			// panels a glyph apart: spread the row so the readings
-			// sit side by side instead of over each other.
-			const spread = spreadPanelCenters(sized, window.innerWidth);
-			let moved = false;
-			const xs = current.map((panel, i) => {
-				const x = sized[i]?.w ? (spread[i] ?? panel.x) : panel.x;
-				if (panelCenterMoved(x, panel.x)) moved = true;
-				return x;
-			});
-			if (moved) apply(xs);
-		});
-	}
-	function placeSelPinyin(
-		quoted: { quote: string; messageId: ChatMsgId; at?: number },
-		html: string
-	): void {
-		const live = window.getSelection();
-		const rect = live?.rangeCount
-			? live.getRangeAt(0).getBoundingClientRect()
-			: null;
-		// A zero-area rect is a detached or hidden range (focus
-		// collapse across engines, pill focus in the shell): placing
-		// from it strands the panel at the viewport corner, so skip
-		// instead — resolve re-anchors from the document below.
-		if (!rect || (rect.width === 0 && rect.height === 0)) return;
-		selPinyin = {
-			...panelXY(rect),
-			quote: quoted.quote,
-			messageId: quoted.messageId,
-			at: quoted.at ?? 0,
-			html
-		};
-		requestAnimationFrame(() => {
-			const node = document.querySelector(".sel-pinyin");
-			const current = window.getSelection();
-			const now = current?.rangeCount
-				? current.getRangeAt(0).getBoundingClientRect()
-				: null;
-			if (!node || !now || !selPinyin) return;
-			// Same highlight still live (not scrolled or changed)?
-			if (!highlightSteady(now, rect)) return;
-			const w = shrinkPanelToContent(node);
-			const x = clampPanelCenterX(
-				now.left + now.width / 2,
-				w,
-				window.innerWidth
-			);
-			if (panelCenterMoved(x, selPinyin.x)) selPinyin = { ...selPinyin, x };
-		});
-	}
-	/**
-	 * Japanese side of the overlay: furigana for just the highlight,
-	 * converted from the whole sentence (worker) so readings match
-	 * the context — an isolated kanji converts to its default, not
-	 * its sentence reading. One panel per back-to-back kanji group,
-	 * furigana only, anchored to its group; the selected kanji glow
-	 * in their popup color. Returns the highlight's kana (readings +
-	 * kana in order) for speech, or null when nothing showed. The
-	 * pending mark lands at once — the dictionary load behind a cold
-	 * worker takes seconds, and a silent wait reads as a dead click.
-	 * Stale right-clicks never fill it: a moved-on highlight drops
-	 * the result instead of showing it.
-	 */
-	async function showSelectionFurigana(
-		quoted: {
-			quote: string;
-			messageId: ChatMsgId;
-			at?: number;
-		},
-		// Pinned callers (create/answer) pass the context outright:
-		// their highlight is gone (focus collapse) by resolve time,
-		// so the pending panel's own anchor stands in for the live
-		// match below.
-		explicitContext?: string
-	): Promise<string | null> {
-		dismissSelPanels();
-		// Pinned callers (create/answer) resolve after pill focus
-		// collapses the selection: re-pin past this clear, or the
-		// loading panel dies on the next selectionchange before the
-		// worker lands. Unpinned (right-click) stays unpinned.
-		if (explicitContext !== undefined) panelsPinned = true;
-		placeSelPinyin(quoted, "…");
-		const live = annotateMode.currentQuote();
-		const context =
-			live && live.messageId === quoted.messageId && live.quote === quoted.quote
-				? live.context
-				: (explicitContext ??
-					(selPinyin?.quote === quoted.quote &&
-					selPinyin.messageId === quoted.messageId
-						? quoted.quote
-						: null));
-		if (!context) return null;
-		// Convert the sentence, slice the highlight: isolated text
-		// misreads (生 alone is せい, in 生まれる it is う).
-		const sentence = sentenceForQuote(context, quoted.quote) ?? quoted.quote;
-		let html: string;
-		try {
-			html = await furiganaHtml(sentence, "furigana");
-		} catch {
-			html = "";
-		}
-		const now = annotateMode.currentQuote();
-		const anchored =
-			selPinyin?.quote === quoted.quote &&
-			selPinyin.messageId === quoted.messageId;
-		if (!now) {
-			// No live highlight: unpinned resolves need one (drop),
-			// pinned resolves re-anchor from the document below —
-			// the submit/focus collapse took it, nobody moved on.
-			if (!explicitContext) return null;
-		} else if (
-			now.messageId !== quoted.messageId ||
-			now.quote !== quoted.quote
-		) {
-			// A moved-on highlight drops the async result — unless
-			// the pending panel still addresses this quote (the
-			// collapse is ours, not theirs).
-			if (!(explicitContext && anchored)) return null;
-		}
-		const sentRuns = annotatedRunsWithOffsets(html);
-		if (!sentRuns) {
-			if (selPinyin?.quote === quoted.quote) selPinyin = null;
-			return null;
-		}
-		const plain = sentRuns.map((run) => run.text).join("");
-		// Slice the selected instance, not the first: a repeated word
-		// (夜 picked from 夜間…夜) reads its own span's tokens, like
-		// speech does. Unresolvable keeps the historical first match.
-		let qStart: number | null = null;
-		try {
-			const liveSel = window.getSelection();
-			const anchor =
-				liveSel?.anchorNode instanceof Element
-					? liveSel.anchorNode
-					: liveSel?.anchorNode?.parentElement;
-			const block = anchor?.closest("p, li");
-			if (block && liveSel && liveSel.rangeCount > 0) {
-				const range = liveSel.getRangeAt(0);
-				// Chrome-free text and offset (badge digits, ruby): the
-				// left context must match the converted sentence.
-				const at = scopePlainOffset(
-					block,
-					range.startContainer,
-					range.startOffset
-				);
-				const blockText = scopePlainText(block);
-				if (at >= 0)
-					qStart = quoteStartForContext(
-						plain,
-						quoted.quote,
-						blockText.slice(Math.max(0, at - 24), at)
-					);
-			}
-		} catch {
-			// Document moved under the highlight: first match below.
-		}
-		const sliced = sliceRunsForQuote(sentRuns, plain, quoted.quote, qStart);
-		if (!sliced) {
-			if (selPinyin?.quote === quoted.quote) selPinyin = null;
-			return null;
-		}
-		const grouped = groupRuns(sliced);
-		if (grouped.length === 0) {
-			if (selPinyin?.quote === quoted.quote) selPinyin = null;
-			return null;
-		}
-		// Anchor each group to its own screen span and tint the
-		// document kanji. A dead highlight (focus collapse after the
-		// pill opens, DOM surgery under the worker) re-locates the
-		// quote in the document first: every group still measures its
-		// own span instead of stacking all panels on one rect — only
-		// a vanished quote strands the popup.
-		const selection = window.getSelection();
-		let range =
-			selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-		if (!range || range.collapsed || !document.contains(range.startContainer)) {
-			range =
-				rangeForQuote(quoted.messageId, quoted.quote, quoted.at ?? 0) ?? range;
-		}
-		const highlightRect = range?.getBoundingClientRect() ?? null;
-		const slices = range ? selectionSlices(range) : null;
-		// The live range can carry whitespace the trimmed quote
-		// drops (drag handles): locate the quote inside the walked
-		// text and shift spans onto it, or fall back to the single
-		// highlight rect.
-		const walkText = slices
-			? slices
-					.map((s) => (s.node.textContent ?? "").slice(s.start, s.end))
-					.join("")
-			: "";
-		const qi = slices ? walkText.indexOf(quoted.quote) : -1;
-		const exact = slices !== null && qi >= 0;
-		const byGroup: GroupedRun[][] = [];
-		for (const run of grouped) {
-			const list = byGroup[run.group];
-			if (list) list.push(run);
-			else byGroup[run.group] = [run];
-		}
-		const panels: FuriganaPanel[] = [];
-		const tintSpans: { start: number; end: number; color: number }[] = [];
-		// Lone single-run highlight: one popup, one reading, nothing
-		// to disambiguate — it renders plain with no document tint.
-		const solo = grouped.length === 1;
-		for (const runs of byGroup) {
-			if (!runs) continue;
-			const start = Math.min(...runs.map((run) => run.start)) + qi;
-			const end = Math.max(...runs.map((run) => run.end)) + qi;
-			const rect = exact ? spanRect(slices ?? [], start, end) : null;
-			// No live highlight (focus collapse or DOM surgery took
-			// it before the worker landed): re-anchor from the
-			// document instead of dismissing — or stranding a panel
-			// at the corner from a zero-area rect. Detached ranges
-			// report zeros (truthy), so area-guard the live rects.
-			const live = rect ?? highlightRect;
-			const usable = live && (live.width > 0 || live.height > 0) ? live : null;
-			const anchor =
-				usable ??
-				screenRectForQuote(quoted.messageId, quoted.quote, quoted.at ?? 0);
-			if (!anchor) {
-				dismissSelPanels();
-				return null;
-			}
-			panels.push({
-				...panelXY(anchor),
-				quote: quoted.quote,
-				messageId: quoted.messageId,
-				at: quoted.at ?? 0,
-				runs,
-				plain: solo,
-				span: exact ? { start, end } : null
-			});
-			if (solo) continue;
-			for (const run of runs) {
-				tintSpans.push({
-					start: run.start + qi,
-					end: run.end + qi,
-					color: run.color
-				});
-			}
-		}
-		// Tint wraps yank quoted text nodes out from under a live
-		// registry wash (a removed endpoint collapses to its parent
-		// and the paint goes blank): re-locate and repaint the live
-		// wash off the post-surgery DOM. Unconditional: a failed
-		// tint can still have partially wrapped, and the repair is a
-		// no-op with no live wash or no resolvable quote. Unwrap
-		// sites ride dismissSelPanels below, same repair.
-		if (exact && slices && !solo) {
-			tintSelectionSpans(slices, tintSpans);
-			repaintLiveWash();
-		}
-		selPinyin = null;
-		selFurigana = panels;
-		// The create box must never need a click: the tint surgery
-		// and WebKit's selection restore above can pull focus off a
-		// Shift+A box opened over Japanese, so it takes focus back.
-		refocusAnnPop();
-		// True-width pass: placement only knows highlight centers,
-		// so a wide panel near the right edge hangs off-screen —
-		// nudge each back inside without collapsing them onto one x.
-		correctPanelWidths(panels, (xs) => {
-			if (selFurigana !== panels) return;
-			selFurigana = panels.map((panel, i) => ({
-				...panel,
-				x: xs[i] ?? panel.x
-			}));
-		});
-		// Speech says exactly the highlight: slice readings joined,
-		// shedding an all-kana tail when the highlight ends inside a
-		// run (心地 from 心地よい speaks ここち), never crossing a
-		// run boundary (味覚が speaks みかく, no particle). Popup
-		// ruby and tints stay on the highlight itself.
-		return speechKanaForQuote(sentRuns, plain, quoted.quote, qStart);
-	}
-	// Readings panels for a Han quote (right-click, answer open,
-	// create): local pinyin places at once; Japanese resolves
-	// sentence-correct kana first (async). A silent extra — speech
-	// stays with the caller, which awaits the kana when the voice
-	// needs it. Placement reads the live rect, so the quote must be
-	// selected at call time; pinned callers (create/answer) keep
-	// their panels past the focus collapse that follows, with an
-	// explicit context for the async resolve. Never throws.
-	async function readingsForQuote(
-		quoted: {
-			quote: string;
-			messageId: ChatMsgId;
-			context: string;
-			at?: number;
-		},
-		pin = false
-	): Promise<string | null> {
-		if (!pin) panelsPinned = false;
-		else panelsPinned = true;
-		const lang = readingsLangFor(quoted);
-		if (lang === "ko") {
-			// Hangul earns its romaja the way Han earns pinyin: flat
-			// panel, Revised Romanization, syllable by syllable. Hanja
-			// in Korean text show (and speak) their Korean reading.
-			const hanja = [...quoted.quote].some((ch) => isHanChar(ch));
-			const korean = hanja ? hanjaReading(quoted.quote) : null;
-			placeSelPinyin(quoted, escapeHtml(korean ?? romajaOf(quoted.quote)));
-			if (pin && !selPinyin) panelsPinned = false;
-			return korean;
-		}
-		if (lang === "zh") {
-			const readings = readingsOnly(pinyinRuby(quoted.quote), " ", "rt");
-			if (readings) placeSelPinyin(quoted, readings);
-			if (pin && !selPinyin) panelsPinned = false;
-			return null;
-		}
-		if (lang === "ja") {
-			const kana = await showSelectionFurigana(
-				quoted,
-				pin ? quoted.context : undefined
-			);
-			if (pin && !selPinyin && !selFurigana) panelsPinned = false;
-			return kana;
-		}
-		if (pin) panelsPinned = false;
-		return null;
-	}
-	/** Which readings a quote earns (the call readingsForQuote
-	makes): ja furigana, zh pinyin, ko romaja or hanja readings, or
-	none. The voice follows this too, so the panel and the reading
-	never disagree (a pinyin panel over a Korean-script answer used to
-	read Korean; hanja in Korean text now show Korean instead). */
-	function readingsLangFor(quoted: {
-		quote: string;
-		context: string;
-	}): QuoteReadingLang | null {
-		const probe =
-			sentenceForQuote(quoted.context, quoted.quote) ?? quoted.context;
-		return quoteReadingLang(
-			quoted.quote,
-			probe,
-			quoted.context,
-			offeredLocalAids(quoted.quote, activeReplyCode).includes("pinyin")
-		);
-	}
-	/** The voice a readings panel implies: pinyin reads Mandarin, a
-	Korean panel Korean; furigana and none leave it to the context, as
-	does a quote with Latin text (a mixed selection reads each line in
-	its own voice). */
-	function panelVoice(
-		panel: QuoteReadingLang | null,
-		quote = ""
-	): string | undefined {
-		if (/\p{Script=Latin}/u.test(quote)) return undefined;
-		if (panel === "zh") return "zh-CN";
-		if (panel === "ko") return "ko-KR";
-		return undefined;
-	}
-	/** Sync offer check behind readingsForQuote: creation keeps
-	the highlight (instead of clearing it) exactly when panels
-	are coming, so they have a live rect to place against. */
-	function quoteOffersReadings(quoted: {
-		quote: string;
-		messageId: ChatMsgId;
-		context: string;
-	}): boolean {
-		return readingsLangFor(quoted) !== null;
-	}
-	/**
-	 * Readings for a highlight in the popup by the selection (see
-	 * speakSelection): sync pinyin, worker furigana. Long readings
-	 * stay off the popup; a moved-on highlight drops the async
-	 * result instead of showing it.
-	 */
-	async function popupSelectionReadings(
-		quote: string,
-		messageId: ChatMsgId,
-		context: string
-	): Promise<void> {
-		const probe = sentenceForQuote(context, quote) ?? context;
-		if (hanOverlayLangFor(probe) !== "ja") {
-			if (!offeredLocalAids(quote, activeReplyCode).includes("pinyin")) return;
-			const readings = readingsOnly(pinyinRuby(quote), " ", "rt");
-			if (readings && readings.length <= 140)
-				placeSelPinyin({ quote, messageId }, readings);
-			return;
-		}
-		await showSelectionFurigana({ quote, messageId });
 	}
 	/** Copy the exact headline selection, including punctuation and
 	partial words. Only annotations expand to whole words. */
@@ -2794,11 +2214,11 @@
 		},
 		selSpeakKey: (sel) => selSpeakKey(sel),
 		annSpeakKey: (ann) => annSpeakKey(ann),
-		quoteOffers: (quoted) => quoteOffersReadings(quoted),
+		quoteOffers: (quoted) => readingPanels.language(quoted) !== null,
 		readingsFor: (quoted, pin) => {
-			void readingsForQuote(quoted, pin);
+			void readingPanels.show(quoted, pin);
 		},
-		dismissSelPanels: () => dismissSelPanels(),
+		dismissSelPanels: readingPanels.dismiss,
 		openCreatePill: (id, x, y, draft, note) => {
 			annDraft = draft;
 			settleAnnPop();
@@ -3422,7 +2842,7 @@
 	chat is replaced by the next in the same frame. */
 	function transitionToChat(id: Parameters<typeof selectChat>[1]): void {
 		const from = chatState.activeChatId;
-		dismissSelPanels();
+		readingPanels.dismiss();
 		if (id !== from) closeAnnotationSurfaces();
 		newsMode.clear();
 		const mutate = (): void => {
@@ -4857,7 +4277,7 @@
 		saveChatScroll();
 		previewChatId = null;
 		stopVoice();
-		dismissSelPanels();
+		readingPanels.dismiss();
 		closeAnnotationSurfaces();
 		// File the leaving chat's drafts away before resetDraftExtras
 		// empties them — otherwise the autosave effect files the empty
@@ -6275,7 +5695,7 @@
 			// The dropped draft owned the highlight (kept for
 			// readings panels while creating): both go with it.
 			annotateMode.clearSelection();
-			dismissSelPanels();
+			readingPanels.dismiss();
 		} else if (cancelKind === "delete-fresh") drafts.deleteById(id);
 		editor?.focus();
 	}
@@ -6433,93 +5853,6 @@
 		if (settings.hapticsEnabled) {
 			lastBeatAt = performance.now();
 			vibrateTick(6);
-		}
-	}
-
-	/**
-	 * Screen rect for a quote re-located in its rendered message (no
-	 * live selection needed): the resolve-time anchor when focus
-	 * collapse or DOM surgery took the highlight off the wire before
-	 * the worker landed. First fragment, never the union — same rule
-	 * as the live spanRect path — and null when the quote is gone
-	 * (edited, folded, or another chat), so callers dismiss instead
-	 * of stranding a panel at the viewport corner.
-	 */
-	function screenRectForQuote(
-		messageId: ChatMsgId,
-		quote: string,
-		at = 0
-	): DOMRect | null {
-		const range = rangeForQuote(messageId, quote, at);
-		if (!range) return null;
-		try {
-			const slices = selectionSlices(range);
-			const rect = slices ? spanRect(slices, 0, quote.length) : null;
-			range.detach();
-			return rect;
-		} catch {
-			return null;
-		}
-	}
-
-	/**
-	 * Live Range for a quote re-located in its rendered message: panel
-	 * placement and scroll re-anchoring measure per-group spans off
-	 * this when the highlight itself is gone (focus collapse, DOM
-	 * surgery) — every group keeps its own screen span instead of
-	 * stacking on one rect. Null when the quote is gone.
-	 */
-	function rangeForQuote(
-		messageId: ChatMsgId,
-		quote: string,
-		at = 0
-	): Range | null {
-		const index = chat.messages.findIndex((m) => m.id === messageId);
-		if (index === -1) return null;
-		const root = document.querySelector(`article#msg-${index} .rendered`);
-		if (!(root instanceof HTMLElement)) return null;
-		const nodes = quoteTextNodes(root);
-		const loc = locateQuote(
-			nodes.map((n) => n.textContent ?? ""),
-			quote,
-			at
-		);
-		if (!loc) return null;
-		const startNode = nodes[loc.startNode];
-		const endNode = nodes[loc.endNode];
-		if (!startNode || !endNode) return null;
-		try {
-			const range = document.createRange();
-			range.setStart(startNode, Math.min(loc.startOffset, startNode.length));
-			range.setEnd(endNode, Math.min(loc.endOffset, endNode.length));
-			return range;
-		} catch {
-			return null;
-		}
-	}
-
-	/**
-	 * Screen rect for a quote-relative span (a furigana group's slice
-	 * of its quote): scroll re-anchoring keeps every panel on its own
-	 * kanji instead of stacking the quote's single rect. First match
-	 * when the span resolves nowhere (the historical repeat rule).
-	 */
-	function rectForQuoteSpan(
-		messageId: ChatMsgId,
-		quote: string,
-		at: number,
-		start: number,
-		end: number
-	): DOMRect | null {
-		const range = rangeForQuote(messageId, quote, at);
-		if (!range) return null;
-		try {
-			const slices = selectionSlices(range);
-			const rect = slices ? spanRect(slices, start, end) : null;
-			range.detach();
-			return rect;
-		} catch {
-			return null;
 		}
 	}
 
@@ -7041,7 +6374,7 @@
 		if (highlightAnnId && ids.has(highlightAnnId)) highlightAnnId = null;
 		drafts.setList(drafts.list.filter((a) => a.messageId !== messageId));
 		reviewOpen = false;
-		dismissSelPanels();
+		readingPanels.dismiss();
 		buzzBeat("done", androidUI);
 		flashToast(
 			doomed.length === 1
@@ -10643,7 +9976,7 @@
 			case "selection":
 				annotateMode.selMenu = null;
 				annotateMode.clearSelection();
-				dismissSelPanels();
+				readingPanels.dismiss();
 				return;
 			case "review":
 				reviewOpen = false;
@@ -12573,7 +11906,7 @@
 				editor?.blur();
 				if (converse !== "idle") dispatchConverse({ type: "toggle" });
 				annotateMode.selMenu = null;
-				dismissSelPanels();
+				readingPanels.dismiss();
 				openLangMenu = null;
 			} else {
 				// A bare Esc must never reach the OS/browser default
@@ -12584,7 +11917,7 @@
 				// so close it here, or Esc strands an open box.
 				cancelAnnPop();
 				annotateMode.selMenu = null;
-				dismissSelPanels();
+				readingPanels.dismiss();
 				closeInspect();
 				openLangMenu = null;
 				settingsOpen = false;
@@ -14177,30 +13510,13 @@
 			// Badge presses never dismiss: their own open path summons
 			// the readings panel for Han quotes (see openBadge), and
 			// this listener runs after it in the same gesture.
-			if (!target?.closest("[data-ann-badge]")) dismissSelPanels();
+			if (!target?.closest("[data-ann-badge]")) readingPanels.dismiss();
 			drag.begin(event, pressGuarded, androidUI);
 			pressGuarded = false;
 		};
 		const trimMessageDrag = (): void => {
 			if (drag.trim()) return;
-			// The readings overlays belong to one highlight: a changed
-			// or cleared selection dismisses them (mid-drag leaves them
-			// until release, like the menu's own paths).
-			if (selPinyin || selFurigana) {
-				const now = annotateMode.currentQuote();
-				const anchor = selPinyin ?? selFurigana?.[0];
-				if (!anchor) dismissSelPanels();
-				// A pinned highlight (create/answer) collapses under
-				// pill focus: emptiness alone never dismisses it, only
-				// a mismatched new highlight (or submit/cancel/close).
-				else if (!now) {
-					if (!panelsPinned) dismissSelPanels();
-				} else if (
-					now.messageId !== anchor.messageId ||
-					now.quote !== anchor.quote
-				)
-					dismissSelPanels();
-			}
+			readingPanels.selectionChanged();
 		};
 		// Native OS menu in the prompt, across the settings panel,
 		// and inside the annotation answer card: while a live
@@ -14538,7 +13854,7 @@
 					// (露 in 露軍 is ろ, never the bare word's つゆ);
 					// everything else speaks at once.
 					const fresh = annotateMode.currentQuote();
-					const panel = fresh?.messageId ? readingsLangFor(fresh) : null;
+					const panel = fresh?.messageId ? readingPanels.language(fresh) : null;
 					const waits =
 						fresh !== null &&
 						fresh.quote === word &&
@@ -14547,7 +13863,7 @@
 					if (!waits)
 						void speakQuote(word, msg.id, false, speechText(msg.content));
 					if (fresh?.messageId) {
-						const reading = readingsForQuote({
+						const reading = readingPanels.show({
 							...fresh,
 							messageId: fresh.messageId
 						});
@@ -14575,12 +13891,17 @@
 					// Headlines skip readings (message-DOM panels have
 					// nothing to place on) but still read aloud.
 					const kana = quoted.messageId
-						? await readingsForQuote({ ...quoted, messageId: quoted.messageId })
+						? await readingPanels.show({
+								...quoted,
+								messageId: quoted.messageId
+							})
 						: null;
 					// A pinyin panel reads Mandarin and a Korean one
 					// Korean, whatever script the rest of the paragraph
 					// is in.
-					const panel = quoted.messageId ? readingsLangFor(quoted) : null;
+					const panel = quoted.messageId
+						? readingPanels.language(quoted)
+						: null;
 					void speakQuote(
 						kana ?? quoted.quote,
 						selSpeakKey(quoted),
@@ -14957,127 +14278,8 @@
 			);
 		};
 		window.addEventListener("scroll", onFadeScroll, true);
-		// The readings overlays track their highlight while it scrolls
-		// (same anchor math as placement): a detached or collapsed
-		// range dismisses them instead of stranding them. Furigana
-		// groups re-resolve their own spans, so multi-line highlights
-		// keep each panel glued to its kanji.
-		/**
-		 * Scroll re-anchor for pinned (create/answer) panels whose live
-		 * highlight is gone (focus collapse, DOM surgery): every panel
-		 * re-measures its own span in the document instead of stacking
-		 * on one rect — an answer card's own scroll must not clear its
-		 * readings. A vanished quote still dismisses.
-		 */
-		const reanchorSelPanels = (): void => {
-			if (selFurigana) {
-				let moved = false;
-				const next = selFurigana.map((panel, i) => {
-					const gtext = panel.runs.map((run) => run.text).join("");
-					const qs = gtext ? panel.quote.indexOf(gtext) : -1;
-					const rect =
-						qs >= 0
-							? rectForQuoteSpan(
-									panel.messageId,
-									panel.quote,
-									panel.at,
-									qs,
-									qs + gtext.length
-								)
-							: screenRectForQuote(panel.messageId, panel.quote, panel.at);
-					if (!rect) return panel;
-					const placed = panelXY(rect, i);
-					if (placed.y !== panel.y || placed.above !== panel.above) {
-						moved = true;
-						return { ...panel, ...placed };
-					}
-					return panel;
-				});
-				if (moved) selFurigana = next;
-			}
-			if (!selPinyin) return;
-			const anchor = screenRectForQuote(
-				selPinyin.messageId,
-				selPinyin.quote,
-				selPinyin.at
-			);
-			if (!anchor) {
-				dismissSelPanels();
-				return;
-			}
-			const placed = panelXY(anchor, 0);
-			if (
-				selPinyin.y !== placed.y ||
-				selPinyin.above !== placed.above ||
-				panelCenterMoved(placed.x, selPinyin.x)
-			)
-				selPinyin = { ...selPinyin, ...placed };
-		};
-		const trackSelPinyin = (): void => {
-			if (!selPinyin && !selFurigana) return;
-			try {
-				const live = window.getSelection();
-				const range = live && live.rangeCount > 0 ? live.getRangeAt(0) : null;
-				if (
-					!range ||
-					range.collapsed ||
-					!document.contains(range.startContainer)
-				) {
-					// Unpinned panels die with the highlight; pinned ones
-					// re-anchor (see above).
-					if (!panelsPinned) {
-						dismissSelPanels();
-						return;
-					}
-					reanchorSelPanels();
-					return;
-				}
-				if (selFurigana) {
-					const slices = selectionSlices(range);
-					const first = selFurigana[0];
-					if (!slices || !first) {
-						dismissSelPanels();
-						return;
-					}
-					const walkText = slices
-						.map((s) => (s.node.textContent ?? "").slice(s.start, s.end))
-						.join("");
-					const qi = walkText.indexOf(first.quote);
-					if (qi < 0) {
-						dismissSelPanels();
-						return;
-					}
-					let moved = false;
-					const next = selFurigana.map((panel, i) => {
-						const runs = panel.runs;
-						const start = Math.min(...runs.map((run) => run.start)) + qi;
-						const end = Math.max(...runs.map((run) => run.end)) + qi;
-						const rect = spanRect(slices, start, end);
-						if (!rect) return panel;
-						const placed = panelXY(rect, i);
-						if (placed.y !== panel.y || placed.above !== panel.above) {
-							moved = true;
-							return { ...panel, ...placed };
-						}
-						return panel;
-					});
-					if (moved) selFurigana = next;
-				}
-				if (!selPinyin) return;
-				const rect = range.getBoundingClientRect();
-				const placed = panelXY(rect, 0);
-				if (
-					selPinyin.y !== placed.y ||
-					selPinyin.above !== placed.above ||
-					panelCenterMoved(placed.x, selPinyin.x)
-				)
-					selPinyin = { ...selPinyin, ...placed };
-			} catch {
-				dismissSelPanels();
-			}
-		};
-		window.addEventListener("scroll", trackSelPinyin, true);
-		window.addEventListener("resize", trackSelPinyin);
+		window.addEventListener("scroll", readingPanels.track, true);
+		window.addEventListener("resize", readingPanels.track);
 		// The selection menu tracks its highlight while it scrolls
 		// (same anchor math as the readings overlay above): the stored
 		// summon range repositions it cursorlessly, and a detached
@@ -15086,8 +14288,6 @@
 		// and on phones the native selection outlives the scroll, so
 		// the dock does too (collapse still clears it at once).
 		const trackSelMenu = (): void => {
-			// Readings panels ride the same scroll/resize beats.
-			trackReadingsPanels();
 			if (!annotateMode.selMenu?.range) return;
 			try {
 				const { range } = annotateMode.selMenu;
@@ -15191,8 +14391,8 @@
 			document.removeEventListener("select", notePromptSelection, true);
 			document.removeEventListener("touchstart", notePromptPress, true);
 			window.removeEventListener("scroll", onFadeScroll, true);
-			window.removeEventListener("scroll", trackSelPinyin, true);
-			window.removeEventListener("resize", trackSelPinyin);
+			window.removeEventListener("scroll", readingPanels.track, true);
+			window.removeEventListener("resize", readingPanels.track);
 			window.removeEventListener("scroll", trackSelMenu, true);
 			window.removeEventListener("resize", trackSelMenu);
 			window.removeEventListener("resize", reanchorNote);
@@ -15832,7 +15032,11 @@
 	<!-- Selection readings panels: pronunciations for just the
 	highlight. Readings.svelte owns the panels and their surfaces;
 	the page keeps placement, tracking, and dismiss. -->
-	<Readings pinyin={selPinyin} furigana={selFurigana} {previewing} />
+	<Readings
+		pinyin={readingPanels.pinyin}
+		furigana={readingPanels.furigana}
+		{previewing}
+	/>
 
 	{#if annPop}
 		<!-- Annotation pill through AnnPop: the page keeps pop state,

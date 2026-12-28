@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hanjaReading, quoteReadingLang } from "./hanja";
+import { hanjaReading, quoteReadingLang, panelVoice } from "./hanja";
 
 describe("hanjaReading", () => {
 	it("reads hanja in Korean, Japanese forms through their old forms", () => {
@@ -23,5 +23,17 @@ describe("quoteReadingLang", () => {
 	it("falls back to the paragraph when the sentence has no Hangul", () => {
 		expect(quoteReadingLang("接尾辞", "接尾辞.", korean, true)).toBe("ko");
 		expect(quoteReadingLang("接尾辞", "接尾辞.", chinese, true)).toBe("zh");
+	});
+});
+
+describe("panelVoice", () => {
+	it("chooses the voice that matches the displayed reading", () => {
+		expect(panelVoice("zh", "漢字")).toBe("zh-CN");
+		expect(panelVoice("ko", "漢字")).toBe("ko-KR");
+	});
+	it("leaves kana, mixed lines and text without readings to contextual speech", () => {
+		expect(panelVoice("ja", "漢字")).toBeUndefined();
+		expect(panelVoice("zh", "漢字 and English")).toBeUndefined();
+		expect(panelVoice(null, "漢字")).toBeUndefined();
 	});
 });

@@ -1,17 +1,10 @@
-<!-- Selection readings: pronunciation panels for just the highlight —
-the flat pinyin panel plus one furigana panel per back-to-back kanji
-group, docked above the highlight (below only without headroom).
-Pure presentational: pointer-transparent, no interactions. The page
-owns placement, tracking, and dismiss (see trackSelPinyin,
-dismissSelPanels); this component owns the panels and their surfaces
-(Svelte scoping binds the CSS to this markup). The document tint
-(`.rendered .frbtN`) stays paged: it styles message content, not the
-panels. -->
+<!-- Pointer-transparent so the panels never interrupt the selection.
+reading-panels.svelte.ts owns the anchors, scroll tracking and document
+tint. The corresponding tint styles belong to the rendered message. -->
 <script lang="ts">
 	import type { GroupedRun } from "$lib/reading";
 
-	/** Flat pinyin panel state (rendered fields only; quote and
-	messageId stay paged). */
+	/** Flat pinyin panel state (rendered fields only; the controller keeps the quote and message id). */
 	export interface PinyinPanel {
 		x: number;
 		y: number;
@@ -39,13 +32,7 @@ panels. -->
 </script>
 
 {#if pinyin && !previewing}
-	<!-- Selection readings: pronunciations for just the highlight,
-	docked above it (below only without headroom) — on phones the
-	menu rises above the panels (see liftSelMenuAboveReadings) instead
-	of owning the above slot. Pointer-transparent so it never
-	disturbs the selection or blocks the native menu; the highlight
-	clearing dismisses it (see trimMessageDrag), and scrolling
-	tracks it (see trackSelPinyin). -->
+	<!-- On phones the selection menu sits above the readings. -->
 	<div
 		class="sel-pinyin"
 		class:above={pinyin.above}

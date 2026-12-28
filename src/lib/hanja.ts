@@ -97,3 +97,17 @@ export function quoteReadingLang(
 	if (korean && hanjaReading(quote) !== null) return "ko";
 	return pinyinOffered ? "zh" : null;
 }
+
+/** The voice a readings panel implies: pinyin reads Mandarin, a
+Korean panel Korean; furigana and none leave it to the context, as
+does a quote with Latin text (a mixed selection reads each line in
+its own voice). */
+export function panelVoice(
+	panel: QuoteReadingLang | null,
+	quote = ""
+): string | undefined {
+	if (/\p{Script=Latin}/u.test(quote)) return undefined;
+	if (panel === "zh") return "zh-CN";
+	if (panel === "ko") return "ko-KR";
+	return undefined;
+}
