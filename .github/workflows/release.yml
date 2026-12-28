@@ -129,7 +129,10 @@ jobs:
             bundle_dir: src-tauri/gen/android/app/build/outputs/apk
             android: true
     name: build (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+    # Both Mac bundles specify a Rust target. Use the Intel pool first
+    # while hosted Arm runners time out in the queue. A retry uses the
+    # original macos-latest pool without changing the target or signing.
+    runs-on: ${{ startsWith(matrix.name, 'macos-') && github.run_attempt == '1' && 'macos-26-intel' || matrix.os }}
     # Read-only on purpose: this job must never write to the draft release.
     # Uploading workflow artifacts needs no write permission.
     permissions:
