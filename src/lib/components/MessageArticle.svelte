@@ -21,7 +21,8 @@ The inline editor mounts in the same position as the original text. -->
 	import SentAttachments, {
 		type SentAttachmentsActions
 	} from "./SentAttachments.svelte";
-	import SentRefs, { type SentRefsActions } from "./SentRefs.svelte";
+	import type { SentRefsCard } from "$lib/sent-refs.svelte";
+	import SentRefs from "./SentRefs.svelte";
 	import MessageBody from "./MessageBody.svelte";
 	import MessageActions, {
 		type MessageActionsActions
@@ -38,7 +39,6 @@ The inline editor mounts in the same position as the original text. -->
 		editAction: (node: HTMLElement) => { destroy(): void };
 		/** Shared by both SentAttachments variants. */
 		tags: SentAttachmentsActions;
-		refs: SentRefsActions;
 		setHoverBadge: (id: string | null) => void;
 		badgeClick: (id: AnnotationId, anchor: { x: number; y: number }) => void;
 		attachAction: (action: SentTagAction, id: string) => void;
@@ -75,11 +75,7 @@ The inline editor mounts in the same position as the original text. -->
 		ocrBusyId: string | null;
 		android: boolean;
 		showButtons: boolean;
-		refsEditing: { messageId: ChatMsgId; n: number } | null;
-		refsBlink: { messageId: ChatMsgId; n: number } | null;
-		popOpen?: ChatMsgId | null;
-		refsDraft?: string;
-		refsBox?: HTMLInputElement | null;
+		refsCard: SentRefsCard;
 		streaming: boolean;
 		sourcesWanted: boolean;
 		foldPreview: string | null;
@@ -126,11 +122,7 @@ The inline editor mounts in the same position as the original text. -->
 		ocrBusyId,
 		android,
 		showButtons,
-		refsEditing,
-		refsBlink,
-		popOpen = $bindable(null),
-		refsDraft = $bindable(""),
-		refsBox = $bindable(null),
+		refsCard,
 		streaming,
 		sourcesWanted,
 		foldPreview,
@@ -253,21 +245,7 @@ The inline editor mounts in the same position as the original text. -->
 		{@render header()}
 	{/if}
 	{#if sentRefs}
-		<!-- Baked-annotation refs render in `SentRefs.svelte`;
-		the page keeps the pop flag, the row-edit state (it
-		focuses the box), the blink, and the behaviors. -->
-		<SentRefs
-			msgId={msg.id}
-			role={msg.role}
-			{android}
-			{sentRefs}
-			bind:popOpen
-			editing={refsEditing}
-			bind:editDraft={refsDraft}
-			bind:editBox={refsBox}
-			blink={refsBlink}
-			actions={actions.refs}
-		/>
+		<SentRefs msgId={msg.id} role={msg.role} {android} {sentRefs} {refsCard} />
 	{/if}
 	{#if editing && msg.role === "user"}
 		<!-- In-place own-message edit: the editor mounts

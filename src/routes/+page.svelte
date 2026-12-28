@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createSentRefsCard } from "$lib/sent-refs.svelte";
 	import { createActionRow } from "$lib/action-row.svelte";
 	import { createMessageAids } from "$lib/message-aids.svelte";
 	// The page connects the active chat to its editors, panels and platform services.
@@ -245,7 +246,6 @@
 	} from "$lib/annotations";
 	import { repeatInksByMessage, type RepeatInk } from "$lib/ann-repeats";
 	import { resolveSentRefTarget } from "$lib/quote-match";
-	import { commitRefsEdit, planClearSentRefs } from "$lib/annotation-block";
 	import { AnnotationDrafts } from "$lib/annotation-drafts.svelte";
 	import { wordEdgeExtensions } from "$lib/annotations-stamp";
 	import {
@@ -253,7 +253,6 @@
 		paintAnnotationWash,
 		SEL_SNAP_NAME
 	} from "$lib/annHighlights";
-	import { startBlink } from "$lib/blink";
 	import { createRefMemo } from "$lib/aidLoading";
 	import { NewsMode } from "$lib/news-mode.svelte";
 	import { ListenMode, type NativeGradeResult } from "$lib/listen-mode.svelte";
@@ -919,21 +918,17 @@
 	 */
 	let promptAnnEdit: { pending: true } | null = $state(null);
 	let promptAnnStash = $state("");
-	/**
-	 * Click-toggled overlays (desktop has no hover-open anywhere):
-	 * the sent-refs card opens per message (one at a time), the
-	 * composer review rides reviewOpen. Pills are plain disclosure
-	 * buttons — Enter/Space toggle like a click.
-	 */
-	let refsPopOpen: ChatMsgId | null = $state(null);
-	/**
-	 * Previous-menu row under note edit (desktop only — phones have no
-	 * row pencil): message plus ref number, null when browsing. One
-	 * card opens at a time (see refsPopOpen), so one edit slots in.
-	 */
-	let refsEditing: { messageId: ChatMsgId; n: number } | null = $state(null);
-	let refsEditDraft = $state("");
-	let refsEditBox: HTMLInputElement | null = $state(null);
+	const refsCard = createSentRefsCard({
+		get messages() {
+			return viewChat.messages;
+		},
+		update: (id, content) => editMessageContent(chatState, id, content),
+		remove: removeMessage,
+		copy: copyAnnotation,
+		jump: gotoSentRef,
+		toast: flashToast,
+		error: flashErrorToast
+	});
 	const quoteNavigation = createQuoteNavigation({
 		indexOf: (id) =>
 			viewChat.messages.findIndex((message) => message.id === id),
@@ -943,11 +938,6 @@
 		},
 		pulse: pulseLanded
 	});
-	/** Sent-row blink: the pressed row flashes like a draft row (same
-	phases), so the press reads even where the highlight wash can't
-	paint. Keyed by message + number, not id — baked refs have none. */
-	let refsBlink: { messageId: ChatMsgId; n: number } | null = $state(null);
-	let stopRefsBlink: (() => void) | null = null;
 	const inlineEditor = createInlineEditor(
 		{
 			commit: commitMessageEdit,
@@ -2020,10 +2010,10 @@
 		// behind the card). Presses on the pill or inside the card
 		// are the toggle and its buttons — never a dismissal.
 		const onRefsOutside = (event: PointerEvent): void => {
-			if (!refsPopOpen) return;
+			if (!refsCard.openId) return;
 			const target = event.target instanceof Element ? event.target : null;
 			if (target?.closest(".ann-refs")) return;
-			refsPopOpen = null;
+			refsCard.close();
 		};
 		window.addEventListener("pointerdown", onRefsOutside, { capture: true });
 		// History tag popup dismiss: a press outside any tag wrap
@@ -2900,8 +2890,8 @@
 				return;
 			}
 		}
-		if (refsEditing !== null) {
-			const refsId = refsEditing.messageId;
+		if (refsCard.editing !== null) {
+			const refsId = refsCard.editing.messageId;
 			const at = chat.messages.findIndex((m) => m.id === refsId);
 			if (at !== -1 && at < index) {
 				flashToast("Finish the refs edit first — trim keeps it.");
@@ -3159,46 +3149,6 @@
 		promptAnnStash = "";
 	}
 
-	/**
-	 * Previous-annotations quote press: only the quote text navigates
-	 * (see annotateMode.reviewQuoteClick) — the note stays selectable, buttons keep
-	 * their clicks, dead space navigates nowhere. A drag-select ending
-	 * here is a pick, so only collapsed selections navigate. The jump
-	 * lands on the quoted message with a flash when it still holds the
-	 * quote, or on the sending message when the quote is gone.
-	 */
-	function refsQuoteClick(
-		messageId: ChatMsgId,
-		quote: string,
-		n: number
-	): void {
-		// A row edit owns its row: quote taps must not yank the chat
-		// out from under the caret.
-		if (refsEditing) return;
-		if (!window.getSelection()?.isCollapsed) return;
-		blinkRefsRow(messageId, n);
-		gotoSentRef(messageId, quote);
-	}
-
-	/** Flash the pressed sent row twice, then release it (a re-press
-	restarts the schedule; expiry clears itself). Same 700/350 phases
-	as the quote flash below. */
-	function blinkRefsRow(messageId: ChatMsgId, n: number): void {
-		stopRefsBlink?.();
-		stopRefsBlink = null;
-		const key = { messageId, n };
-		refsBlink = key;
-		stopRefsBlink = startBlink(
-			() => {
-				refsBlink = key;
-				return true;
-			},
-			() => {
-				refsBlink = null;
-			}
-		);
-	}
-
 	function gotoSentRef(messageId: ChatMsgId, quote: string): void {
 		const target = resolveSentRefTarget(
 			drafts.list,
@@ -3227,97 +3177,6 @@
 		pulseLanded(target.index);
 	}
 
-	/**
-	 * Previous-menu pencil (desktop): the row swaps its note for a
-	 * single-line field — the card's rows stay one line, so the editor
-	 * is an <input>, never a textarea (Enter saves, Escape cancels via
-	 * the global dismiss below; newlines would break the baked block
-	 * shape the render parses back).
-	 */
-	function startRefsEdit(
-		messageId: ChatMsgId,
-		ref: { n: number; comment: string }
-	): void {
-		refsEditing = { messageId, n: ref.n };
-		refsEditDraft = ref.comment;
-		void tick().then(() => {
-			refsEditBox?.focus();
-			refsEditBox?.select();
-		});
-	}
-
-	/**
-	 * Focus back on a row's pencil after the edit unmounts: the save
-	 * (and the cancel) re-renders the row, so the opening button is a
-	 * fresh node — focusing it synchronously strands on the detached
-	 * one. The data hook finds the remounted row.
-	 */
-	function parkRefsEditFocus(n: number): void {
-		void tick().then(() => {
-			const pencil = document.querySelector(
-				`.ann-refs-pop [data-refs-pencil="${n}"]`
-			);
-			if (pencil instanceof HTMLElement) pencil.focus();
-		});
-	}
-
-	/**
-	 * Row-edit commit: rebake the message with the one comment swapped
-	 * (see rewriteAnnotationComment) — history rewrites in place, like
-	 * an own-message edit, with no resend. An unparseable block reads
-	 * as gone; an untouched draft writes nothing.
-	 */
-	function saveRefsEdit(): void {
-		const editing = refsEditing;
-		refsEditing = null;
-		if (!editing) return;
-		const msg = viewChat.messages.find((m) => m.id === editing.messageId);
-		const commit = commitRefsEdit(
-			msg?.content ?? null,
-			editing.n,
-			refsEditDraft
-		);
-		if (commit.kind === "gone") flashErrorToast("Annotation no longer exists");
-		else if (commit.kind === "rewrote")
-			editMessageContent(chatState, editing.messageId, commit.content);
-		refsEditDraft = "";
-		parkRefsEditFocus(editing.n);
-	}
-
-	/** Row-edit cancel: the stored comment stands, focus parks back on
-	the pencil that opened the field. */
-	function cancelRefsEdit(): void {
-		if (!refsEditing) return;
-		const n = refsEditing.n;
-		refsEditing = null;
-		refsEditDraft = "";
-		parkRefsEditFocus(n);
-	}
-
-	/**
-	 * Sent-card Clear-all: strip the baked block, keeping the bare
-	 * prompt (see clearBakedAnnotations). A refs-only message clears
-	 * to nothing — delete it instead of keeping an empty one. Own
-	 * messages only: baked blocks ride the outgoing prompt.
-	 */
-	function clearSentRefs(messageId: ChatMsgId): void {
-		const index = viewChat.messages.findIndex((m) => m.id === messageId);
-		if (index < 0) return;
-		const msg = viewChat.messages[index];
-		if (!msg) return;
-		const plan = planClearSentRefs(msg.role, msg.content);
-		if (plan.kind === "skip") return;
-		if (plan.kind === "gone") {
-			flashErrorToast("Annotation no longer exists");
-			return;
-		}
-		refsPopOpen = null;
-		if (plan.kind === "delete") {
-			removeMessage(index);
-		} else editMessageContent(chatState, messageId, plan.bare);
-		flashToast("Sent annotations cleared");
-	}
-
 	/** Leaving a chat closes every annotation surface it owned: the
 	Annotate button over a highlight, the create box (typed text
 	files first, an empty one cancels — nothing typed is dropped),
@@ -3336,7 +3195,7 @@
 		pendingAnn = null;
 		reviewOpen = false;
 		highlightAnnId = null;
-		refsPopOpen = null;
+		refsCard.close();
 		annotateMode.clearSelection();
 	}
 
@@ -5030,7 +4889,7 @@
 		"lang-menu": languageMenu.open !== null,
 		selection: annotateMode.selMenu !== null,
 		review: reviewOpen,
-		refs: refsPopOpen !== null,
+		refs: refsCard.openId !== null,
 		tags: expandedTags.length > 0,
 		"news-pick": newsMode.staged !== null && !newsMode.newsBusy,
 		reader: reader !== null,
@@ -5153,8 +5012,7 @@
 				reviewOpen = false;
 				return;
 			case "refs":
-				if (refsEditing) cancelRefsEdit();
-				else refsPopOpen = null;
+				refsCard.escape();
 				return;
 			case "tags":
 				expandedTags = [];
@@ -6242,6 +6100,7 @@
 			stopKeyboardViewport();
 			pointerSelection.destroy();
 			aids.destroy();
+			refsCard.close();
 			noteEditor.close();
 			quoteNavigation.destroy();
 
@@ -6451,8 +6310,7 @@
 			ocrBusyId={images.busyId}
 			android={androidUI}
 			showButtons={settings.showMessageButtons}
-			{refsEditing}
-			{refsBlink}
+			{refsCard}
 			{sourcesWanted}
 			{expandedTags}
 			{previewing}
@@ -6562,9 +6420,6 @@
 				}
 			}}
 			bind:scrollBox
-			bind:popOpen={refsPopOpen}
-			bind:refsDraft={refsEditDraft}
-			bind:refsBox={refsEditBox}
 			actions={{
 				noteScrolling,
 				freezeScroll: threadScroll.freeze,
@@ -6585,12 +6440,6 @@
 				toggleSentTag,
 				copyAttachment,
 				recognizeAttachment: images.recognize,
-				clearSentRefs,
-				refsQuoteClick,
-				copyAnnotation,
-				startRefsEdit,
-				saveRefsEdit,
-				cancelRefsEdit,
 				setHoverBadge: (id: string | null) => (annotateMode.hoverBadgeId = id),
 				badgeClick: (id: AnnotationId, anchor: { x: number; y: number }) =>
 					annotateMode.openBadgeClick(id, anchor),

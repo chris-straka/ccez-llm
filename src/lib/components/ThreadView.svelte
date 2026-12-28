@@ -1,6 +1,7 @@
 <!-- Bind thread-level commands to each message and its position.
 Keep message IDs stable across inserts, edits and streamed replacements. -->
 <script lang="ts">
+	import type { SentRefsCard } from "$lib/sent-refs.svelte";
 	import type { ActionRow } from "$lib/action-row.svelte";
 	import type { MessageAids } from "$lib/message-aids.svelte";
 	import type { NewsModeActions } from "$lib/news-mode.svelte";
@@ -58,15 +59,6 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		toggleSentTag: (msg: ChatMsg, attId: string) => void;
 		copyAttachment: (att: Attachment) => void;
 		recognizeAttachment: (att: Attachment) => void;
-		clearSentRefs: (messageId: ChatMsgId) => void;
-		refsQuoteClick: (messageId: ChatMsgId, quote: string, n: number) => void;
-		copyAnnotation: (quote: string, comment: string) => void;
-		startRefsEdit: (
-			messageId: ChatMsgId,
-			ref: { n: number; comment: string }
-		) => void;
-		saveRefsEdit: () => void;
-		cancelRefsEdit: () => void;
 		setHoverBadge: (id: string | null) => void;
 		badgeClick: (id: AnnotationId, anchor: { x: number; y: number }) => void;
 		attachAction: (action: SentTagAction, id: string) => void;
@@ -99,8 +91,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		ocrBusyId: string | null;
 		android: boolean;
 		showButtons: boolean;
-		refsEditing: { messageId: ChatMsgId; n: number } | null;
-		refsBlink: { messageId: ChatMsgId; n: number } | null;
+		refsCard: SentRefsCard;
 		sourcesWanted: boolean;
 		expandedTags: string[];
 		previewing: boolean;
@@ -179,9 +170,6 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 			leave: () => void;
 		};
 		scrollBox?: HTMLElement | undefined;
-		popOpen?: ChatMsgId | null;
-		refsDraft?: string;
-		refsBox?: HTMLInputElement | null;
 		actions: ThreadViewActions;
 		/** Trim-point index (-1 untrimmed): rows above it hide. */
 		trimIdx: number;
@@ -201,8 +189,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		ocrBusyId,
 		android,
 		showButtons,
-		refsEditing,
-		refsBlink,
+		refsCard,
 		sourcesWanted,
 		expandedTags,
 		previewing,
@@ -232,9 +219,6 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		listen,
 		music,
 		scrollBox = $bindable<HTMLElement | undefined>(undefined),
-		popOpen = $bindable(null),
-		refsDraft = $bindable(""),
-		refsBox = $bindable(null),
 		actions,
 		trimIdx,
 		onUndoTrim
@@ -490,11 +474,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 				{ocrBusyId}
 				{android}
 				{showButtons}
-				{refsEditing}
-				{refsBlink}
-				bind:popOpen
-				bind:refsDraft
-				bind:refsBox
+				{refsCard}
 				streaming={streamingThis}
 				{sourcesWanted}
 				foldPreview={refsOnly && sentRefs
@@ -547,17 +527,6 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 						copy: (att: Attachment) => actions.copyAttachment(att),
 						recognize: (att: Attachment) =>
 							void actions.recognizeAttachment(att)
-					},
-					refs: {
-						clearAll: () => actions.clearSentRefs(msg.id),
-						quoteClick: (quote: string, n: number) =>
-							actions.refsQuoteClick(msg.id, quote, n),
-						copy: (quote: string, comment: string) =>
-							actions.copyAnnotation(quote, comment),
-						startEdit: (ref: { n: number; comment: string }) =>
-							actions.startRefsEdit(msg.id, ref),
-						saveEdit: () => actions.saveRefsEdit(),
-						cancelEdit: () => actions.cancelRefsEdit()
 					},
 					setHoverBadge: (id: string | null) => actions.setHoverBadge(id),
 					badgeClick: (id: AnnotationId, anchor: { x: number; y: number }) =>

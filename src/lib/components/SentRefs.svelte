@@ -1,85 +1,63 @@
-<!-- Baked-annotation refs card: filed annotations collapsed above a
-sent message, count pill summoning the saved quotes. The page owns
-the pop flag, the row-edit state (it focuses the box and guards
-other gestures on it), the blink, and all behaviors; this component
-owns the card markup and its surfaces. Pop/edit/box cross the
-boundary as bindables (same pattern as the sidebar search box):
-popOpen toggles here, the draft and its focus live here. The
-`article` alignment rules stay global until the article itself
-extracts (it renders paged for now). -->
+<!-- Each message has a card, but only one sent note can be edited at a time. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsgId } from "$lib/chat";
 	import type { AnnotationRef } from "$lib/annotation-block";
+	import type { SentRefsCard } from "$lib/sent-refs.svelte";
 	import { annotationCountLabel } from "$lib/annotations";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { isImeKey } from "$lib/editContext";
-
-	/** Page-owned card behaviors (state and effects stay in the page). */
-	export interface SentRefsActions {
-		clearAll: () => void;
-		quoteClick: (quote: string, n: number) => void;
-		copy: (quote: string, comment: string) => void;
-		startEdit: (ref: AnnotationRef) => void;
-		saveEdit: () => void;
-		cancelEdit: () => void;
-	}
-
-	export interface SentRefsEdit {
-		messageId: ChatMsgId;
-		n: number;
-	}
 
 	interface Props {
 		msgId: ChatMsgId;
 		role: "user" | "assistant";
 		android: boolean;
 		sentRefs: { refs: AnnotationRef[] };
-		/** Which message's card stands open (toggled here). */
-		popOpen: ChatMsgId | null;
-		/** Row under edit (read here; owned by the page). */
-		editing: SentRefsEdit | null;
-		/** Edit draft + box (bound here; focused by the page). */
-		editDraft: string;
-		editBox: HTMLInputElement | null;
-		/** Jump-flash target (read here; owned by the page). */
-		blink: SentRefsEdit | null;
-		actions: SentRefsActions;
+		refsCard: SentRefsCard;
 	}
 
-	let {
-		msgId,
-		role,
-		android,
-		sentRefs,
-		popOpen = $bindable(null),
-		editing,
-		editDraft = $bindable(""),
-		editBox = $bindable(null),
-		blink,
-		actions
-	}: Props = $props();
+	let { msgId, role, android, sentRefs, refsCard }: Props = $props();
+	const open = $derived(refsCard.openId === msgId);
+	const editing = $derived(
+		refsCard.editing?.messageId === msgId ? refsCard.editing.n : null
+	);
+	const blink = $derived(
+		refsCard.blink?.messageId === msgId ? refsCard.blink.n : null
+	);
+	let pop: HTMLDivElement;
+	let editBox: HTMLInputElement | undefined = $state();
+	let lastEdit: number | null = null;
+
+	// Save and cancel remount the pencil. Find it after the DOM update
+	// within this card, since other messages reuse the same numbers.
+	$effect(() => {
+		const previous = lastEdit;
+		lastEdit = editing;
+		if (!open) return;
+		if (editing !== null) {
+			editBox?.focus();
+			editBox?.select();
+		} else if (previous !== null) {
+			pop
+				.querySelector<HTMLButtonElement>(`[data-refs-pencil="${previous}"]`)
+				?.focus();
+		}
+	});
 </script>
 
-<!-- Previous-annotations card: filed annotations baked onto a sent
-message, collapsed above it. The count stays visible like the
-composer pill; hovering (or tabbing to) the number itself reveals
-the saved quotes. Provider context is unaffected — only the display
-is redacted. A refs-only message always shows the pill: unfolded,
-its body is just an em-dash (see REFS_ONLY_BODY). -->
-<div class="ann-refs" class:open={popOpen === msgId}>
+<div class="ann-refs" class:open>
 	<button
 		type="button"
 		class="ann-refs-pill"
 		aria-label={sentRefs.refs.length === 1
 			? ui("1 annotation")
 			: ui("{0} annotations", sentRefs.refs.length)}
-		aria-expanded={popOpen === msgId}
-		onclick={() => (popOpen = popOpen === msgId ? null : msgId)}
+		aria-expanded={open}
+		onclick={() => refsCard.toggle(msgId)}
 	>
 		{annotationCountLabel(sentRefs.refs.length)}
 	</button>
-	<div class="ann-refs-pop" role="tooltip">
+	<div class="ann-refs-pop" role="tooltip" bind:this={pop}>
 		{#if role === "user"}
 			<!-- Sent-card Clear-all: strip the baked block, keeping the
 			bare prompt (a refs-only message clears to nothing and is
@@ -90,7 +68,7 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 					class="ann-refs-clear"
 					title={ui("Remove every baked annotation from this message")}
 					aria-label={ui("Clear all sent annotations")}
-					onclick={() => actions.clearAll()}
+					onclick={() => refsCard.clearAll(msgId)}
 				>
 					{ui("Clear all")}
 				</button>
@@ -99,31 +77,28 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 		{#each sentRefs.refs as ref (ref.n)}
 			<!-- Only the quote navigates, like the composer card: one
 			jump per annotation, on the text itself. The note stays
-			selectable, buttons keep their clicks (see refsQuoteClick),
+			selectable, buttons keep their clicks,
 			drag-selects stay picks. -->
-			<div
-				class="ann-refs-item"
-				class:blink={blink?.messageId === msgId && blink?.n === ref.n}
-			>
+			<div class="ann-refs-item" class:blink={blink === ref.n}>
 				<span class="ann-refs-num">{ref.n}.</span>
 				<span class="ann-refs-body">
 					<button
 						type="button"
 						class="ann-refs-quote"
 						title={ui("Jump to this annotation in the chat")}
-						onclick={() => actions.quoteClick(ref.quote, ref.n)}
+						onclick={() => refsCard.quoteClick(msgId, ref)}
 					>
 						“{ref.quote}”
 					</button>
-					{#if editing?.messageId === msgId && editing.n === ref.n}
-						<!-- Desktop row edit (see startRefsEdit): a
+					{#if editing === ref.n}
+						<!-- Desktop row edit: a
 						single-line field — newlines would break the baked
 						block shape. Enter saves, Escape cancels (global). -->
 						<input
 							type="text"
 							class="ann-refs-input"
 							bind:this={editBox}
-							bind:value={editDraft}
+							bind:value={refsCard.draft}
 							aria-label={ui(
 								"Edit note {0}. Enter saves, Escape cancels.",
 								ref.n
@@ -131,7 +106,7 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 							onkeydown={(e) => {
 								if (e.key === "Enter" && !isImeKey(e)) {
 									e.preventDefault();
-									actions.saveEdit();
+									refsCard.save();
 								}
 							}}
 						/>
@@ -139,18 +114,18 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 						<span class="ann-refs-comment">{ref.comment}</span>
 					{/if}
 				</span>
-				{#if editing?.messageId === msgId && editing.n === ref.n}
+				{#if editing === ref.n}
 					<button
 						type="button"
 						class="ann-refs-edit-btn"
-						onclick={() => actions.saveEdit()}
+						onclick={() => refsCard.save()}
 					>
 						{ui("Save")}
 					</button>
 					<button
 						type="button"
 						class="ann-refs-edit-btn"
-						onclick={() => actions.cancelEdit()}
+						onclick={() => refsCard.cancel()}
 					>
 						{ui("Cancel")}
 					</button>
@@ -160,7 +135,7 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 						class="ann-refs-copy"
 						title={ui("Copy annotation")}
 						aria-label={ui("Copy annotation {0}", ref.n)}
-						onclick={() => actions.copy(ref.quote, ref.comment)}
+						onclick={() => refsCard.copy(ref.quote, ref.comment)}
 					>
 						<ActionIcon kind="copy" />
 					</button>
@@ -174,7 +149,7 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 							data-refs-pencil={ref.n}
 							title={ui("Edit note")}
 							aria-label={ui("Edit note {0}", ref.n)}
-							onclick={() => actions.startEdit(ref)}
+							onclick={() => refsCard.startEdit(msgId, ref)}
 						>
 							<ActionIcon kind="pencil" />
 						</button>
@@ -368,7 +343,7 @@ its body is just an em-dash (see REFS_ONLY_BODY). -->
 	button.ann-refs-edit-btn + button.ann-refs-edit-btn {
 		grid-column: 4;
 	}
-	/* Only the quote navigates (see refsQuoteClick): unselectable
+	/* Only the quote navigates: unselectable
 	quote with a pointer cursor, so a click reads as a jump and
 	never as a text pick. The quote is one line, cut with an
 	ellipsis — the full text lives at the mark. Notes stay

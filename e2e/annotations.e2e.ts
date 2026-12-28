@@ -284,6 +284,43 @@ test("message copy excludes baked annotations", async ({ page }) => {
 	);
 });
 
+test("saving and canceling a sent note return focus to the correct message", async ({
+	page
+}) => {
+	await seedChat(page, [
+		{
+			role: "user",
+			content: 'first\n\nAnnotated selections:\n1. "bonjour" — greeting?'
+		},
+		{ role: "assistant", content: "Yes." },
+		{
+			role: "user",
+			content: 'second\n\nAnnotated selections:\n1. "salut" — informal?'
+		}
+	]);
+	await openSeededThread(page);
+	const cards = page.locator("article.user .ann-refs");
+	const second = cards.nth(1);
+	await second.locator(".ann-refs-pill").click();
+	const pencil = second.locator('[data-refs-pencil="1"]');
+	const field = second.locator(".ann-refs-input");
+	await pencil.click();
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue("informal?");
+	await field.fill("also goodbye?");
+	await field.press("Enter");
+	await expect(pencil).toBeFocused();
+	await expect(second.locator(".ann-refs-comment")).toHaveText("also goodbye?");
+	await pencil.click();
+	await field.fill("discard this");
+	await field.press("Escape");
+	await expect(pencil).toBeFocused();
+	await expect(second.locator(".ann-refs-comment")).toHaveText("also goodbye?");
+	await expect(cards.first().locator(".ann-refs-comment")).toHaveText(
+		"greeting?"
+	);
+});
+
 /** Sent-refs Clear-all strips the baked block, keeping the prompt. */
 test("sent-refs Clear-all strips the baked block", async ({ page }) => {
 	await seedChat(page, [

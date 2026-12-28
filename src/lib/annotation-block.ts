@@ -83,7 +83,7 @@ export interface AnnotationRef {
 /**
  * Split a sent message into display text plus its baked annotation
  * block (see withAnnotations). The chat renders the text with a count
- * pill instead of the full block; hovering the pill reveals these refs.
+ * pill that opens the saved references.
  * Returns null when no clean trailing block is present — the message
  * then renders untouched (including user-typed lookalikes).
  */
@@ -218,7 +218,7 @@ export type ClearSentRefsPlan =
  * bare prompt (see clearBakedAnnotations). A refs-only message
  * clears to nothing — delete it instead of keeping an empty one.
  * Own messages only (baked blocks ride the outgoing prompt), so
- * anything else skips silently. Toasts and the pop close stay paged.
+ * anything else skips silently.
  */
 export function planClearSentRefs(
 	role: string,
