@@ -1,16 +1,9 @@
-<!-- Find-in-chat bar: floating overlay over the upper messages.
-The page owns the find object (query/cursor/hits), hit landing,
-and focus; this component owns the bar markup and its surfaces.
-Query and input element cross as bindables (same pattern as the
-sidebar search box): typing resets the cursor and lands here,
-Enter cycles or closes on a lone hit. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
 	import { isImeKey } from "$lib/editContext";
 	export interface FindBarActions {
-		input: () => void;
-		enter: (shift: boolean) => void;
+		input: (text: string) => void;
 		step: (dir: -1 | 1) => void;
 		close: () => void;
 	}
@@ -24,7 +17,7 @@ Enter cycles or closes on a lone hit. -->
 	}
 
 	let {
-		query = $bindable(""),
+		query,
 		inputEl = $bindable(undefined),
 		hitCount,
 		cursor,
@@ -44,8 +37,8 @@ Enter cycles or closes on a lone hit. -->
 	<input
 		type="search"
 		bind:this={inputEl}
-		bind:value={query}
-		oninput={() => actions.input()}
+		value={query}
+		oninput={(event) => actions.input(event.currentTarget.value)}
 		onkeydown={(e) => {
 			if (e.key === "Enter" && !isImeKey(e)) {
 				e.preventDefault();
@@ -53,7 +46,7 @@ Enter cycles or closes on a lone hit. -->
 				// with the bar). Several keep cycling; none
 				// keeps the bar.
 				if (hitCount === 1) actions.close();
-				else actions.enter(e.shiftKey);
+				else actions.step(e.shiftKey ? -1 : 1);
 			}
 		}}
 		placeholder={ui("Find in chat")}

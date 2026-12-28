@@ -1,10 +1,4 @@
-/**
- * In-chat find-bar domain (Cmd/Ctrl+F): the open flag, query text, and
- * hit cursor live in one plain object (never a class in `$state`), with
- * function updates. The hit list itself stays a component derived (it
- * reads the messages); focus, scroll-landing, and mode resets stay in
- * the component's open/step/close functions.
- */
+/** In-chat find state. The thread-find controller derives matches from the visible messages. */
 export interface FindState {
 	open: boolean;
 	query: string;

@@ -43,15 +43,31 @@ async function seedThreeChats(page: Page): Promise<void> {
 
 test.describe("search palette", () => {
 	test("Enter jumps to the hit chat and Esc closes", async ({ page }) => {
+		const mutations: string[] = [];
+		page.on("console", (message) => {
+			if (message.text().includes("ownership_invalid_mutation"))
+				mutations.push(message.text());
+		});
 		await seedMockShell(page);
 		await seedThreeChats(page);
 		await requireShell(page);
 		await page.keyboard.press("Control+p");
 		const box = page.getByLabel("Search chats and annotations");
+		await box.fill("ramen");
+		const first = page.locator(".search-hit").first();
+		await expect(first).toContainText("ramen");
+		await first.hover();
+		await box.press("Escape");
+		await expect(first).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(box).toBeHidden();
+		await page.keyboard.press("Control+p");
+		await expect(box).toHaveValue("");
 		await box.fill("sushi");
 		await expect(page.locator(".search-hit").first()).toContainText("sushi", {
 			timeout: 8000
 		});
+		expect(mutations).toEqual([]);
 		await box.press("Enter");
 		await expect(page.locator("article .rendered").first()).toContainText(
 			"sushi"

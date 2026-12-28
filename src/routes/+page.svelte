@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createSearchPalette } from "$lib/search-palette.svelte";
+	import { createThreadFind } from "$lib/thread-find.svelte";
 	import { watchMultiTouch, type MultiTouchAction } from "$lib/multi-touch";
 	import { createQuoteNavigation } from "$lib/quote-navigation";
 	import { watchKeyboardViewport } from "$lib/keyboard-viewport";
@@ -471,9 +473,6 @@
 	import {
 		buildSearchDocs,
 		collectSearchAnnotations,
-		findMessageIndices,
-		findQueryFor,
-		groupHitsByChat,
 		hitMatchText,
 		matchedText,
 		type SearchHit
@@ -484,8 +483,6 @@
 		filterSidebarChats,
 		sideTip
 	} from "$lib/sidebar";
-	import { emptyFind, stepFindCursor, type FindState } from "$lib/find";
-	import { emptyPalette, type PaletteState } from "$lib/palette";
 	import {
 		annPopBlurAction,
 		annPopCancelKind,
@@ -505,7 +502,6 @@
 		commitEditTarget,
 		shouldRumbleOnFirstToken
 	} from "$lib/submit";
-	import { ChatSearchStore, createSearchWorker } from "$lib/chatSearchStore";
 
 	import { isPermissionDismissal } from "$lib/intake";
 	import { consumeLaunchFiles, splitLaunchFiles } from "$lib/launchFiles";
@@ -1062,23 +1058,16 @@
 	$effect(() => {
 		drafts.autosave();
 	});
-	/**
-	 * Search index stays fresh: any chat/message/draft change re-indexes
-	 * (debounced) into the Worker + IndexedDB snapshot. The synchronous
-	 * reads subscribe the effect; the schedule call is the debounced
-	 * side effect.
-	 */
+	// Subscribe now. Reading the contents only in the deferred indexer
+	// would miss changes to streamed messages and edits to existing notes.
 	$effect(() => {
-		const fingerprint = chatState.chats
-			.map(
-				(c) =>
-					`${c.id}:${c.messages.length}:${c.messages.map((m) => m.content.length).join(",")}`
-			)
-			.join("|");
-		const draftCount = drafts.list.length;
-		void fingerprint;
-		void draftCount;
-		scheduleSearchIndex();
+		for (const chat of chatState.chats)
+			for (const message of chat.messages) void message.content;
+		for (const draft of drafts.list) {
+			void draft.quote;
+			void draft.comment;
+		}
+		searchPalette.scheduleIndex();
 	});
 	/**
 	 * Annotation being composed (comment pill open, not yet submitted):
@@ -1231,17 +1220,18 @@
 	 * when no press is held.
 	 */
 	let escDownAt = 0;
-	/**
-	 * Command palette (Ctrl+P / Cmd+P): full-text search across chats
-	 * and annotations. Null when closed.
-	 */
-	let palette = $state<PaletteState>(emptyPalette());
-	let searchInputEl: HTMLInputElement | undefined = $state();
-	let searchResultsEl: HTMLElement | undefined = $state();
-	/** Search documents snapshot (Worker + IndexedDB, in-memory fallback). */
-	let searchStore: ChatSearchStore | null = null;
-	let searchIndexTimer: ReturnType<typeof setTimeout> | null = null;
-	let searchQueryTimer: ReturnType<typeof setTimeout> | null = null;
+	const searchPalette = createSearchPalette(() => {
+		const annotations = collectSearchAnnotations(
+			chatState.chats,
+			chatState.activeChatId,
+			drafts.list,
+			(id) => drafts.draftsFor(id)
+		);
+		return buildSearchDocs(chatState.chats, annotations);
+	});
+	const palette = searchPalette.state;
+	let searchDialog: { focusResultsFromInput: () => boolean } | undefined =
+		$state();
 	/**
 	 * Mobile in-prompt annotation create: the composer holds the
 	 * pending comment (the transplanted popover textbox can't reliably
@@ -2618,41 +2608,6 @@
 		sideSearchEl?.focus();
 	}
 
-	/**
-	 * Full-text search palette (Ctrl+P / Cmd+P): ranks chats, messages,
-	 * and annotation drafts through the index Worker (IndexedDB
-	 * snapshot, in-memory fallback where either is unavailable).
-	 */
-	function ensureSearchStore(): ChatSearchStore {
-		if (!searchStore) {
-			let factory: (() => Worker) | undefined;
-			try {
-				factory = createSearchWorker;
-				// Probe first: constructing here throws in runtimes
-				// without Workers, and the store falls back silently.
-				const probe = factory();
-				probe.terminate();
-			} catch {
-				factory = undefined;
-			}
-			searchStore = new ChatSearchStore(factory);
-			void searchStore.restore();
-		}
-		return searchStore;
-	}
-
-	function currentSearchDocs(): Parameters<typeof buildSearchDocs>[0] {
-		return chatState.chats.map((c) => ({
-			id: c.id,
-			createdAt: c.createdAt,
-			messages: c.messages.map((m) => ({
-				id: m.id,
-				content: m.content,
-				role: m.role
-			}))
-		}));
-	}
-
 	/** Search header for a chat: its title and time, so a hit says
 	which conversation it came from. */
 	function searchChatTitle(chatId: string): string {
@@ -2661,82 +2616,9 @@
 		return `${chatTitle(target, ui("New chat"))} · ${localizedChatLabel(target.createdAt)}`;
 	}
 
-	function scheduleSearchIndex(): void {
-		if (searchIndexTimer) clearTimeout(searchIndexTimer);
-		searchIndexTimer = setTimeout(() => {
-			searchIndexTimer = null;
-			try {
-				// Live drafts for the open chat, stored for the rest
-				// (pure collection in chatSearch).
-				const anns = collectSearchAnnotations(
-					chatState.chats,
-					chatState.activeChatId,
-					drafts.list,
-					(id) => drafts.draftsFor(id)
-				);
-				void ensureSearchStore()
-					.index(buildSearchDocs(currentSearchDocs(), anns))
-					.then(() => {
-						// The palette may have queried before this snapshot
-						// landed (fast typists beat the 500ms debounce): an
-						// open query re-runs against the fresh snapshot.
-						if (palette.open && palette.query.trim()) runSearchQuery();
-					});
-			} catch {
-				// Search never breaks the chat: stale snapshot stays live.
-			}
-		}, 500);
-	}
-
-	function openSearch(): void {
-		palette.open = true;
-		palette.cursor = 0;
-		scheduleSearchIndex();
-		requestAnimationFrame(() => searchInputEl?.focus());
-	}
-
 	function closeSearch(): void {
-		// Field-by-field on purpose: closing preserves the cursor
-		// (reopen resets it), exactly like the scattered `$state` did.
-		palette.open = false;
-		palette.query = "";
-		palette.hits = [];
-		palette.busy = false;
-		if (searchQueryTimer) {
-			clearTimeout(searchQueryTimer);
-			searchQueryTimer = null;
-		}
+		searchPalette.close();
 		editor?.focus();
-	}
-
-	// No Cmd+scroll text zoom, deliberately: trackpad momentum keeps
-	// firing wheel events with Cmd held after the fingers lift, and
-	// WheelEvent exposes no finger-contact signal — every swipe ran
-	// away past its gesture. Cmd+= / Cmd+- (menu and chrome chords),
-	// pinch, and the sliders remain the zoom paths.
-	function runSearchQuery(): void {
-		if (searchQueryTimer) clearTimeout(searchQueryTimer);
-		const query = palette.query;
-		if (!query.trim()) {
-			palette.hits = [];
-			palette.busy = false;
-			return;
-		}
-		palette.busy = true;
-		searchQueryTimer = setTimeout(() => {
-			searchQueryTimer = null;
-			void ensureSearchStore()
-				.query(query, 30)
-				.then((hits) => {
-					palette.hits = groupHitsByChat(hits);
-					palette.cursor = 0;
-					palette.busy = false;
-				})
-				.catch(() => {
-					palette.hits = [];
-					palette.busy = false;
-				});
-		}, 120);
 	}
 
 	/** Chat switching cuts instantly — no crossfade, no slide: one
@@ -2788,30 +2670,11 @@
 		if (!chat) return;
 		const query = palette.query;
 		transitionToChat(chat.id);
-		palette.open = false;
-		palette.query = "";
-		palette.hits = [];
+		searchPalette.close();
 		if (hit.doc.msgId) {
 			const index = chat.messages.findIndex((m) => m.id === hit.doc.msgId);
-			if (index >= 0 && androidUI) {
-				// Phones have no find chord: when the chat holds more
-				// matches, the find bar opens on this one with the
-				// field unfocused (no keyboard) so ‹ › step the rest.
-				const findQuery = findQueryFor(query);
-				const stops = findMessageIndices(
-					chat.messages.map((m) => m.content),
-					findQuery
-				);
-				if (stops.length > 1 && stops.includes(index)) {
-					find = { ...emptyFind(), open: true, query: findQuery };
-					requestAnimationFrame(() => {
-						// The bar counts the visible (untrimmed) thread.
-						find.cursor = Math.max(currentFindHits().indexOf(index), 0);
-						landFindHit();
-					});
-					return;
-				}
-			}
+			if (index >= 0 && androidUI && threadFind.openAt(chat, query, index))
+				return;
 			if (index >= 0) {
 				// The jump lands silently: the message scrolls into view
 				// and takes DOM focus (Tab still walks message order),
@@ -2821,78 +2684,43 @@
 				// composer.)
 				focusMode = "edit";
 				selectedIdx = -1;
-				// The matched words flash where the hit lands (hold, then
-				// fade), so a long message shows where to look.
-				const flashText = hitMatchText(hit);
-				const msgId = hit.doc.msgId as ChatMsgId;
-				requestAnimationFrame(() => {
-					const el = document.getElementById(`msg-${index}`);
-					el?.focus({ preventScroll: true });
-					if (flashText) quoteNavigation.jump(msgId, flashText);
-					else {
-						el?.scrollIntoView({ block: "center", behavior: "smooth" });
-						pulseLanded(index);
-					}
-				});
+				revealMatch(index, hitMatchText(hit), true);
 				return;
 			}
 		}
 		editor?.focus();
 	}
 
-	function moveSearchCursor(delta: 1 | -1): void {
-		if (palette.hits.length === 0) return;
-		palette.cursor = stepFindCursor(palette.hits.length, palette.cursor, delta);
-	}
-
-	/**
-	 * DOM focus follows the palette highlight: the highlighted option
-	 * becomes the focused element, so Tab/Shift-Tab continue from the
-	 * highlighted result and screen readers track the cursor.
-	 */
-	function focusSearchHit(cursor: number): void {
-		searchResultsEl
-			?.querySelectorAll<HTMLButtonElement>(".search-hit")
-			[cursor]?.focus();
-	}
-
-	/**
-	 * In-chat find (Cmd/Ctrl+F): message-level cycling browser-style.
-	 * Matches come from findMessageIndices over the visible chat's
-	 * plain text; each stop selects + centers its message. DOM focus
-	 * stays in the find field while cycling (the scroll-mode arrow
-	 * branch stands down inside .find-bar — see inFind below).
-	 */
-	let find = $state<FindState>(emptyFind());
-	let findInputEl: HTMLInputElement | undefined = $state();
-	function currentFindHits(): number[] {
-		if (!find.open) return [];
-		// Find searches the visible thread: trimmed rows match nothing
-		// (undo the trim to search the whole history).
-		const floor = Math.max(trimPointIndex(viewChat), 0);
-		return findMessageIndices(
-			viewChat.messages.map((m) => m.content),
-			find.query
-		).filter((i) => i >= floor);
-	}
-	function landFindHit(): void {
-		const index = currentFindHits()[find.cursor];
-		if (index === undefined) return;
-		enterScrollMode();
-		selectedIdx = index;
+	/** A palette pick takes focus. In-chat find keeps it in the field. */
+	function revealMatch(
+		index: number,
+		flashText: string | null,
+		focus: boolean
+	) {
 		const msg = viewChat.messages[index];
-		const flashText = msg ? matchedText(msg.content, find.query) : null;
+		if (!msg) return;
 		requestAnimationFrame(() => {
-			// Each stop flashes the matched words inside the message.
-			if (msg && flashText) quoteNavigation.jump(msg.id, flashText);
+			if (viewChat.messages[index]?.id !== msg.id) return;
+			const el = document.getElementById(`msg-${index}`);
+			if (focus) el?.focus({ preventScroll: true });
+			if (flashText) quoteNavigation.jump(msg.id, flashText);
 			else {
-				document
-					.getElementById(`msg-${index}`)
-					?.scrollIntoView({ block: "center", behavior: "smooth" });
+				el?.scrollIntoView({ block: "center", behavior: "smooth" });
 				pulseLanded(index);
 			}
 		});
 	}
+
+	const threadFind = createThreadFind(
+		() => viewChat,
+		(index, text) => {
+			enterScrollMode();
+			selectedIdx = index;
+			revealMatch(index, text, false);
+		}
+	);
+	const find = threadFind.state;
+	let findInputEl: HTMLInputElement | undefined = $state();
 
 	/** Picking a chat from a filtered list lands on the filter's first
 	match there, flashed, instead of wherever the chat was left. */
@@ -2909,27 +2737,16 @@
 			}
 		});
 	}
-	function stepFind(delta: 1 | -1): void {
-		const hits = currentFindHits();
-		if (hits.length === 0) return;
-		find.cursor = stepFindCursor(hits.length, find.cursor, delta);
-		landFindHit();
-	}
 	function openFind(): void {
-		find.open = true;
-		find.cursor = 0;
+		threadFind.open();
 		requestAnimationFrame(() => {
 			findInputEl?.focus();
 			findInputEl?.select();
 		});
 	}
 	function closeFind(): void {
-		find = emptyFind();
-		// The bar's cursor dies with it. landFindHit parked scroll mode
-		// on a hit, but composer focus flips mode to edit on the way in
-		// (see onFocusIn), so a stale selectedIdx would only strand the
-		// next scroll entry on a ghost message. Clear it outright —
-		// single hit or several, Enter, Esc, or repeat Cmd+F.
+		threadFind.close();
+		// Clear the parked selection before the composer takes focus.
 		focusMode = "edit";
 		selectedIdx = -1;
 		editor?.focus();
@@ -3042,7 +2859,7 @@
 			if (!find.open) return;
 			const target = event.target instanceof Element ? event.target : null;
 			if (target?.closest(".find-bar")) return;
-			find.open = false;
+			threadFind.hide();
 		};
 		window.addEventListener("pointerdown", onFindOutside, { passive: true });
 		// Filed-annotations card dismiss: a press outside the card's
@@ -3162,6 +2979,11 @@
 	$effect(() => {
 		setSleepClaim(speakingId !== null || chatState.sending);
 	});
+	// No Cmd+scroll text zoom, deliberately: trackpad momentum keeps
+	// firing wheel events with Cmd held after the fingers lift, and
+	// WheelEvent exposes no finger-contact signal — every swipe ran
+	// away past its gesture. Cmd+= / Cmd+- (menu and chrome chords),
+	// pinch, and the sliders remain the zoom paths.
 	/** UI text scale in 10% steps (50–2000% everywhere). */
 	function adjustFontScale(delta: number, quiet = false): void {
 		const next = stepFontScale(settings.fontScale, delta);
@@ -10387,16 +10209,7 @@
 				// The phone switcher dismisses like any modal.
 				closeChatSwitcher();
 			} else if (palette.open) {
-				// The search palette wins Esc next, even from its input.
-				// A first ESC moves DOM focus input -> list (the query
-				// stays, the highlight is already tracked); a second
-				// ESC — or one with no results — closes.
-				if (
-					document.activeElement === searchInputEl &&
-					palette.hits.length > 0
-				) {
-					focusSearchHit(palette.cursor);
-				} else closeSearch();
+				if (!searchDialog?.focusResultsFromInput()) closeSearch();
 			} else if (find.open) {
 				// The find bar closes from anywhere (its input included).
 				closeFind();
@@ -10759,7 +10572,7 @@
 				// shell owns the combo and always delivers it.
 				consumeEvent(event);
 				if (palette.open) closeSearch();
-				else openSearch();
+				else searchPalette.open();
 				return;
 			}
 			if (chord === "toggle-fullscreen") {
@@ -12589,6 +12402,7 @@
 			window.removeEventListener("contextmenu", onContextMenu, true);
 			quoteNavigation.destroy();
 			threadScroll.destroy();
+			searchPalette.destroy();
 			stopSpeaking();
 			stopNative();
 			releaseStudyWake();
@@ -12745,21 +12559,14 @@
 
 		<!-- In-chat find (Cmd/Ctrl+F): message-level cycling browser-style. -->
 		{#if find.open}
-			<!-- In-chat find renders in `FindBar.svelte`; the page keeps
-			the query/cursor/hits, landing, and focus behind bindables
-			and actions. -->
 			<FindBar
-				bind:query={find.query}
+				query={find.query}
 				bind:inputEl={findInputEl}
-				hitCount={currentFindHits().length}
+				hitCount={threadFind.count}
 				cursor={find.cursor}
 				actions={{
-					input: () => {
-						find.cursor = 0;
-						landFindHit();
-					},
-					enter: (shift: boolean) => stepFind(shift ? -1 : 1),
-					step: stepFind,
+					input: threadFind.input,
+					step: threadFind.step,
 					close: closeFind
 				}}
 			/>
@@ -13389,7 +13196,7 @@
 				deleteActive: () => dropChat(chatState.activeChatId),
 				search: () => {
 					closeChatSwitcher();
-					openSearch();
+					searchPalette.open();
 				}
 			}}
 		/>
@@ -13429,19 +13236,15 @@
 	{/if}
 
 	{#if palette.open}
-		<!-- Command palette through the shared shell: the page keeps
-		the palette object, focus, and search behaviors; the component
-		owns the dialog markup, the hit list, and their surfaces. -->
 		<SearchPalette
+			bind:this={searchDialog}
 			{palette}
-			bind:inputEl={searchInputEl}
-			bind:resultsEl={searchResultsEl}
 			actions={{
-				query: runSearchQuery,
+				query: searchPalette.query,
+				hover: searchPalette.hover,
 				close: closeSearch,
-				move: moveSearchCursor,
-				enter: enterSearchHit,
-				focusHit: focusSearchHit
+				move: searchPalette.move,
+				enter: enterSearchHit
 			}}
 			chatTitle={searchChatTitle}
 		/>

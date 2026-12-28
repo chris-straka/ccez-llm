@@ -169,8 +169,11 @@ export class ChatSearchStore {
 
 	/** Restore the persisted snapshot, if any (null where IDB is missing). */
 	async restore(): Promise<SearchDoc[] | null> {
+		// A fresh index can arrive while IndexedDB is opening. Its documents
+		// take precedence even if the newest snapshot is empty.
+		const previous = this.docs;
 		const docs = await loadPersistedDocs();
-		if (docs) {
+		if (docs && this.docs === previous) {
 			this.docs = docs;
 			this.pushDocsToWorker();
 		}

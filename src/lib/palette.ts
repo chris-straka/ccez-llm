@@ -1,12 +1,4 @@
-/**
- * Search-palette domain (Ctrl+P / Cmd+P): the open flag, query text,
- * hits, busy flag, and cursor live in one plain object (never a class
- * in `$state`). Debounce timers, element bindings, the document store,
- * and focus effects stay in the component's open/query/close/step
- * functions. Resets are field-by-field on purpose: closing preserves
- * the cursor (reopen resets it), exactly like the scattered `$state`
- * did.
- */
+/** Search dialog state shared by the controller and its read-only view. */
 import type { SearchHit } from "./chatSearch";
 
 export interface PaletteState {

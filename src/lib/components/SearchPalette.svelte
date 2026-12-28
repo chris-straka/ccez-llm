@@ -1,12 +1,6 @@
-<!-- Command palette: full-text search across chats/annotations,
-rendered through the shared `Modal.svelte` shell. The page owns the
-palette object (open flag, query, hits, busy, cursor), element focus,
-and the search behaviors; this component owns the dialog markup, the
-hit list, and their surfaces (Svelte scoping binds the CSS to this
-markup). Field writes ride the shared object like the notices proxy
-(see Toasts.svelte). The box seating (`.search-palette`) lives in
-`Modal.svelte` with the other dialog chrome. -->
+<!-- The dialog owns DOM focus. The search controller owns the query and results. -->
 <script lang="ts">
+	import { onMount } from "svelte";
 	import { ui } from "$lib/ui.svelte";
 	// An expression: the quoted "phrase" can't sit in a quoted attribute.
 	const PLACEHOLDER = 'Search chats · "phrase" from:me in:notes';
@@ -17,33 +11,44 @@ markup). Field writes ride the shared object like the notices proxy
 	import Modal from "./Modal.svelte";
 	import SearchResults from "./SearchResults.svelte";
 
-	/** Page-owned search behaviors. */
 	export interface SearchPaletteActions {
-		query: () => void;
+		query: (text: string) => void;
+		hover: (cursor: number) => void;
 		close: () => void;
 		move: (delta: 1 | -1) => void;
 		enter: (hit: SearchHit) => void;
-		focusHit: (cursor: number) => void;
 	}
 
 	interface Props {
-		palette: PaletteState;
-		/** Search field (the page focuses it on open). */
-		inputEl?: HTMLInputElement | undefined;
-		/** Results list (the page scrolls hits into view). */
-		resultsEl?: HTMLElement | undefined;
+		palette: Readonly<PaletteState>;
 		actions: SearchPaletteActions;
 		/** Chat header text for grouped hits. */
 		chatTitle: (chatId: string) => string;
 	}
 
-	let {
-		palette,
-		inputEl = $bindable(undefined),
-		resultsEl = $bindable(undefined),
-		actions,
-		chatTitle
-	}: Props = $props();
+	let { palette, actions, chatTitle }: Props = $props();
+	let inputEl: HTMLInputElement;
+	let resultsEl: HTMLElement | undefined = $state();
+
+	onMount(() => {
+		const frame = requestAnimationFrame(() => inputEl.focus());
+		return () => cancelAnimationFrame(frame);
+	});
+
+	function focusHit() {
+		resultsEl
+			?.querySelectorAll<HTMLButtonElement>(".search-hit")
+			[palette.cursor]?.focus();
+	}
+
+	/** First Escape moves from the field to the highlighted hit.
+	 * Another Escape (or an empty result list) closes the dialog. */
+	export function focusResultsFromInput(): boolean {
+		if (document.activeElement !== inputEl || !palette.hits.length)
+			return false;
+		focusHit();
+		return true;
+	}
 
 	function inputKey(event: KeyboardEvent): void {
 		if (isImeKey(event)) return;
@@ -64,11 +69,11 @@ markup). Field writes ride the shared object like the notices proxy
 		if (event.key === "j" || event.key === "ArrowDown") {
 			event.preventDefault();
 			actions.move(1);
-			actions.focusHit(palette.cursor);
+			focusHit();
 		} else if (event.key === "k" || event.key === "ArrowUp") {
 			event.preventDefault();
 			actions.move(-1);
-			actions.focusHit(palette.cursor);
+			focusHit();
 		}
 	}
 
@@ -89,8 +94,8 @@ markup). Field writes ride the shared object like the notices proxy
 			type="search"
 			class="search-input"
 			bind:this={inputEl}
-			bind:value={palette.query}
-			oninput={actions.query}
+			value={palette.query}
+			oninput={(event) => actions.query(event.currentTarget.value)}
 			placeholder={ui(PLACEHOLDER)}
 			aria-label={ui("Search chats and annotations")}
 			inputmode="search"
@@ -115,9 +120,7 @@ markup). Field writes ride the shared object like the notices proxy
 		{chatTitle}
 		bind:resultsEl
 		onPick={actions.enter}
-		onHover={(n: number) => {
-			palette.cursor = n;
-		}}
+		onHover={actions.hover}
 		onHitKey={hitKey}
 	/>
 </Modal>
