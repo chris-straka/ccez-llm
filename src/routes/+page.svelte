@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createTextSizing } from "$lib/text-sizing";
 	import { idlePromptKey, promptKey, focusFilter } from "$lib/prompt-shortcuts";
 	import { chatCommand } from "$lib/chat-commands";
 	import { createSidebarList } from "$lib/sidebar-list.svelte";
@@ -128,12 +129,8 @@
 		activeThinkingId,
 		resolveTheme,
 		systemLocale,
-		CHAT_WIDTH_DEFAULT,
 		PROMPT_WIDTH_BASE_REM,
 		FONT_SCALE_MAX,
-		stepFontScale,
-		stepChatWidth,
-		stepPromptWidth,
 		MESSAGE_GAP_DEFAULT,
 		LINE_HEIGHT_DEFAULT,
 		effectiveChatWidth,
@@ -193,6 +190,7 @@
 		withBlankedKeys
 	} from "$lib/secrets";
 	import {
+		trimWarning,
 		canEditMessage,
 		rerunIndexFor,
 		toggleSingleAid
@@ -359,8 +357,7 @@
 		chromeChord,
 		keyFacts,
 		answerCardKeyAction,
-		quickLangIndex,
-		zoomNarrows
+		quickLangIndex
 	} from "$lib/keybindings";
 	import {
 		closestFromTarget,
@@ -2142,6 +2139,84 @@
 			(hasText || attachments.length > 0 || drafts.list.length > 0)
 	);
 
+	function toggleSidebarFromKeyboard() {
+		toggleSidebar();
+		if (!settings.sidebarCollapsed) sidebarList.focusActive();
+	}
+
+	function handlePanelKey(event: KeyboardEvent, inEditor: boolean): boolean {
+		const action = chromeChord({
+			...keyFacts(event),
+			inEditor,
+			hovered: hoveredIdx >= 0,
+			inField: isFieldTarget(event.target),
+			inShell: tauriBackendAvailable(),
+			hoverBadgeId: annotateMode.hoverBadgeId
+		});
+		if (!action) return false;
+		// Bookmark and undo chords keep their special browser propagation rules.
+		if (action === "undo-delete") {
+			if (undoMessageDelete()) consumeEvent(event);
+			return true;
+		}
+		if (action === "swallow" || action === "delete-badge") {
+			event.preventDefault();
+			if (action === "delete-badge" && annotateMode.hoverBadgeId !== null)
+				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
+			return true;
+		}
+		if (action === "quick-lang") {
+			const code = QUICK_LANG_CODES[quickLangIndex(event)];
+			if (!code) return false;
+			consumeEvent(event);
+			if (activeReplyCode === code) clearReplyLang();
+			else setReplyLang(code);
+			return true;
+		}
+		consumeEvent(event);
+		switch (action) {
+			case "toggle-sidebar":
+				toggleSidebarFromKeyboard();
+				break;
+			case "toggle-settings":
+				toggleSettingsPanel();
+				break;
+			case "dismiss-or-sidebar":
+				if (settingsOpen) {
+					settingsOpen = false;
+					enterEditMode();
+				} else toggleSidebarFromKeyboard();
+				break;
+			case "dismiss-or-settings":
+				if (!settings.sidebarCollapsed) {
+					settings.sidebarCollapsed = true;
+					persistSettings();
+					enterEditMode();
+				} else toggleSettingsPanel();
+				break;
+			case "shortcuts-toggle":
+				if (shortcutsOpen) shortcutsOpen = false;
+				else openShortcuts();
+				break;
+			case "step-chat-newer":
+			case "step-chat-older":
+				stepChat(action === "step-chat-newer" ? 1 : -1, false, true);
+				break;
+			case "zoom":
+			case "prompt-zoom":
+			case "prompt-width":
+				sizing.shortcut(action, event);
+				break;
+			case "delete-annotations": {
+				const target = chat.messages[hoveredIdx];
+				if (target) clearMessageAnnotations(target.id);
+				break;
+			}
+			default:
+				return action satisfies never;
+		}
+		return true;
+	}
 	function toggleSidebar(): void {
 		settings.sidebarCollapsed = !settings.sidebarCollapsed;
 		// One overlay at a time: the switcher yields to the list.
@@ -2512,71 +2587,16 @@
 	$effect(() => {
 		setSleepClaim(speakingId !== null || chatState.sending);
 	});
-	// No Cmd+scroll text zoom, deliberately: trackpad momentum keeps
-	// firing wheel events with Cmd held after the fingers lift, and
-	// WheelEvent exposes no finger-contact signal — every swipe ran
-	// away past its gesture. Cmd+= / Cmd+- (menu and chrome chords),
-	// pinch, and the sliders remain the zoom paths.
-	/** UI text scale in 10% steps (50–2000% everywhere). */
-	function adjustFontScale(delta: number, quiet = false): void {
-		const next = stepFontScale(settings.fontScale, delta);
-		if (next === settings.fontScale) return;
-		settings.fontScale = next;
-		persistSettings();
-		// Pinch zoom toasts once on release (see the touchend below),
-		// not per step — a held pinch would strobe the toast.
-		if (!quiet) flashToast(ui("Text size {0}%", Math.round(next * 100)));
-	}
-	/** Chat-column width in 2rem steps (desktop only — phones fix it
-	at 46rem). Shift siblings of the text-size chords, above. */
-	function adjustChatWidth(delta: number): void {
-		if (androidUI) return;
-		const current = settings.chatWidth ?? CHAT_WIDTH_DEFAULT;
-		const next = stepChatWidth(current, delta);
-		if (next === current) {
-			flashToast(ui("Chat width {0} rem (limit)", current));
-			return;
-		}
-		settings.chatWidth = next;
-		persistSettings();
-		flashToast(ui("Chat width {0} rem", next));
-	}
-	/** Prompt-only text size in 10% steps (50–2000%): ⌘[ / ⌘]
-	 * resizes the composer without touching message text. */
-	function adjustPromptScale(delta: number): void {
-		const current = settings.promptScale ?? 1;
-		const next = stepFontScale(current, delta);
-		if (next === current) {
-			flashToast(
-				ui("Prompt text size {0}% (limit)", Math.round(current * 100))
-			);
-			return;
-		}
-		settings.promptScale = next;
-		persistSettings();
-		flashToast(ui("Prompt text size {0}%", Math.round(next * 100)));
-	}
-	/** Prompt-only width in 2rem steps (desktop only — phones fill
-	 * the viewport): ⇧⌘[ / ⇧⌘] widens the composer, never the
-	 * column. */
-	function adjustPromptWidth(delta: number): void {
-		if (androidUI) return;
-		const cap = effectiveChatWidth(
-			androidUI,
-			settings.fontScale,
-			settings.chatWidth ?? CHAT_WIDTH_DEFAULT
-		);
-		const stored = settings.promptWidth ?? PROMPT_WIDTH_BASE_REM;
-		const current = Math.min(stored, cap);
-		const next = stepPromptWidth(stored, cap, delta);
-		if (next === current) {
-			flashToast(ui("Prompt width {0} rem (limit)", current));
-			return;
-		}
-		settings.promptWidth = next;
-		persistSettings();
-		flashToast(ui("Prompt width {0} rem", next));
-	}
+	const sizing = createTextSizing({
+		get settings() {
+			return settings;
+		},
+		get phone() {
+			return androidUI;
+		},
+		persist: persistSettings,
+		toast: flashToast
+	});
 
 	/** Pointer-down spot for click-off-to-close (select-drags must not count). */
 	let mainDown: { x: number; y: number } | null = null;
@@ -6538,8 +6558,7 @@
 					dropChat(chat.id);
 					editor?.focus();
 				} else if (action === "toggle-sidebar") {
-					toggleSidebar();
-					if (!settings.sidebarCollapsed) sidebarList.focusActive();
+					toggleSidebarFromKeyboard();
 				} else if (action === "next-chat") {
 					stepChat(1);
 				} else if (action === "prev-chat") {
@@ -6553,10 +6572,10 @@
 				} else if (action === "bigger-text") {
 					// The page's zoom while it has the keyboard, the app's text otherwise.
 					if (browser.open && browser.focused) browser.zoom(0.1);
-					else adjustFontScale(0.1);
+					else sizing.adjustFontScale(0.1);
 				} else if (action === "smaller-text") {
 					if (browser.open && browser.focused) browser.zoom(-0.1);
-					else adjustFontScale(-0.1);
+					else sizing.adjustFontScale(-0.1);
 				} else if (action.startsWith("browser-")) {
 					browserHost.menu(action);
 				}
@@ -6999,13 +7018,13 @@
 				break;
 			case "scale": {
 				const before = settings.fontScale;
-				adjustFontScale(action.step * 0.1, true);
+				sizing.adjustFontScale(action.step * 0.1, true);
 				if (settings.fontScale === before) buzzNo();
 				else buzzBeat("send");
 				break;
 			}
 			case "show-size":
-				flashToast(ui("Text size {0}%", Math.round(settings.fontScale * 100)));
+				sizing.showSize();
 				break;
 			case "delete-chat":
 				dropChat(chatState.activeChatId);
@@ -7025,6 +7044,384 @@
 		}
 	}
 
+	function restorePrompt() {
+		promptVisibility.restore();
+		// Focus only after the hidden composer is back in the layout.
+		void tick().then(() => enterEditMode());
+	}
+
+	function handleCommand(event: KeyboardEvent, inEditor: boolean): boolean {
+		const command = chatCommand({
+			...keyFacts(event),
+			inShell: tauriBackendAvailable(),
+			isMac,
+			altGraph: event.getModifierState("AltGraph"),
+			shortcutsOpen,
+			inEditor,
+			inEditable: isEditableTarget(event.target),
+			inField: isFieldTarget(event.target),
+			summon: isSummonHotkey(event),
+			hovered: hoveredIdx >= 0,
+			hoverBadgeId: annotateMode.hoverBadgeId
+		});
+		if (!command) return false;
+		if (command === "field-keeps") return true;
+		if (command === "delete-message" && !chat.messages[hoveredIdx])
+			return false;
+		consumeEvent(event);
+		switch (command) {
+			case "focus-filter":
+				focusFilter(shortcutInputEl);
+				break;
+			case "escape":
+				dismissEscape(inEditor);
+				break;
+			case "toggle-palette":
+				if (palette.open) closeSearch();
+				else searchPalette.open();
+				break;
+			case "toggle-fullscreen":
+				void toggleFullscreen();
+				break;
+			case "edit-newest": {
+				const newest = newestUserMessageIndex(chat.messages);
+				if (newest === null) buzzNo();
+				else editMessage(newest);
+				break;
+			}
+			case "find-toggle":
+				if (find.open) closeFind();
+				else openFind();
+				break;
+			case "hide-window":
+				void hideSummonWindow();
+				break;
+			case "toggle-pastes":
+				editor?.togglePastes();
+				break;
+			case "block-open":
+				break;
+			case "send":
+				onSubmit("send");
+				break;
+			case "provider-next":
+			case "provider-prev":
+				cycleProvider(command === "provider-next" ? 1 : -1);
+				break;
+			case "thinking-next":
+			case "thinking-prev":
+				cycleThinking(command === "thinking-next" ? 1 : -1);
+				break;
+			case "new-chat":
+				doNewChat();
+				break;
+			case "toggle-voice":
+				setVoiceEnabled(!voiceOn());
+				break;
+			case "toggle-annotation-lang":
+				settings.annotationAnswersInPassageLang =
+					!settings.annotationAnswersInPassageLang;
+				persistSettings();
+				flashToast(
+					settings.annotationAnswersInPassageLang
+						? "Annotation answers in the passage's language"
+						: "Annotation answers in English"
+				);
+
+				break;
+			case "capture-window":
+				void runCaptureFlow();
+				break;
+			case "set-capture-area":
+				void openAreaOverlay();
+				break;
+			case "delete-chat": {
+				// Delete the conversation on screen, including a sidebar preview.
+				const id = viewChat.id;
+				endPreview();
+				dropChat(id);
+				editor?.focus();
+				break;
+			}
+			case "delete-badge":
+				if (annotateMode.hoverBadgeId !== null)
+					annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
+				break;
+			case "delete-message":
+				removeMessage(hoveredIdx);
+				break;
+			default:
+				return command satisfies never;
+		}
+		return true;
+	}
+
+	function handleCardKey(event: KeyboardEvent, inEditor: boolean): boolean {
+		const answer = annotateMode.answerPop;
+		if (!answer || annotateMode.answerClosing) return false;
+		const action = answerCardKeyAction({
+			...keyFacts(event),
+			cardOpen: true,
+			inEditor,
+			inEditable: isEditableTarget(event.target),
+			inField: isFieldTarget(event.target)
+		});
+		if (!action) return false;
+		event.preventDefault();
+		if (action === "edit-answer") editOrangeAnnotation(answer.id);
+		else answerReplyRequest++;
+		return true;
+	}
+
+	/** Use the active conversation for edits. Read-only actions address
+	 * the displayed row, which can belong to a sidebar preview. */
+	function handleMessageKey(event: KeyboardEvent, inEditor: boolean): boolean {
+		const shortcut = messageShortcut(event, {
+			inEditor,
+			hoverBadgeId: annotateMode.hoverBadgeId,
+			hoveredIdx,
+			escDownAt: shortcutKeys.escapeAt,
+			pointer: lastPointer,
+			news: newsMode.news !== null
+		});
+		if (annotateShortcut(event, shortcut, annotateMode)) return true;
+		const msgAction = shortcut.action;
+
+		if (!msgAction) return false;
+		if (msgAction === "expand-selection") {
+			const quote = window.getSelection()?.toString() ?? "";
+			const ed = editor;
+			if (!quote.trim() || !ed) return true;
+			event.preventDefault();
+			annotateMode.selMenu = null;
+			window.getSelection()?.removeAllRanges();
+			composerFiles.setText(
+				expandDraft(ed.getText(), quote, expandAskFor(activeReplyCode))
+			);
+			enterEditMode();
+			void tick().then(() => editor?.caretToEnd());
+			return true;
+		}
+		if (msgAction === "pin-pinyin" || msgAction === "pin-furigana") {
+			const idx = centerMessageIndex();
+			const target = idx >= 0 ? viewChat.messages[idx] : undefined;
+			const want: LocalAid = msgAction === "pin-pinyin" ? "pinyin" : "furigana";
+			const toggle = target
+				? toggleSingleAid(
+						offeredLocalAids(aidDisplayText(target.content), activeReplyCode),
+						pinnedKinds(target.id),
+						want
+					)
+				: null;
+			if (target && toggle !== null) {
+				consumeEvent(event);
+				if (toggle === "unpin") unpinLocalAid(target, want);
+				else pinLocalAid(target, want);
+
+				return true;
+			}
+			return false;
+		}
+		if (msgAction === "exit-fullscreen") {
+			consumeEvent(event);
+			shortcutKeys.exit();
+			return true;
+		}
+		if (
+			msgAction === "speak-word" ||
+			msgAction === "speak-sentence" ||
+			msgAction === "speak-paragraph"
+		) {
+			consumeEvent(event);
+			if (lastHoverClient)
+				speakUnitAtPoint(
+					lastHoverClient.x,
+					lastHoverClient.y,
+					msgAction === "speak-word"
+						? "word"
+						: msgAction === "speak-sentence"
+							? "sentence"
+							: "paragraph"
+				);
+			else buzzNo();
+			return true;
+		}
+
+		const index = hoveredIdx;
+		const target = viewChat.messages[index];
+		switch (msgAction) {
+			case "fold-hovered": {
+				const row = chat.messages[index];
+				if (!row) return false;
+				event.preventDefault();
+				toggleFold(row.id);
+				break;
+			}
+			case "edit-hovered":
+				if (!canEditMessage(chat.messages, index)) return false;
+				event.preventDefault();
+				editMessage(index);
+				break;
+			case "rerun-hovered": {
+				const at = rerunIndexFor(
+					chat.messages,
+					index,
+					isSending(chatState, chat.id)
+				);
+				if (at === null) return false;
+				event.preventDefault();
+				rerunFrom(at);
+				break;
+			}
+			case "trim-hovered": {
+				const warning = trimWarning(chat.messages, index);
+				if (warning) {
+					flashToast(warning);
+					return true;
+				}
+				event.preventDefault();
+				void trimAbove(chat, index);
+				break;
+			}
+			case "cut-hovered":
+				event.preventDefault();
+				cutHoverMessage(index);
+				break;
+			case "delete-hovered":
+				event.preventDefault();
+				removeMessage(index);
+				break;
+			case "delete-badge":
+				if (annotateMode.hoverBadgeId === null) return false;
+				event.preventDefault();
+				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
+				break;
+			case "delete-annotations-hovered":
+				if (!target || !clearMessageAnnotations(target.id)) return false;
+				event.preventDefault();
+				break;
+			case "copy-hovered":
+				if (!target) return false;
+				consumeEvent(event);
+				copyText(target.content, target.role);
+				break;
+			case "branch-hovered":
+				if (!target) return false;
+				consumeEvent(event);
+				branchFrom(chatState, index);
+				break;
+			case "speak-hovered":
+				if (!target || !messageSpeakable(target)) return false;
+				consumeEvent(event);
+				if (messageSpeaking(target)) stopVoice();
+				else void speakReply(target);
+				break;
+			default:
+				return false;
+		}
+		return true;
+	}
+
+	function handleThreadKey(event: KeyboardEvent, inEditor: boolean): void {
+		const destination = threadScroll.handleKey(event, {
+			inEditor,
+			inSidebar: isSidebarTarget(event.target),
+			inScrollMode: focusMode === "scroll",
+			scrollFromPrompt,
+			phone: androidUI,
+			shortcutsOpen,
+			sheetOpen: dictManager.open || licensesView.open,
+			settingsOpen,
+			settingsEl,
+			searchOpen: palette.open,
+			inspectOpen: inspector.char !== null,
+			findOpen: find.open,
+			selectedIndex: selectedIdx,
+			hoveredIndex: hoveredIdx,
+			visibleCount: viewChat.messages.length,
+			newestIndex: chat.messages.length - 1
+		});
+		if (destination === "enter-scroll") scrollToViewCursor();
+		else if (destination === "enter-edit") enterEditMode();
+		else if (destination === "exit-scroll") exitScrollMode();
+		else if (destination) {
+			jumpTo(destination.index);
+			// jumpTo clamps the selection to the visible part of a trimmed chat.
+			if (destination.pulse) pulseLanded(selectedIdx);
+		}
+	}
+
+	/** Order matters. A focused editor, an answer card and a message can all
+	 * have bindings for the same key. A handler returns true only if it owns it. */
+	function onKey(event: KeyboardEvent): void {
+		// An open language menu owns letters, arrows, and Enter.
+		if (languageMenu.handleKey(event)) {
+			consumeEvent(event);
+			return;
+		}
+		if (reader) {
+			readerSession.handleKey(event);
+			return;
+		}
+		if (
+			handleListenShortcut(event, listenMode, {
+				chat,
+				hoveredIdx,
+				composerEmpty: !hasText,
+				blocked: shortcutsOpen || palette.open,
+				ask: restorePrompt
+			})
+		)
+			return;
+		if (promptVisibility.idle) {
+			const idle = idlePromptKey(event, {
+				shortcutsOpen,
+				searchOpen: palette.open,
+				inspectOpen: inspector.char !== null,
+				findOpen: find.open,
+				settingsOpen,
+				sidebarOpen: !settings.sidebarCollapsed
+			});
+			if (idle) {
+				event.preventDefault();
+				if (idle === "restore") restorePrompt();
+				return;
+			}
+		}
+		if (inspector.handleKey(event)) return;
+		const promptAction = promptKey(event, {
+			editing: editingMsgId !== null,
+			hasAttachments: attachments.length > 0,
+			text: composerText
+		});
+		if (promptAction) {
+			if (promptAction !== "field-keeps") event.preventDefault();
+			if (promptAction === "dismiss-composer") editor?.blur();
+			return;
+		}
+		shortcutKeys.noteEscape(event);
+
+		const inEditor = closestFromTarget(event.target, ".ta-input") !== null;
+		if (
+			handleCommand(event, inEditor) ||
+			handlePanelKey(event, inEditor) ||
+			handleCardKey(event, inEditor)
+		)
+			return;
+		// Shift+R over the open chat list reads a chat's title
+		// (hovered row, else the walked one) before message keys.
+		const speakChat = sidebarList.speakingRow(event, previewChatId);
+		if (speakChat) {
+			consumeEvent(event);
+			const title = chatTitle(speakChat);
+			void speakQuote(title, `chat-title:${speakChat.id}`, false, title);
+			return;
+		}
+
+		if (handleMessageKey(event, inEditor) || sidebarList.handleKey(event))
+			return;
+		handleThreadKey(event, inEditor);
+	}
 	onMount(() => {
 		const pageEvents = new AbortController();
 		languageMenu.watch(pageEvents.signal);
@@ -7600,566 +7997,6 @@
 			requestAnimationFrame(() => editor?.remeasure())
 		);
 
-		function restorePrompt() {
-			promptVisibility.restore();
-			// Focus only after the hidden composer is back in the layout.
-			void tick().then(() => enterEditMode());
-		}
-
-		function handleCommand(event: KeyboardEvent, inEditor: boolean): boolean {
-			const command = chatCommand({
-				...keyFacts(event),
-				inShell: tauriBackendAvailable(),
-				isMac,
-				altGraph: event.getModifierState("AltGraph"),
-				shortcutsOpen,
-				inEditor,
-				inEditable: isEditableTarget(event.target),
-				inField: isFieldTarget(event.target),
-				summon: isSummonHotkey(event),
-				hovered: hoveredIdx >= 0,
-				hoverBadgeId: annotateMode.hoverBadgeId
-			});
-			if (!command) return false;
-			if (command === "field-keeps") return true;
-			if (command === "delete-message" && !chat.messages[hoveredIdx])
-				return false;
-			consumeEvent(event);
-			switch (command) {
-				case "focus-filter":
-					focusFilter(shortcutInputEl);
-					break;
-				case "escape":
-					dismissEscape(inEditor);
-					break;
-				case "toggle-palette":
-					if (palette.open) closeSearch();
-					else searchPalette.open();
-					break;
-				case "toggle-fullscreen":
-					void toggleFullscreen();
-					break;
-				case "edit-newest": {
-					const newest = newestUserMessageIndex(chat.messages);
-					if (newest === null) buzzNo();
-					else editMessage(newest);
-					break;
-				}
-				case "find-toggle":
-					if (find.open) closeFind();
-					else openFind();
-					break;
-				case "hide-window":
-					void hideSummonWindow();
-					break;
-				case "toggle-pastes":
-					editor?.togglePastes();
-					break;
-				case "block-open":
-					break;
-				case "send":
-					onSubmit("send");
-					break;
-				case "provider-next":
-				case "provider-prev":
-					cycleProvider(command === "provider-next" ? 1 : -1);
-					break;
-				case "thinking-next":
-				case "thinking-prev":
-					cycleThinking(command === "thinking-next" ? 1 : -1);
-					break;
-				case "new-chat":
-					doNewChat();
-					break;
-				case "toggle-voice":
-					setVoiceEnabled(!voiceOn());
-					break;
-				case "toggle-annotation-lang":
-					settings.annotationAnswersInPassageLang =
-						!settings.annotationAnswersInPassageLang;
-					persistSettings();
-					flashToast(
-						settings.annotationAnswersInPassageLang
-							? "Annotation answers in the passage's language"
-							: "Annotation answers in English"
-					);
-
-					break;
-				case "capture-window":
-					void runCaptureFlow();
-					break;
-				case "set-capture-area":
-					void openAreaOverlay();
-					break;
-				case "delete-chat": {
-					// Delete the conversation on screen, including a sidebar preview.
-					const id = viewChat.id;
-					endPreview();
-					dropChat(id);
-					editor?.focus();
-					break;
-				}
-				case "delete-badge":
-					if (annotateMode.hoverBadgeId !== null)
-						annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-					break;
-				case "delete-message":
-					removeMessage(hoveredIdx);
-					break;
-				default:
-					return command satisfies never;
-			}
-			return true;
-		}
-		const onKey = (event: KeyboardEvent) => {
-			// An open language menu owns letters, arrows, and Enter.
-			if (languageMenu.handleKey(event)) {
-				consumeEvent(event);
-				return;
-			}
-			if (reader) {
-				readerSession.handleKey(event);
-				return;
-			}
-			if (
-				handleListenShortcut(event, listenMode, {
-					chat,
-					hoveredIdx,
-					composerEmpty: !hasText,
-					blocked: shortcutsOpen || palette.open,
-					ask: restorePrompt
-				})
-			)
-				return;
-			if (promptVisibility.idle) {
-				const idle = idlePromptKey(event, {
-					shortcutsOpen,
-					searchOpen: palette.open,
-					inspectOpen: inspector.char !== null,
-					findOpen: find.open,
-					settingsOpen,
-					sidebarOpen: !settings.sidebarCollapsed
-				});
-				if (idle) {
-					event.preventDefault();
-					if (idle === "restore") restorePrompt();
-					return;
-				}
-			}
-			if (inspector.handleKey(event)) return;
-			const promptAction = promptKey(event, {
-				editing: editingMsgId !== null,
-				hasAttachments: attachments.length > 0,
-				text: composerText
-			});
-			if (promptAction) {
-				if (promptAction !== "field-keeps") event.preventDefault();
-				if (promptAction === "dismiss-composer") editor?.blur();
-				return;
-			}
-			shortcutKeys.noteEscape(event);
-			const inEditor = closestFromTarget(event.target, ".ta-input");
-			if (handleCommand(event, inEditor !== null)) return;
-
-			// One snapshot for the sidebar/settings/zoom cluster (see
-			// chromeChord): same token across spellings, bodies stay
-			// here as `if (chrome === ...)` chains, never a switch.
-			const chrome = chromeChord({
-				...keyFacts(event),
-				inEditor: inEditor !== null,
-				hovered: hoveredIdx >= 0,
-				inField: isFieldTarget(event.target),
-				// Browser preview has tab switching on these chords;
-				// only the shell owns them.
-				inShell: tauriBackendAvailable(),
-				hoverBadgeId: annotateMode.hoverBadgeId
-			});
-			if (chrome === "toggle-sidebar") {
-				// ⇧⌘[ and ⌘B: physical key codes for the shifted
-				// brackets (layout-dependent `key` values), plain key
-				// for ⌘B. Opening the list lands on the active chat.
-				consumeEvent(event);
-				toggleSidebar();
-				if (!settings.sidebarCollapsed) sidebarList.focusActive();
-				return;
-			}
-			if (chrome === "toggle-settings") {
-				// ⇧⌘], ⌘., ⌘, (the macOS Settings shortcut), and ⇧⌘,
-				// (Shift turns the comma key into "<" on US layouts, so
-				// both spellings count).
-				consumeEvent(event);
-				toggleSettingsPanel();
-				return;
-			}
-			if (chrome === "dismiss-or-sidebar") {
-				// ⇧⌘H with settings open closes them and lands in the
-				// prompt; otherwise it mirrors ⌘B for the chat list.
-				consumeEvent(event);
-				if (settingsOpen) {
-					settingsOpen = false;
-					enterEditMode();
-					return;
-				}
-				toggleSidebar();
-				if (!settings.sidebarCollapsed) sidebarList.focusActive();
-				return;
-			}
-			if (chrome === "dismiss-or-settings") {
-				// ⇧⌘L with the chat list open closes it and lands in
-				// the prompt; otherwise it mirrors ⌘, for settings.
-				consumeEvent(event);
-				if (!settings.sidebarCollapsed) {
-					settings.sidebarCollapsed = true;
-					persistSettings();
-					enterEditMode();
-					return;
-				}
-				toggleSettingsPanel();
-				return;
-			}
-			if (chrome === "shortcuts-toggle") {
-				// ⇧⌘/ (the "?" chord) toggles the shortcuts modal.
-				consumeEvent(event);
-				if (shortcutsOpen) shortcutsOpen = false;
-				else openShortcuts();
-				return;
-			}
-			if (chrome === "step-chat-newer" || chrome === "step-chat-older") {
-				// ⇧⌘J steps down (newer chat, minting one past the
-				// newest end); ⇧⌘K steps up (older) — with ⌘↑ / ⌘↓
-				// as shell aliases (same tokens). Works
-				// sidebar-closed. Plain steps never take focus:
-				// stepping is navigation — but a minted chat lands
-				// in the prompt, ready to type.
-				consumeEvent(event);
-				stepChat(chrome === "step-chat-newer" ? 1 : -1, false, true);
-				return;
-			}
-			if (chrome === "zoom") {
-				// ⌘+ / ⌘- scales the whole UI (the app's own zoom — the
-				// shell has no browser-chrome zoom to fall back on). With Shift
-				// held the same chords widen/narrow the chat column instead.
-				consumeEvent(event);
-				const narrow = zoomNarrows(event);
-				if (event.shiftKey) adjustChatWidth(narrow ? -2 : 2);
-				else adjustFontScale(narrow ? -0.1 : 0.1);
-				return;
-			}
-			if (chrome === "prompt-zoom") {
-				// ⌘[ / ⌘] resizes the prompt's text only (never the
-				// messages): [ shrinks, ] grows. Shell only — the
-				// browser keeps the chords for history.
-				consumeEvent(event);
-				adjustPromptScale(event.code === "BracketLeft" ? -0.1 : 0.1);
-				return;
-			}
-			if (chrome === "prompt-width") {
-				// ⇧⌘[ / ⇧⌘] widens/narrows the prompt only (never the
-				// column): [ narrows, ] widens. Shell only — the
-				// browser keeps the chords for tab switching.
-				consumeEvent(event);
-				adjustPromptWidth(event.code === "BracketLeft" ? -2 : 2);
-				return;
-			}
-			if (chrome === "quick-lang") {
-				// ⌘1…⌘0 toggles the priority language in flag order —
-				// pressing the active one's key clears it again. The
-				// body checks the code exists first.
-				const code = QUICK_LANG_CODES[quickLangIndex(event)];
-				if (code) {
-					consumeEvent(event);
-					if (activeReplyCode === code) clearReplyLang();
-					else setReplyLang(code);
-					return;
-				}
-			}
-			if (chrome === "delete-badge" && annotateMode.hoverBadgeId !== null) {
-				// Cmd+D over a hovered badge drops its annotation,
-				// never the message underneath (same path as bare
-				// Delete on the badge).
-				event.preventDefault();
-				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-				return;
-			}
-			if (chrome === "delete-annotations") {
-				// Cmd+D over a message clears its annotations
-				// (Shift+Delete's path); one with none keeps the key
-				// dead, never a bookmark.
-				const target = chat.messages[hoveredIdx];
-				if (target) clearMessageAnnotations(target.id);
-				consumeEvent(event);
-				return;
-			}
-			if (chrome === "swallow") {
-				// Cmd+D with no note in reach: nothing, not the
-				// browser's bookmark.
-				event.preventDefault();
-				return;
-			}
-			if (chrome === "undo-delete") {
-				// ⌘Z outside fields: deleted messages come back. With
-				// nothing deleted the key passes through untouched.
-				if (undoMessageDelete()) consumeEvent(event);
-				return;
-			}
-			// E with an answer card open rewords its annotation (the
-			// card is the topmost layer, so it wins over hovered-row
-			// E below; typing in any field keeps the key).
-			const cardEdit = answerCardKeyAction({
-				...keyFacts(event),
-				cardOpen:
-					annotateMode.answerPop !== null && !annotateMode.answerClosing,
-				inField: isFieldTarget(event.target),
-				inEditor: inEditor !== null,
-				inEditable: isEditableTarget(event.target)
-			});
-			if (cardEdit === "edit-answer" && annotateMode.answerPop) {
-				event.preventDefault();
-				editOrangeAnnotation(annotateMode.answerPop.id);
-				return;
-			}
-			if (cardEdit === "reply" && annotateMode.answerPop) {
-				event.preventDefault();
-				answerReplyRequest++;
-				return;
-			}
-			// Shift+R over the open chat list reads a chat's title
-			// (hovered row, else the walked one) before message keys.
-			const speakChat = sidebarList.speakingRow(event, previewChatId);
-			if (speakChat) {
-				consumeEvent(event);
-				const title = chatTitle(speakChat);
-				void speakQuote(title, `chat-title:${speakChat.id}`, false, title);
-				return;
-			}
-			const shortcut = messageShortcut(event, {
-				inEditor: inEditor !== null,
-				hoverBadgeId: annotateMode.hoverBadgeId,
-				hoveredIdx,
-				escDownAt: shortcutKeys.escapeAt,
-				pointer: lastPointer,
-				news: newsMode.news !== null
-			});
-			if (annotateShortcut(event, shortcut, annotateMode)) return;
-			const msgAction = shortcut.action;
-			if (msgAction === "expand-selection") {
-				// Select, then C: a new message of his asking for more on
-				// that part, quoted, in the chat's language, focused so
-				// Enter sends it as is.
-				const quote = window.getSelection()?.toString() ?? "";
-				const ed = editor;
-				if (!quote.trim() || !ed) return;
-				event.preventDefault();
-				annotateMode.selMenu = null;
-				window.getSelection()?.removeAllRanges();
-				composerFiles.setText(
-					expandDraft(ed.getText(), quote, expandAskFor(activeReplyCode))
-				);
-				enterEditMode();
-				void tick().then(() => editor?.caretToEnd());
-				return;
-			}
-			if (msgAction === "pin-pinyin" || msgAction === "pin-furigana") {
-				// M pins pinyin, N pins furigana on the message in the
-				// middle of the screen (toggle — a second press lifts it).
-				// Kinds the center message doesn't offer stay off. The
-				// token names the kind, so the body never re-reads the key.
-				const idx = centerMessageIndex();
-				const target = idx >= 0 ? viewChat.messages[idx] : undefined;
-				const want: LocalAid =
-					msgAction === "pin-pinyin" ? "pinyin" : "furigana";
-				const toggle = target
-					? toggleSingleAid(
-							offeredLocalAids(aidDisplayText(target.content), activeReplyCode),
-							pinnedKinds(target.id),
-							want
-						)
-					: null;
-				if (target && toggle !== null) {
-					consumeEvent(event);
-					if (toggle === "unpin") unpinLocalAid(target, want);
-					else pinLocalAid(target, want);
-					return;
-				}
-			}
-			if (msgAction === "exit-fullscreen") {
-				consumeEvent(event);
-				shortcutKeys.exit();
-				return;
-			}
-			if (msgAction === "fold-hovered") {
-				// F folds/unfolds the hovered message. The prompt owns
-				// keystrokes inside it, so typing "f" there is untouched.
-				const target = chat.messages[hoveredIdx];
-				if (target) {
-					event.preventDefault();
-					toggleFold(target.id);
-					return;
-				}
-			}
-			if (msgAction === "edit-hovered") {
-				// E pulls the hovered own message into the composer for
-				// editing — same ownership rule as F, own messages only.
-				if (canEditMessage(chat.messages, hoveredIdx)) {
-					event.preventDefault();
-					editMessage(hoveredIdx);
-					return;
-				}
-			}
-			if (msgAction === "rerun-hovered") {
-				// R reruns the hovered turn: your message resends, a reply
-				// regenerates from the message it answered.
-				const at = rerunIndexFor(
-					chat.messages,
-					hoveredIdx,
-					isSending(chatState, chat.id)
-				);
-				if (at !== null) {
-					event.preventDefault();
-					rerunFrom(at);
-					return;
-				}
-			}
-			if (msgAction === "trim-hovered") {
-				// T trims everything above the hovered assistant message:
-				// the prefix hides behind a marker and folds into the
-				// rolling summary (assistant messages only — the point
-				// stays on screen as the new head).
-				const target = chat.messages[hoveredIdx];
-				if (!target || target.role !== "assistant") {
-					flashToast("Hover an assistant message to trim above it.");
-					return;
-				}
-				if (hoveredIdx <= 0) {
-					flashToast("Nothing above to trim.");
-					return;
-				}
-				event.preventDefault();
-				void trimAbove(chat, hoveredIdx);
-				return;
-			}
-			if (msgAction === "cut-hovered") {
-				// X cuts the hovered message (copies, then deletes): Shift+D
-				// below deletes without touching the clipboard.
-				// An in-place code edit owns its keystrokes — X types x.
-				event.preventDefault();
-				cutHoverMessage(hoveredIdx);
-				return;
-			}
-			if (msgAction === "delete-hovered") {
-				// Shift+D drops the hovered message and copies nothing
-				// (X is the cut key). Bare Delete never deletes — too easy
-				// to hit while reading. Physical code, so any layout's D
-				// works. Buttons and links keep their own keys.
-				event.preventDefault();
-				removeMessage(hoveredIdx);
-				return;
-			}
-			if (msgAction === "delete-badge" && annotateMode.hoverBadgeId !== null) {
-				// Bare Delete/Backspace on a hovered badge drops its
-				// annotation (no modifier needed — the tiny target is
-				// the authorization). Unknown ids (deleted mid-flight)
-				// no-op inside annotateMode.removeAnnotation.
-				event.preventDefault();
-				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-				return;
-			}
-			if (msgAction === "delete-annotations-hovered") {
-				// Shift+Delete/Backspace clears every annotation on the
-				// hovered message in one go (answered or still on the
-				// wire); a message with none keeps the key dead.
-				const target = viewChat.messages[hoveredIdx];
-				if (target && clearMessageAnnotations(target.id)) {
-					event.preventDefault();
-					return;
-				}
-			}
-			if (msgAction === "copy-hovered") {
-				// C copies the hovered message as plain text (the row
-				// button's own path, toast included) — only with nothing
-				// selected, so a live selection keeps its keys.
-				const target = viewChat.messages[hoveredIdx];
-				if (target) {
-					consumeEvent(event);
-					copyText(target.content, target.role);
-					return;
-				}
-			}
-			if (msgAction === "branch-hovered") {
-				// Shift+C branches from the hovered message, same as its
-				// row button.
-				const target = viewChat.messages[hoveredIdx];
-				if (target) {
-					consumeEvent(event);
-					branchFrom(chatState, hoveredIdx);
-					return;
-				}
-			}
-			if (msgAction === "speak-hovered") {
-				// Shift+R reads the hovered message aloud (Stop when it is
-				// the one playing) — the row button's toggle, gated the
-				// same way, so languageless text stays silent.
-				const target = viewChat.messages[hoveredIdx];
-				if (target && messageSpeakable(target)) {
-					consumeEvent(event);
-					if (messageSpeaking(target)) stopVoice();
-					else void speakReply(target);
-					return;
-				}
-			}
-			if (
-				msgAction === "speak-word" ||
-				msgAction === "speak-sentence" ||
-				msgAction === "speak-paragraph"
-			) {
-				// Shift+W/S/P read the word, sentence, paragraph under
-				// the mouse point (off-text points buzz, like the menu's
-				// empty-tap path). No point yet (keyboard-only so far)
-				// buzzes too — there is nothing to resolve.
-				consumeEvent(event);
-				if (!lastHoverClient) {
-					buzzNo();
-					return;
-				}
-				speakUnitAtPoint(
-					lastHoverClient.x,
-					lastHoverClient.y,
-					msgAction === "speak-word"
-						? "word"
-						: msgAction === "speak-sentence"
-							? "sentence"
-							: "paragraph"
-				);
-				return;
-			}
-			if (sidebarList.handleKey(event)) return;
-			const destination = threadScroll.handleKey(event, {
-				inEditor: inEditor !== null,
-				inSidebar: isSidebarTarget(event.target),
-				inScrollMode: focusMode === "scroll",
-				scrollFromPrompt,
-				phone: androidUI,
-				shortcutsOpen,
-				sheetOpen: dictManager.open || licensesView.open,
-				settingsOpen,
-				settingsEl,
-				searchOpen: palette.open,
-				inspectOpen: inspector.char !== null,
-				findOpen: find.open,
-				selectedIndex: selectedIdx,
-				hoveredIndex: hoveredIdx,
-				visibleCount: viewChat.messages.length,
-				newestIndex: chat.messages.length - 1
-			});
-			if (destination === "enter-scroll") scrollToViewCursor();
-			else if (destination === "enter-edit") enterEditMode();
-			else if (destination === "exit-scroll") exitScrollMode();
-			else if (destination) {
-				jumpTo(destination.index);
-				// jumpTo clamps the selection to the visible part of a trimmed chat.
-				if (destination.pulse) pulseLanded(selectedIdx);
-			}
-		};
 		// Badge press switches the edit box directly (A → B in one
 		// click). Mousedown with preventDefault runs before the open
 		// textarea's blur-save can fire, so the current pop saves and

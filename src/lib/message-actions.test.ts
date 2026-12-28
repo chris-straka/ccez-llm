@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rerunIndexFor } from "./message-actions";
+import { rerunIndexFor, trimWarning } from "./message-actions";
 
 describe("rerunIndexFor", () => {
 	const messages = [
@@ -18,4 +18,14 @@ describe("rerunIndexFor", () => {
 		expect(rerunIndexFor(messages, 9, false)).toBeNull();
 		expect(rerunIndexFor([{ role: "assistant" }], 0, false)).toBeNull();
 	});
+});
+
+it("distinguishes a missing trim target from a reply with nothing above it", () => {
+	const rows = [{ role: "assistant" }, { role: "user" }, { role: "assistant" }];
+	expect(trimWarning(rows, -1)).toBe(
+		"Hover an assistant message to trim above it."
+	);
+	expect(trimWarning(rows, 1)).toBe(trimWarning(rows, -1));
+	expect(trimWarning(rows, 0)).toBe("Nothing above to trim.");
+	expect(trimWarning(rows, 2)).toBeNull();
 });

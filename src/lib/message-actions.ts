@@ -1,12 +1,4 @@
-/**
- * Pure message-hotkey effects for the page-level keydown handler.
- *
- * Target lookups, pin storage, and every state mutation stay in
- * +page.svelte: only the toggle math and the ownership gates move
- * here, so each trigger rule is unit-tested without a component.
- * Bodies chain `if` on the results — never a switch — so a body
- * whose target is gone keeps falling through like the handler did.
- */
+/** Decisions shared by hovered-message shortcuts and the action row. */
 import type { LocalAid } from "./reading";
 
 /**
@@ -49,5 +41,17 @@ export function rerunIndexFor(
 	for (let i = hoveredIdx; i >= 0; i--) {
 		if (messages[i]?.role === "user") return i;
 	}
+	return null;
+}
+
+/** A trim requires a reply and at least one message above it. Returning
+ * the reason lets keyboard users distinguish an empty trim from a miss. */
+export function trimWarning(
+	messages: readonly { role: string }[],
+	index: number
+): string | null {
+	if (messages[index]?.role !== "assistant")
+		return "Hover an assistant message to trim above it.";
+	if (index <= 0) return "Nothing above to trim.";
 	return null;
 }
