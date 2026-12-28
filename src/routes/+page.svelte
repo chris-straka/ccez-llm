@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createPointerSpeech, quoteSpeechKey } from "$lib/pointer-speech";
 	import { createImageInput } from "$lib/image-input.svelte";
 	import { createSettingsPersistence } from "$lib/settings-persistence.svelte";
 	import { watchBackgroundUpdates } from "$lib/background-updates";
@@ -54,12 +55,7 @@
 	import { createComposerLayout } from "$lib/composer-layout";
 	import { createPromptVisibility } from "$lib/prompt-visibility.svelte";
 	import { createReadingPanels } from "$lib/reading-panels.svelte";
-	import {
-		cjkWordRangeAtPoint,
-		hoverWordRange,
-		selectionHitsPoint,
-		wordUnderCursor
-	} from "$lib/word-at-point";
+	import { hoverWordRange } from "$lib/word-at-point";
 	// The chat workspace connects UI events to storage and platform services.
 	// Follow a reply through chat.ts and native-turns.svelte.ts, or a word
 	// lookup through annotate-mode.svelte.ts and reading.ts. Both flows
@@ -193,7 +189,7 @@
 	import ShortcutsModal from "$lib/components/ShortcutsModal.svelte";
 	import SearchPalette from "$lib/components/SearchPalette.svelte";
 	import InspectOverlay from "$lib/components/InspectOverlay.svelte";
-	import { hanjaReading, panelVoice } from "$lib/hanja";
+	import { hanjaReading } from "$lib/hanja";
 	import { escapeHtml } from "$lib/render-math";
 	import AnnPop from "$lib/components/AnnPop.svelte";
 	import AnnAnswer from "$lib/components/AnnAnswer.svelte";
@@ -250,13 +246,11 @@
 		unansweredAnnotations,
 		type Annotation,
 		type AnnotationId,
-		type AnnotationMark,
-		type StoryAnchor
+		type AnnotationMark
 	} from "$lib/annotations";
 	import { repeatInksByMessage, type RepeatInk } from "$lib/ann-repeats";
 	import { resolveSentRefTarget } from "$lib/quote-match";
 	import { commitRefsEdit, planClearSentRefs } from "$lib/annotation-block";
-	import { pressExpandedSelection } from "$lib/sel-geometry";
 	import {
 		loadDraftAnnotations,
 		saveDraftAnnotations
@@ -294,11 +288,7 @@
 	} from "$lib/news";
 	import { AnnotateMode } from "$lib/annotate-mode.svelte";
 	import { isHanChar, shouldShowInspect } from "$lib/inspect";
-	import {
-		joinSlicesWithBlocks,
-		scopeSlices,
-		scopePlainText
-	} from "$lib/selTint";
+	import { scopePlainText } from "$lib/selTint";
 	import { frontendPingOnDone } from "$lib/turns";
 	import { updateRouteFor } from "$lib/updates";
 	import { NativeTurns } from "$lib/native-turns.svelte";
@@ -336,9 +326,6 @@
 		aidDisplayText,
 		offeredLocalAids,
 		preferredLocalAid,
-		sentenceBounds,
-		paragraphBounds,
-		extractWordAt,
 		hanOverlayLangFor,
 		runModelAid,
 		aidTargetLines,
@@ -412,7 +399,6 @@
 	import {
 		setSpeechRate,
 		setSpeechVolume,
-		speechText,
 		latinFallback,
 		speechAttemptable,
 		appendDictation,
@@ -1200,7 +1186,7 @@
 			});
 			void speakQuote(
 				kana ?? menu.quote,
-				selSpeakKey(menu),
+				quoteSpeechKey(menu),
 				true,
 				menu.context
 			);
@@ -1221,7 +1207,7 @@
 					escapeHtml(hanja)
 				);
 			selectionMenu.liftAboveReadings();
-			void speakQuote(hanja, selSpeakKey(menu), true, menu.context, "ko-KR");
+			void speakQuote(hanja, quoteSpeechKey(menu), true, menu.context, "ko-KR");
 			return;
 		}
 		if (menu.messageId) {
@@ -1231,7 +1217,7 @@
 					selectionMenu.liftAboveReadings();
 				});
 		}
-		void speakQuote(menu.quote, selSpeakKey(menu), true, menu.context);
+		void speakQuote(menu.quote, quoteSpeechKey(menu), true, menu.context);
 	}
 	/** Copy the exact headline selection, including punctuation and
 	partial words. Only annotations expand to whole words. */
@@ -1526,8 +1512,8 @@
 			if (listenMode.playing) return;
 			void speakQuote(quote, key, keepMenu, context);
 		},
-		selSpeakKey: (sel) => selSpeakKey(sel),
-		annSpeakKey: (ann) => annSpeakKey(ann),
+		selSpeakKey: quoteSpeechKey,
+		annSpeakKey: quoteSpeechKey,
 		quoteOffers: (quoted) => readingPanels.language(quoted) !== null,
 		readingsFor: (quoted, pin) => {
 			void readingPanels.show(quoted, pin);
@@ -4019,87 +4005,29 @@
 		setVoiceEnabled(!voiceOn());
 	}
 
-	/**
-	 * Speak the word/sentence/paragraph under a window point (the
-	 * Shift+W/S/P chords): the point resolves to a text node, the
-	 * node's article to its message, and the slice walk to the offset
-	 * in the rendered text — bounds come from the visible words, so
-	 * washes and speech agree. The paragraph routes the voice (a
-	 * kanji word alone would read Chinese inside Japanese text).
-	 * Off-text points buzz denial; languageless messages stay silent
-	 * like the Shift+R path.
-	 */
-	function speakUnitAtPoint(
-		clientX: number,
-		clientY: number,
-		unit: "word" | "sentence" | "paragraph"
-	): void {
-		let range: Range | null = null;
-		try {
-			if (typeof document.caretRangeFromPoint === "function")
-				range = document.caretRangeFromPoint(clientX, clientY);
-		} catch {
-			range = null;
-		}
-		const node = range?.startContainer ?? null;
-		const holder =
-			node instanceof Text
-				? (node.parentElement?.closest(".rendered") ?? null)
-				: null;
-		const article = holder?.closest('article[id^="msg-"]') ?? null;
-		const msg =
-			article && holder
-				? viewChat.messages[Number(article.id.slice(4))]
-				: undefined;
-		if (!msg || !holder || !messageSpeakable(msg)) return;
-		const slices = scopeSlices(holder);
-		const hit = slices.find((s) => s.node === node);
-		if (!hit || !node) {
-			buzzNo();
-			return;
-		}
-		// Block-aware flatten: a blank line separates rendered
-		// blocks so paragraph/sentence speech stops at the visible
-		// paragraph instead of fusing adjacent blocks.
-		const { full, at } = joinSlicesWithBlocks(
-			slices,
-			holder,
-			hit,
-			range?.startOffset ?? 0
-		);
-		const [paraStart, paraEnd] = paragraphBounds(full, at);
-		const paragraph = full.slice(paraStart, paraEnd);
-		let quote: string;
-		if (unit === "word") quote = extractWordAt(full, at);
-		else if (unit === "sentence") {
-			const [s, e] = sentenceBounds(full, at);
-			quote = full.slice(s, e);
-		} else quote = paragraph;
-		if (!quote.trim()) {
-			buzzNo();
-			return;
-		}
-		// Reader on: read from this sentence to the end of the message.
-		if (settings.readerMode !== "off") {
-			void readerSession.open(full, at);
-			return;
-		}
-		void speakQuote(quote, msg.id, false, paragraph);
-	}
-
-	/** Speech ownership key for a selection: the message id, or
-	 * the story link for headline picks (opaque either way). */
-	function selSpeakKey(sel: {
-		messageId: ChatMsgId | null;
-		story?: StoryAnchor;
-	}): string {
-		return sel.messageId ?? `story:${sel.story?.link ?? ""}`;
-	}
-
-	/** Same key for a filed annotation (message ids stay bare). */
-	function annSpeakKey(ann: Pick<Annotation, "messageId" | "story">): string {
-		return ann.messageId ?? `story:${ann.story?.link ?? ""}`;
-	}
+	const pointerSpeech = createPointerSpeech({
+		get phone() {
+			return androidUI;
+		},
+		get readerEnabled() {
+			return settings.readerMode !== "off";
+		},
+		get messages() {
+			return chat.messages;
+		},
+		get visibleMessages() {
+			return viewChat.messages;
+		},
+		get answer() {
+			return drafts.list.find((a) => a.id === annotateMode.answerPop?.id);
+		},
+		mode: annotateMode,
+		readings: readingPanels,
+		voice: readAloud,
+		openReader: (text, offset) => void readerSession.open(text, offset),
+		markTouch: selectionEvents.markTouch,
+		deny: buzzNo
+	});
 
 	const microphone = createMicrophone({
 		language: () => latinFallback(settings.voiceLang),
@@ -6050,7 +5978,7 @@
 		) {
 			consumeEvent(event);
 			if (lastHoverClient)
-				speakUnitAtPoint(
+				pointerSpeech.speakUnitAtPoint(
 					lastHoverClient.x,
 					lastHoverClient.y,
 					msgAction === "speak-word"
@@ -6672,260 +6600,6 @@
 		const noteHoverPoint = (event: MouseEvent): void => {
 			lastHoverClient = { x: event.clientX, y: event.clientY };
 		};
-		// Desktop right-click reads aloud (the selection, else the word
-		// under the cursor; open space reads nothing. A second
-		// right-click restarts it, never stops it) AND opens the
-		// native menu: no preventDefault here, so Copy stays
-		// available beside speech.
-		// (Android long-press never starts audio — it summons the menu.)
-		/**
-		 * Right-click in an answer card reads the word under the
-		 * cursor. The card explains a foreign word in the user's own
-		 * language, so the voice follows the word, not its sentence:
-		 * card pieces carry their language, and a word the annotated
-		 * message also holds reads in that message's voice (tâche
-		 * inside an English note); anything else reads in its own
-		 * sentence's.
-		 */
-		function speakAnswerWord(event: MouseEvent, answerBody: Element): void {
-			const word = wordUnderCursor(event, answerBody);
-			if (!word) return;
-			const ann = drafts.list.find((a) => a.id === annotateMode.answerPop?.id);
-			if (!ann) return;
-			const key = annSpeakKey(ann);
-			const at = event.target instanceof Element ? event.target : answerBody;
-			const tagged = at.closest("[lang]");
-			const cardLang =
-				tagged && answerBody.contains(tagged)
-					? tagged.getAttribute("lang")
-					: null;
-			if (cardLang) {
-				void speakQuote(word, key, false, word, cardLang);
-				return;
-			}
-			const msg = ann.messageId
-				? chat.messages.find((m) => m.id === ann.messageId)
-				: undefined;
-			const source = msg ? speechText(msg.content) : ann.quote;
-			if (sentenceForQuote(source, word) !== null) {
-				void speakQuote(word, key, false, source);
-				return;
-			}
-			const block = at.closest("p, li") ?? answerBody;
-			void speakQuote(word, key, false, block.textContent ?? word);
-		}
-		const onContextMenu = (event: MouseEvent) => {
-			const target = event.target instanceof Element ? event.target : null;
-			// The native menu never appears on desktop: right-click
-			// belongs to the app (speech, folds), never the webview.
-			// preventDefault suppresses only the native menu — every
-			// branch below still runs. Editable fields keep theirs
-			// (spellcheck, copy/paste), and phones keep the long-press
-			// native callout on purpose (see below).
-			if (!androidUI && !isFieldTarget(event.target)) event.preventDefault();
-			// Android long-press fires contextmenu mid-hold, before
-			// touchend: summon the menu off the live selection and
-			// consume the event, so the native callout never appears
-			// beside ours. The selection (and its handles) stay live
-			// for handle-dragging; the lift below drops the highlight
-			// once the quote is stored.
-			if (
-				androidUI &&
-				target?.closest(".messages .rendered, .news-card-title")
-			) {
-				event.preventDefault();
-				if (annotateMode.currentQuote()) {
-					annotateMode.placeSelMenu(event.clientX, event.clientY);
-					selectionEvents.markTouch();
-				}
-				return;
-			}
-			if (androidUI) return;
-			const answerBody = target?.closest(".ann-answer-body");
-			if (answerBody) {
-				if (!target?.closest("button, input, textarea, a"))
-					speakAnswerWord(event, answerBody);
-				return;
-			}
-			const body = target?.closest(".messages .rendered, .news-card-title");
-			if (!body) return;
-			// Code comes before the control check below on purpose: the
-			// copy icon is a button, but a code block (body or folded
-			// label) toggles its fold here, never speech. Headless
-			// chrome has no fold bar, so the wrapper toggles directly;
-			// the copy and Run icons stay silent via the control check.
-			const codeBlock = closestFromTarget(event.target, ".ccez-code");
-			if (
-				codeBlock &&
-				body.contains(codeBlock) &&
-				!target?.closest("[data-code-copy], [data-code-run]")
-			) {
-				// Right-click toggles the fold (a left click on the
-				// folded label opens it back up).
-				if (codeBlock.dataset.folded === "1")
-					codeBlock.removeAttribute("data-folded");
-				else codeBlock.dataset.folded = "1";
-				return;
-			}
-			// Display math folds the same way. Inline math has no
-			// body chrome, so it falls through to speech below.
-			const mathWrap = closestFromTarget(event.target, "[data-math-index]");
-			if (
-				mathWrap &&
-				body.contains(mathWrap) &&
-				mathWrap.classList.contains("ccez-math") &&
-				!target?.closest(".ccez-math-copy, .ccez-math-tex")
-			) {
-				if (mathWrap.dataset.folded === "1")
-					mathWrap.removeAttribute("data-folded");
-				else mathWrap.dataset.folded = "1";
-				return;
-			}
-			// Controls and links inside messages stay silent — except
-			// a headline pick, which reads like a message quote (a
-			// bare card press falls through to the card menu below).
-			if (target?.closest("button, input, textarea, a, summary")) {
-				const pick = annotateMode.currentQuote();
-				if (!pick?.story) return;
-			}
-			// Highlighted text wins — but only when the click lands
-			// inside it (same per-quote language as the sel-menu
-			// button). A live selection the click missed is the
-			// engine's right-mousedown neighbor pick (see
-			// selectionHitsPoint), never the user's, so the word
-			// under the cursor beats it; open space with no word
-			// keeps the old highlight read. When the highlight
-			// contains Han it also shows readings for just the
-			// highlight — pinyin in Chinese text, furigana in
-			// Japanese (per-kanji runs, so mixed selections like
-			// 咲き誇り map back) — speech always runs; the panel is
-			// a silent extra. Like Inspect, a lone Han char reads
-			// its locale from the surrounding sentence.
-			const quoted = annotateMode.currentQuote();
-			// A press that grew the highlight (a right-button
-			// micro-drag extends the old range instead of replacing
-			// it) is a fresh point pick, not a click inside a
-			// deliberate selection: the point-anchored word below
-			// wins over the expanded span.
-			const expanded =
-				quoted !== null &&
-				pressExpandedSelection(pointerSelection.downText, quoted.quote);
-			const clickInSelection =
-				quoted !== null &&
-				!expanded &&
-				selectionHitsPoint(event.clientX, event.clientY);
-			const article = body.closest('article[id^="msg-"]');
-			const msg = article
-				? chat.messages[Number(article.id.slice(4))]
-				: undefined;
-			// Reader on: the click opens the big-word reader from the
-			// sentence under the cursor (speakUnitAtPoint routes it).
-			if (msg && !clickInSelection && settings.readerMode !== "off") {
-				speakUnitAtPoint(event.clientX, event.clientY, "sentence");
-				return;
-			}
-			if (msg && !clickInSelection) {
-				const word = wordUnderCursor(event, body);
-				if (word) {
-					// Repoint the wash onto the clicked word so the
-					// highlight always matches the audio: WebKit's
-					// mousedown pick uses its own breaker (and Chromium
-					// leaves nothing), so only the point-anchored CJK
-					// range is trustworthy — other scripts keep the
-					// engine's pick when it exists, else no wash at
-					// all. Programmatic ranges summon no menu (the
-					// selectionchange watcher stands down with none
-					// open), and speech stays on the instant word path.
-					const wordRange = cjkWordRangeAtPoint(event.clientX, event.clientY);
-					try {
-						const live = window.getSelection();
-						if (wordRange) {
-							live?.removeAllRanges();
-							live?.addRange(wordRange);
-						} else if (quoted) {
-							live?.removeAllRanges();
-						}
-					} catch {
-						// A disturbed selection keeps its wash; speech
-						// still follows the point.
-					}
-					// The repoint leaves a live highlight on the clicked
-					// word: show its readings like the quoted branch
-					// would below — a second right-click reads like the
-					// first, panel and voice included. Japanese kanji
-					// and hanja wait for the reading the panel shows
-					// (露 in 露軍 is ろ, never the bare word's つゆ);
-					// everything else speaks at once.
-					const fresh = annotateMode.currentQuote();
-					const panel = fresh?.messageId ? readingPanels.language(fresh) : null;
-					const waits =
-						fresh !== null &&
-						fresh.quote === word &&
-						(panel === "ja" ||
-							(panel === "ko" && [...word].some((ch) => isHanChar(ch))));
-					if (!waits)
-						void speakQuote(word, msg.id, false, speechText(msg.content));
-					if (fresh?.messageId) {
-						const reading = readingPanels.show({
-							...fresh,
-							messageId: fresh.messageId
-						});
-						if (waits)
-							void reading.then((kana) =>
-								speakQuote(
-									kana ?? word,
-									msg.id,
-									false,
-									speechText(msg.content),
-									panelVoice(panel)
-								)
-							);
-					}
-					return;
-				}
-			}
-			if (quoted) {
-				// 咲き誇り map back) — speech always runs; the panel is
-				// a silent extra. Like Inspect, a lone Han char reads
-				// its locale from the surrounding sentence. Speech
-				// waits for the sentence-correct kana: the raw kanji
-				// would read with default guesses.
-				void (async () => {
-					// Headlines skip readings (message-DOM panels have
-					// nothing to place on) but still read aloud.
-					const kana = quoted.messageId
-						? await readingPanels.show({
-								...quoted,
-								messageId: quoted.messageId
-							})
-						: null;
-					// A pinyin panel reads Mandarin and a Korean one
-					// Korean, whatever script the rest of the paragraph
-					// is in.
-					const panel = quoted.messageId
-						? readingPanels.language(quoted)
-						: null;
-					void speakQuote(
-						kana ?? quoted.quote,
-						selSpeakKey(quoted),
-						false,
-						quoted.context,
-						panelVoice(panel, quoted.quote)
-					);
-				})();
-				return;
-			}
-			// No (matching) selection: a word under the cursor reads just
-			// that word (same per-quote path as a selection); open
-			// message space reads nothing — not a listen moment, so no
-			// read starts.
-			if (!msg) return;
-			const word = wordUnderCursor(event, body);
-			if (word) {
-				void speakQuote(word, msg.id, false, speechText(msg.content));
-				return;
-			}
-		};
 		const onBlur = () => {
 			threadScroll.keys.stop();
 			// A drag released off-window never sees mouseup: drop the
@@ -7084,7 +6758,11 @@
 		window.addEventListener("dblclick", pointerSelection.onDoubleClick, {
 			signal
 		});
-		window.addEventListener("contextmenu", onContextMenu, capture);
+		window.addEventListener(
+			"contextmenu",
+			(event) => pointerSpeech.contextMenu(event, pointerSelection.downText),
+			capture
+		);
 		return () => {
 			pageEvents.abort();
 			promptGlide?.detach();
