@@ -712,6 +712,25 @@ export function parseSettings(raw: string): AppSettings {
 	});
 }
 
+/** Read before autosave populates missing settings on an older phone. */
+export function hasSavedPromptTimeout(
+	store?: Pick<KeyValueStore, "getItem">
+): boolean {
+	try {
+		const backend = store ?? browserStore();
+		if (!backend) return false;
+		const raw =
+			backend.getItem(STORAGE_KEY) ?? backend.getItem(LEGACY_STORAGE_KEY);
+		return (
+			!!raw &&
+			typeof (JSON.parse(raw) as { promptIdleSec?: unknown }).promptIdleSec ===
+				"number"
+		);
+	} catch {
+		return false;
+	}
+}
+
 export function loadSettings(store?: KeyValueStore): AppSettings {
 	const backend = store ?? browserStore() ?? memoryStore;
 	const raw =

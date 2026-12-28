@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createComposerLayout } from "$lib/composer-layout";
+	import { createPromptVisibility } from "$lib/prompt-visibility.svelte";
 	import { createReadingPanels } from "$lib/reading-panels.svelte";
 	import {
 		cjkWordRangeAtPoint,
@@ -87,6 +89,7 @@
 	} from "$lib/chatSwitch";
 	import {
 		loadSettings,
+		hasSavedPromptTimeout,
 		saveSettings,
 		createSettingsSaver,
 		activeThinkingSupport,
@@ -463,14 +466,11 @@
 		isInspectFieldTarget,
 		isChatRowTarget,
 		isInteractiveTarget,
-		isMathTarget,
 		isPromptEditorTarget,
 		isPromptTarget,
-		isComposerSurfaceTarget,
 		isScrollEnterOwnedTarget,
 		isSidebarTarget,
 		isSpaceInteractiveTarget,
-		isTapOverlayTarget,
 		mouseupKeepsSelection,
 		isAnnotationUiTarget,
 		middleDragGesture,
@@ -531,12 +531,6 @@
 		placeAnnCard,
 		type NoteAnchor
 	} from "$lib/annPop";
-	import {
-		idleTapAction,
-		shouldHideForAlways,
-		shouldParkForNews,
-		shouldIdleHide
-	} from "$lib/idle";
 	import {
 		submitAction,
 		sendAction,
@@ -624,16 +618,13 @@
 		settlePin
 	} from "$lib/viewportReflow";
 	import {
-		isPromptIdle,
-		PROMPT_PRESS_GRACE_MS,
 		stageOwnedByOverlay,
 		pointInRect,
 		sendHoldAction,
 		columnBounds,
 		gutterSide,
 		rowWorkRunning,
-		messageActionsTapAllowed,
-		promptParkedFor
+		messageActionsTapAllowed
 	} from "$lib/chrome";
 	import {
 		setSpeechRate,
@@ -1418,15 +1409,6 @@
 	 * window and the send is silently eaten.
 	 */
 	let sendGuardUntil = 0;
-	/**
-	 * Last pointerdown inside the composer (any button, field, or floor),
-	 * as a timestamp. WebKit (the Tauri shell) doesn't move focus to
-	 * buttons on press, so the editor blurs to nowhere (relatedTarget
-	 * null) instead of onto the button — see onFocusOutIdle, which
-	 * reads this to tell a still-in-flight control press from a real
-	 * departure. Plain timestamp, never state: no render may hinge on it.
-	 */
-	let promptPressAt = 0;
 	const readingPanels = createReadingPanels({
 		currentQuote: () => annotateMode.currentQuote(),
 		messages: () => chat.messages,
@@ -1477,7 +1459,7 @@
 							android: androidUI,
 							selectionLive: (window.getSelection()?.toString() ?? "") !== "",
 							hover: annotateMode.selMenuHover,
-							lastInputAt,
+							lastInputAt: promptVisibility.lastInputAt,
 							now: Date.now(),
 							idleMs: SEL_MENU_IDLE_MS
 						}) === "rearm"
@@ -2157,9 +2139,9 @@
 		getStorage: () => localStorage,
 		isPhone: () => androidUI,
 		parkPrompt: () => {
-			promptIdle = true;
+			promptVisibility.park();
 		},
-		restorePrompt: () => restorePrompt(),
+		restorePrompt: () => promptVisibility.restore(),
 		requestSend: () => {
 			void doSend();
 		}
@@ -3133,299 +3115,43 @@
 		else openSettingsPanel();
 	}
 
-	/**
-	 * Whether the user picked their own idle timeout: captured once at
-	 * startup, before the autosave effect can backfill defaults into
-	 * storage (any settings change persists the whole object, so a
-	 * later read cannot tell default from deliberate). Phones default
-	 * to never hiding until the user chooses a timeout.
-	 * (Mirrors the private storage key in settings.ts.)
-	 */
-	const idleTimeoutCustomized: boolean = (() => {
-		try {
-			const raw =
-				window.localStorage.getItem("ccez-llm-settings-v1") ??
-				window.localStorage.getItem("ccez-studio-settings-v1");
-			if (!raw) return false;
-			return (
-				typeof (JSON.parse(raw) as { promptIdleSec?: unknown })
-					.promptIdleSec === "number"
-			);
-		} catch {
-			return false;
-		}
-	})();
-	/**
-	 * Idle-hide for the main prompt: any mouse, keyboard, touch, or
-	 * wheel input stamps lastInputAt (delaying the hide); a 500ms
-	 * ticker hides it (a short settle-down plus fade) once the
-	 * effective timeout elapses with no input. The prompt is a
-	 * floating card over a full-bleed column, so hiding and restoring
-	 * move no messages and clip no text.
-	 * Restoring is keys-only on desktop: only the i / Enter / Space
-	 * keys (see promptIdleKeyAction, wired at the top of onKey) bring the
-	 * prompt back — clicks never summon it, so selecting,
-	 * double-clicking, and dismissing highlights leave it hidden.
-	 * Phones keep tap-to-summon (no keyboard for i). Pointer travel,
-	 * wheel, control clicks, and other keys merely re-arm the timer.
-	 * The timeout and mobile reads subscribe the effect, so a
-	 * settings change or the phone detection landing re-arms the
-	 * ticker. An empty chat never hides; every other thread obeys
-	 * the timeout however short (summoning stays one keypress away).
-	 */
-	let lastInputAt = $state(Date.now());
-	/**
-	 * Boot parks hidden under always-hide when the synchronously loaded
-	 * chat already has messages: starting visible would flash the
-	 * composer for a frame before the late-seed effect hides it
-	 * (async loads keep today's hide-on-arrival).
-	 */
-	let bootParked =
-		bootSettings.promptIdleSec === PROMPT_IDLE_ALWAYS &&
-		(activeChat(chatState)?.messages.length ?? 0) > 0;
-	let promptIdle = $state(bootParked);
-	/** Any activity delays the hide; restoring is allowlisted below. */
-	function stampInput(): void {
-		lastInputAt = Date.now();
-	}
-	/** Allowlisted restore: show the hidden prompt again. */
-	function restorePrompt(): void {
-		stampInput();
-		promptIdle = false;
-	}
-	/**
-	 * Parked composer: idle-hidden OR a sidebar owns the stage (chats
-	 * list or settings). Parking is visual only — promptIdle keeps its
-	 * own state, so closing the sidebar returns exactly the prior
-	 * idle state instead of summoning a hidden prompt.
-	 */
-	function promptParked(): boolean {
-		// Phones never park for drawers: the chats list and settings
-		// are overlays above the composer (z 55+ over 30), so hiding
-		// it under them only slid the thread and flickered the card.
-		// Only a real idle timeout parks. Desktop keeps drawer parking.
-		return promptParkedFor(
-			androidUI,
-			promptIdle,
-			settingsOpen,
-			settings.sidebarCollapsed
-		);
-	}
-	/**
-	 * Always-hide park: hide unless focus is (or is heading) inside
-	 * the composer, with the same empty-chat guard as the timed path.
-	 * Takes the focus destination explicitly because during focusout
-	 * the active element is already gone (relatedTarget reads where
-	 * focus is heading; null when it leaves the window).
-	 */
-	function hideForAlways(next: EventTarget | null): void {
-		// Phones never park: no summon gesture exists there, so a
-		// parked composer strands with no way back.
-		if (androidUI) return;
-		if (
-			shouldParkForNews({
-				newsOpen: newsMode.news !== null,
-				phone: androidUI,
-				inPrompt: isPromptTarget(next),
-				hasText
-			})
-		) {
-			promptIdle = true;
-			return;
-		}
-		if (
-			!shouldHideForAlways({
-				alwaysMode: settings.promptIdleSec === PROMPT_IDLE_ALWAYS,
-				inPrompt: isPromptTarget(next),
-				emptyChat: viewChat.messages.length === 0
-			})
-		)
-			return;
-		promptIdle = true;
-	}
-	/**
-	 * Idle-prompt key decisions live in `promptIdleKeyAction`
-	 * (`src/lib/keybindings.ts`): bare i / Enter / Space restore the
-	 * hidden prompt, blind keystrokes into the hidden composer die
-	 * silently (typing blind would strand text in an invisible box
-	 * and drop focus when the hidden subtree restyles). Anything with
-	 * a modifier (copy/paste/undo chords), IME, and control keys
-	 * (Tab, arrows, Escape) keeps its behavior; other keys merely
-	 * re-arm the hide timer via the stamp listener.
-	 */
+	// Check before the first autosave can fill in the default timeout.
+	const idleTimeoutCustomized = hasSavedPromptTimeout();
+	const promptVisibility = createPromptVisibility({
+		initiallyIdle:
+			bootSettings.promptIdleSec === PROMPT_IDLE_ALWAYS &&
+			(activeChat(chatState)?.messages.length ?? 0) > 0,
+		get settings() {
+			return settings;
+		},
+		get settingsOpen() {
+			return settingsOpen;
+		},
+		get phone() {
+			return androidUI;
+		},
+		get ios() {
+			return iosUI;
+		},
+		get newsOpen() {
+			return newsMode.news !== null;
+		},
+		get hasText() {
+			return hasText;
+		},
+		get messageCount() {
+			return viewChat.messages.length;
+		},
+		focusFloor: focusPromptFloor
+	});
+
 	$effect(() => {
-		const setting = settings.promptIdleSec;
-		// Phones never idle-hide (see the mount migration above): the
-		// prompt is a permanent fixture, like other chat apps.
-		const idleSec = !androidUI ? setting : 0;
-		const on = (): void => stampInput();
+		const stopIdle = promptVisibility.listen();
 		// A pointer press is a distinct gesture from the filing Enter,
 		// so it ends the anti-double-send window (see sendGuardUntil).
 		const onDown = (): void => {
 			sendGuardUntil = 0;
 		};
-		// Press point for the drag-vs-click read in onIdleClick: a
-		// press that traveled is a selection drag, never a restore.
-		// idleDownControl remembers a press that STARTED on a control:
-		// a mid-press re-render (toast, Shiki) can swap the node under
-		// the cursor, retargeting the click to an ancestor — the press
-		// is still a control press, never a restore.
-		let idleDown: { x: number; y: number } | null = null;
-		let idleDownControl = false;
-		// Whether the prompt was visible when the press started: a press
-		// that begins visible is the dismissing gesture (its blur hides),
-		// so its click must not restore — only a press that starts
-		// hidden summons.
-		let idleDownVisible = false;
-		let idleDownHadSel = false;
-		const onIdleDown = (event: PointerEvent): void => {
-			const downTarget = event.target instanceof Element ? event.target : null;
-			if (event.button === 0) {
-				// Stamp composer presses for onFocusOutIdle's WebKit
-				// guard (see promptPressAt): a press on the composer
-				// whose focusout lands nowhere is still in flight. A
-				// press anywhere else clears it: that focusout is the
-				// user leaving, so it hides.
-				const onComposer = isComposerSurfaceTarget(downTarget);
-				promptPressAt = onComposer ? Date.now() : 0;
-				// WebKit leaves focus on the page after a composer
-				// button press, so a later press elsewhere gets no
-				// focusout at all: under always-hide, that press is
-				// the departure.
-				if (
-					!onComposer &&
-					settings.promptIdleSec === PROMPT_IDLE_ALWAYS &&
-					!promptIdle &&
-					!isPromptTarget(document.activeElement)
-				)
-					hideForAlways(downTarget);
-			}
-			idleDown =
-				event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
-			// Summonable only from a fully shown prompt: a press that
-			// starts idle-hidden OR sidebar-parked (e.g. the click that
-			// dismisses a sidebar) never restores on its click.
-			idleDownVisible = event.button === 0 && !promptParked();
-			// A press that starts on a live highlight is its dismissal —
-			// the click that clears it must not summon the prompt.
-			idleDownHadSel =
-				event.button === 0 && (window.getSelection()?.toString() ?? "") !== "";
-			idleDownControl = event.button === 0 && isClickControlTarget(downTarget);
-		};
-		/**
-		 * Desktop clicks never restore the hidden prompt — summoning
-		 * is keys-only (bare i / Enter / Space) — so selecting,
-		 * double-clicking, and dismissing text never flash it. iOS
-		 * keeps tap-to-summon (no keyboard to press i on); Android
-		 * has no summon gesture, so phones never park at all and
-		 * taps keep native behavior everywhere. The visible floor
-		 * tap stays for all: with the prompt already up, tapping
-		 * its floor lands the caret.
-		 */
-		const onIdleClick = (event: MouseEvent): void => {
-			const target = event.target instanceof Element ? event.target : null;
-			if (!promptIdle) {
-				// Visible already: a tap on the prompt floor itself still
-				// lands the caret (an unfocused-but-visible composer is
-				// routine in always-hide mode). Controls keep their guard
-				// inside focusPromptFloor; everywhere else ignores clicks.
-				if (target?.closest(".prompt")) focusPromptFloor(event);
-				return;
-			}
-			// Hidden on desktop: no click summons, full stop. Only
-			// iOS tap-summons from here (Android never parks).
-			if (!androidUI || !iosUI) return;
-			if (event.button !== 0) return;
-			const down = idleDown;
-			const downControl = idleDownControl;
-			const downVisible = idleDownVisible;
-			const downHadSel = idleDownHadSel;
-			idleDown = null;
-			idleDownControl = false;
-			idleDownVisible = false;
-			idleDownHadSel = false;
-			// Press-guard order lives in idleTapAction: a press that
-			// traveled is a selection drag; a press that started on a
-			// control, a live highlight, or while visible is their
-			// dismissal, never a summon.
-			const tap = idleTapAction({
-				downControl,
-				downVisible,
-				downHadSel,
-				traveled:
-					down !== null &&
-					Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6,
-				inMath: isMathTarget(target),
-				inClickControl: isClickControlTarget(target),
-				inOverlay: isTapOverlayTarget(target)
-			});
-			if (tap === null) return;
-			restorePrompt();
-			// Controls act where they land, never summon (see the
-			// press guard above); an overlay owns focus, so a summon
-			// behind one restores without landing.
-			if (tap === "summon-quiet") return;
-			// Same deferred landing as the key path: the composer is
-			// only focusable once the visibility flip flushes.
-			const floorEvent = event;
-			void tick().then(() => focusPromptFloor(floorEvent));
-		};
-		/**
-		 * Always-hide mode (slider bottom tick): the prompt is visible
-		 * exactly while the composer holds focus. Focus landing in the
-		 * composer restores; focus leaving it hides (see hideForAlways
-		 * at component scope).
-		 */
-		const onFocusInIdle = (event: FocusEvent): void => {
-			if (
-				settings.promptIdleSec !== PROMPT_IDLE_ALWAYS &&
-				newsMode.news === null
-			)
-				return;
-			if (!closestFromTarget(event.target, ".prompt .ta-input")) return;
-			restorePrompt();
-		};
-		const onFocusOutIdle = (event: FocusEvent): void => {
-			// A press that started inside the composer is still in
-			// flight when its focusout lands with nowhere to go
-			// (null/body): WebKit never focuses the button being
-			// pressed, so this fires where Chromium reports the button
-			// itself. Parking here would hide the composer and eat the
-			// press's click behind pointer-events:none — the button
-			// (or pill review toggle) never runs. Skip the hide; the
-			// next press off the composer hides it (onIdleDown), so an
-			// over-skip self-heals.
-			// A focusout from a detaching or freshly inert node
-			// (sidebar collapse inerting its focused row, modal
-			// teardown) is removal, not intent to leave: hiding on it
-			// strands keyboard flows that already called enterEditMode.
-			// Click-away and tab-out targets stay attached and outside
-			// inert roots, so those hides are untouched. Chromium fires
-			// a removal's focusout while the node is still attached, in
-			// the middle of Svelte's DOM update (where a state write
-			// throws), so the decision waits a microtask: by then a
-			// removed node reads detached.
-			const target = event.target;
-			const next: EventTarget | null = event.relatedTarget ?? null;
-			if (
-				(next === null || next === document.body) &&
-				Date.now() - promptPressAt < PROMPT_PRESS_GRACE_MS
-			) {
-				return;
-			}
-			queueMicrotask(() => {
-				if (target instanceof Element) {
-					if (!document.contains(target)) return;
-					if (target.closest("[inert]")) return;
-				}
-				hideForAlways(next);
-			});
-		};
-		window.addEventListener("pointermove", on, { passive: true });
-		window.addEventListener("focusin", onFocusInIdle);
-		window.addEventListener("focusout", onFocusOutIdle);
-		window.addEventListener("pointerdown", on, { passive: true });
-		window.addEventListener("pointerdown", onIdleDown, { passive: true });
 		window.addEventListener("pointerdown", onDown);
 		// Find-bar outside dismiss: any press outside the bar closes it.
 		// Prompt-summon safety is structural on desktop (clicks never
@@ -3480,32 +3206,13 @@
 			cancelMessageEdit();
 		};
 		window.addEventListener("pointerdown", onEditOutside, { capture: true });
-		window.addEventListener("keydown", on);
-		window.addEventListener("wheel", on, { passive: true });
-		window.addEventListener("touchstart", on, { passive: true });
-		window.addEventListener("click", onIdleClick);
 		window.addEventListener("offline", handleOffline);
 		window.addEventListener("online", handleOnline);
 		// Boot already offline (plane, dead wifi): park on Gemma now
 		// instead of showing a dead cloud provider.
 		if (typeof navigator !== "undefined" && !navigator.onLine) handleOffline();
-		const timer = window.setInterval(() => {
-			if (!isPromptIdle(lastInputAt, Date.now(), idleSec)) return;
-			if (
-				!shouldIdleHide({
-					emptyChat: viewChat.messages.length === 0,
-					alreadyIdle: promptIdle
-				})
-			)
-				return;
-			promptIdle = true;
-		}, 500);
 		return () => {
-			window.removeEventListener("pointermove", on);
-			window.removeEventListener("focusin", onFocusInIdle);
-			window.removeEventListener("focusout", onFocusOutIdle);
-			window.removeEventListener("pointerdown", on);
-			window.removeEventListener("pointerdown", onIdleDown);
+			stopIdle();
 			window.removeEventListener("pointerdown", onDown);
 			window.removeEventListener("pointerdown", onFindOutside);
 			window.removeEventListener("pointerdown", onRefsOutside, {
@@ -3517,136 +3224,30 @@
 			window.removeEventListener("pointerdown", onEditOutside, {
 				capture: true
 			});
-			window.removeEventListener("keydown", on);
-			window.removeEventListener("wheel", on);
-			window.removeEventListener("touchstart", on);
-			window.removeEventListener("click", onIdleClick);
 			window.removeEventListener("offline", handleOffline);
 			window.removeEventListener("online", handleOnline);
-			window.clearInterval(timer);
 		};
 	});
-	/**
-	 * Late seeds re-evaluate the always-hide park: the mount pass can
-	 * run before the chat loads (an empty guard skips the hide), so
-	 * message arrival parks an unfocused composer instead of leaving
-	 * it stranded visible. The mirror case: arriving at an empty
-	 * chat with the flag set (parked on a previous thread) clears it,
-	 * or the composer stays stranded hidden where it must compose.
-	 */
-	$effect(() => {
-		void viewChat.messages.length;
-		if (!previewing && viewChat.messages.length === 0) {
-			promptIdle = false;
-			return;
+	$effect(() => promptVisibility.syncChat(previewing));
+
+	const composerLayout = createComposerLayout({
+		get emptyChat() {
+			return viewChat.messages.length === 0 && newsMode.news === null;
+		},
+		get welcome() {
+			return desktopWelcome;
+		},
+		get phone() {
+			return androidUI;
+		},
+		get holding() {
+			return viewport.holding;
 		}
-		hideForAlways(document.activeElement);
 	});
-	/**
-	 * Tail clearance for the floating composer: in-scroller padding
-	 * keeps the last line above the card in every scroll position (a
-	 * static guess can't track a growing draft, scroll-padding only
-	 * steers programmatic scrolls), while the thread runs full-height
-	 * behind the frosted card so mid-thread text bleeds through.
-	 * Main-level padding covers only the in-flow attachment strip,
-	 * preview, and error, which live outside the scroller. The extra
-	 * 54px also clears short last messages' badges, which float
-	 * above their quote and would otherwise park under the card,
-	 * unclickable. The reserve NEVER collapses while parked:
-	 * collapsing reclaimed the room but the summon then covered the
-	 * tail (or yanked it upward on re-stick) — both read as the
-	 * composer hiding text. Composes with the Android safe-area
-	 * inset instead of clobbering it.
-	 */
-	// Last applied tail clearance in px (-1 until the first sync, and
-	// component-scoped so effect re-runs never reset the edge: only
-	// genuine GROWTH (a lengthening draft) re-sticks, so boot, park,
-	// summon, and scroll restores keep whatever position they landed.
-	let lastClearPx = -1;
-	// Last written reserve values: the observer watches the card and
-	// the box it writes to, so an unconditional write on every fire
-	// feeds its own notifications (the "ResizeObserver loop" console
-	// error). Identical values write nothing — the loop starves.
-	let lastBoxPad = "";
-	let lastMainPad = "";
-	let lastSbw = "";
 	$effect(() => {
-		// Tracked so an inline error re-runs the reserve (it renders
-		// outside the observed card). The attachment strip rides inside
-		// the card, so the ResizeObserver already sees it.
+		// Inline errors sit outside the card observed by ResizeObserver.
 		void notices.inline.message;
-		const card = promptEl?.closest<HTMLElement>(".prompt") ?? null;
-		const box = scrollBox;
-		const mainEl = box?.closest<HTMLElement>("main") ?? null;
-		if (!card || !box || !mainEl) return;
-		const sync = (): void => {
-			const cardH = Math.ceil(card.getBoundingClientRect().height);
-			const clearPx = cardH + 54;
-			// Thread clearance lives INSIDE the scroller: the thread
-			// runs full-height behind the solid card, and the tail
-			// still lands above it at the bottom. Empty chats keep
-			// none: no tail to protect, hero owns the space — except
-			// news mode, whose card list is a tail like any thread.
-			const emptyChat =
-				viewChat.messages.length === 0 && newsMode.news === null;
-			const boxPad = emptyChat ? "0px" : `${clearPx}px`;
-			if (boxPad !== lastBoxPad) {
-				box.style.paddingBottom = boxPad;
-				lastBoxPad = boxPad;
-			}
-			// The error stays in main flow after the scroller:
-			// main-level padding lifts it above the card while
-			// rendered.
-			// The desktop welcome field is in flow and reserves its own height.
-			const chromeOpen =
-				mainEl.querySelector(":scope > .attach-error") !== null;
-			const mainPad =
-				!desktopWelcome && (emptyChat || chromeOpen)
-					? `calc(${clearPx}px + env(safe-area-inset-bottom, 0px))`
-					: `env(safe-area-inset-bottom, 0px)`;
-			if (mainPad !== lastMainPad) {
-				mainEl.style.paddingBottom = mainPad;
-				lastMainPad = mainPad;
-			}
-			// Scrollbar gutter the messages reserve (classic thin bar,
-			// zero with overlay scrollbars): the floating card centers in
-			// the full column, so it rides this much right of the
-			// articles without compensation (see --sbw on .prompt). Set
-			// on main, not the card.
-			const sbw = `${Math.max(0, box.offsetWidth - box.clientWidth)}px`;
-			if (sbw !== lastSbw) {
-				mainEl.style.setProperty("--sbw", sbw);
-				lastSbw = sbw;
-			}
-			// A lengthening draft grows the reserve under the card:
-			// when stuck to the bottom, re-stick past it or the tail
-			// slides under the solid card as you type. Stuckness reads
-			// off the live gap, discounted by this growth: the stick
-			// flag goes stale when no scroll event ever fired (fresh
-			// load parked at the top), and trusting it yanks a
-			// mid-thread reader to the end on the first keystroke. Park,
-			// summon, and restores never change the reserve, so they
-			// never move the thread; touch holds never move either;
-			// phones keep their bottom-anchored card.
-			if (
-				!androidUI &&
-				lastClearPx >= 0 &&
-				clearPx > lastClearPx &&
-				!viewport.holding &&
-				box.scrollHeight - box.scrollTop - box.clientHeight <=
-					STICK_PX + (clearPx - lastClearPx)
-			) {
-				box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
-			}
-			if (clearPx !== lastClearPx)
-				mainEl.style.setProperty("--tail-clear", `${clearPx}px`);
-			lastClearPx = clearPx;
-		};
-		sync();
-		const ro = new ResizeObserver(sync);
-		ro.observe(card);
-		ro.observe(box);
-		return () => ro.disconnect();
+		return composerLayout.observe(promptEl, scrollBox);
 	});
 	/**
 	 * Parking drops the caret: a sidebar opening with focus still
@@ -3657,10 +3258,10 @@
 	$effect(() => {
 		// Phones keep the composer mounted under open drawers, but an
 		// open drawer still drops the caret (typing behind the panel,
-		// keyboard over the drawer). Desktop blurs via promptParked.
+		// keyboard over the drawer). Desktop blurs when parked.
 		const drawerOpen =
 			androidUI && (settingsOpen || !settings.sidebarCollapsed);
-		if (!promptParked() && !drawerOpen) return;
+		if (!promptVisibility.parked && !drawerOpen) return;
 		const active = document.activeElement;
 		if (active instanceof HTMLElement && active.closest(".prompt"))
 			editor?.blur();
@@ -3930,7 +3531,7 @@
 		// flushes async, so land after the tick — a sync focus would
 		// hit the still-parked composer and no-op.
 		if (isClickControlTarget(event.target)) return;
-		if (promptIdle) return;
+		if (promptVisibility.idle) return;
 		// Phones never land the caret on dismiss: the tap means "back
 		// to the chat", and focusing pops the keyboard over it. Desktop
 		// keeps the caret landing for keyboard users.
@@ -4299,7 +3900,7 @@
 		settingsOpen = false;
 		persistSettings();
 		if (!androidUI) enterEditMode();
-		else restorePrompt();
+		else promptVisibility.restore();
 		// Every caller is an explicit user action (button, menu,
 		// deep link, chord) — never the auto-mint — so this never
 		// fires uninvited.
@@ -8714,7 +8315,7 @@
 		focusMode = "edit";
 		// A fresh editing context always shows the prompt: a minted
 		// chat (or any landing here) must never inherit a hidden bar.
-		restorePrompt();
+		promptVisibility.restore();
 		// Where focus sat on entry (a settings panel, a toolbar
 		// button) is not "moved since": the retries below must land
 		// past it, or a parked composer never takes the caret.
@@ -8735,7 +8336,7 @@
 				// after it: focusing a re-hidden composer restores it
 				// via focusin, undoing the dismiss (or un-idling under
 				// a summon key, which then types instead of summoning).
-				if (promptIdle) return;
+				if (promptVisibility.idle) return;
 				const active = document.activeElement;
 				// A closing sidebar's row is not a settled home: entering
 				// from the list focuses the composer only after the
@@ -10213,8 +9814,7 @@
 		if (androidUI && !idleTimeoutCustomized) {
 			settings.promptIdleSec = PROMPT_IDLE_NEVER;
 			persistSettings();
-			bootParked = false;
-			promptIdle = false;
+			promptVisibility.reveal();
 		}
 		// Phones stay portrait: the native shell pins it in the
 		// manifest (MainActivity screenOrientation); this runtime
@@ -10282,7 +9882,7 @@
 							// A share, deep link, or send-text chord is an
 							// explicit summon: bring an idle-hidden prompt back
 							// so the text never lands in an invisible editor.
-							restorePrompt();
+							promptVisibility.restore();
 							editor?.focus();
 							return;
 						}
@@ -12019,7 +11619,7 @@
 					listenMode.toggle(hoveredClip, true);
 				else if (listenKey === "restart") listenMode.restart(hoveredClip);
 				else if (listenKey === "ask") {
-					restorePrompt();
+					promptVisibility.restore();
 					void tick().then(() => enterEditMode());
 				} else listenMode.replay(listenKey === "slow");
 				return;
@@ -12052,7 +11652,7 @@
 			// (never typed — the key is a summon, like scroll mode's
 			// i). Every other key merely re-arms the hide timer via
 			// the stamp listener.
-			if (promptIdle) {
+			if (promptVisibility.idle) {
 				const inPromptEditor = isPromptEditorTarget(event.target);
 				const idleAction = promptIdleKeyAction({
 					...keyFacts(event),
@@ -12072,7 +11672,7 @@
 				});
 				if (idleAction === "restore") {
 					event.preventDefault();
-					restorePrompt();
+					promptVisibility.restore();
 					// The visibility flip flushes async: focusing now
 					// would hit a still-hidden composer (a no-op), so
 					// land once the tick makes it focusable again.
@@ -14832,7 +14432,7 @@
 		{#if notices.inline.message && !androidUI}
 			<p
 				class="error attach-error"
-				class:composer-idle={promptIdle}
+				class:composer-idle={promptVisibility.idle}
 				role="alert"
 			>
 				{ui(notices.inline.message)}
@@ -14845,7 +14445,7 @@
 		the shared `.error` look. -->
 		<Composer
 			hidden={!!annPop && androidUI && !iosUI}
-			parked={promptParked()}
+			parked={promptVisibility.parked}
 			preview={previewing && viewChat.messages.length === 0}
 			{hasText}
 			android={androidUI}

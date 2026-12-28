@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
 	defaultSettings,
 	loadSettings,
+	hasSavedPromptTimeout,
 	parseSettings,
 	saveSettings,
 	createSettingsSaver,
@@ -275,5 +276,31 @@ describe("keyNeedsEditing", () => {
 		expect(keyNeedsEditing("   ")).toBe(true);
 		expect(keyNeedsEditing("t")).toBe(true);
 		expect(keyNeedsEditing("x".repeat(MIN_KEY_CHARS - 1))).toBe(true);
+	});
+});
+
+describe("saved prompt timeout", () => {
+	it("distinguishes a stored zero from a missing value before defaults are filled in", () => {
+		expect(
+			hasSavedPromptTimeout({ getItem: () => '{"promptIdleSec":0}' })
+		).toBe(true);
+		expect(hasSavedPromptTimeout({ getItem: () => "{}" })).toBe(false);
+	});
+	it("respects older settings until a current save replaces them", () => {
+		const saved = new Map([["ccez-studio-settings-v1", '{"promptIdleSec":5}']]);
+		const store = { getItem: (key: string) => saved.get(key) ?? null };
+		expect(hasSavedPromptTimeout(store)).toBe(true);
+		saved.set("ccez-llm-settings-v1", "{}");
+		expect(hasSavedPromptTimeout(store)).toBe(false);
+	});
+	it("treats broken or inaccessible storage as unconfigured", () => {
+		expect(hasSavedPromptTimeout({ getItem: () => "{" })).toBe(false);
+		expect(
+			hasSavedPromptTimeout({
+				getItem: () => {
+					throw new Error("unavailable");
+				}
+			})
+		).toBe(false);
 	});
 });

@@ -1,12 +1,5 @@
-/**
- * Prompt-idle hide/show decisions for +page.svelte.
- *
- * The stamp listeners, fade timer, press tracking, focus effects, and
- * every state mutation stay in the component: only the guard chains
- * move here, so each hide/summon rule is unit-tested without timers
- * or a DOM. Bodies keep their liveness checks and act on the tokens
- * with `if` chains.
- */
+/** Pure visibility decisions. The prompt-visibility controller owns
+ * timers, focus changes and press tracking. */
 
 /** Shared hide precondition: a chat must exist. Thread length never
 matters — the setting says hide, so any non-empty thread hides (the
