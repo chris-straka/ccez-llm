@@ -71,10 +71,9 @@ record of what was merged).
 
 ## .deb (Debian / Ubuntu / Pop!_OS)
 
-Built by CI: `release.yml` (`release-linux` job) runs `tauri build`
-on **ubuntu-22.04** with `--bundles deb,appimage` and attaches
-`src-tauri/target/release/bundle/deb/*.deb` to the draft release for each
-`v*` tag. Install with:
+The `build-desktop` job runs `tauri build` on **ubuntu-22.04** with
+`--bundles deb,appimage`. The `release-desktop` job adds the Debian package
+and AppImage to the same release as the Android APK.
 
 ```sh
 sudo apt install ./CcezLLM-linux-x64.deb

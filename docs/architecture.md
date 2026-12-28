@@ -397,5 +397,8 @@ local signing identity. The browser workflow needs no certificate.
 Playwright suite into eight shards, and compiles Rust for macOS,
 Windows, Linux, Android, and iOS. Browser tests use simulated shell
 events for native features. The [release workflow](../.github/workflows/release.yml)
-checks the draft’s binaries, signatures, and updater platform entries
-before publishing.
+publishes the signed Android APK and checksum as soon as they pass verification.
+The same release keeps the previous desktop update available until the Mac,
+Windows and Linux downloads and signatures have passed verification. The
+desktop job then replaces `latest.json`. Retry failed desktop jobs without
+rebuilding Android.

@@ -42,8 +42,8 @@ web API already covers all three, the web API wins.
   `checkUpdates` driving the `runUpdateFlow` core in
   `src/lib/updates.ts`). Manual install was the earlier decision
   (matching the serialized single-writer release chain); reversed
-  Sep 2026 at the owner's request — the tail job synthesizes
-  `latest.json` from the renamed bundles before publishing, so the
+  Sep 2026 at the owner's request — the desktop job replaces
+  `latest.json` after verifying the desktop downloads, so the
   manifest the updater reads already points at the final assets,
   and the plugin verifies minisign signatures client-side. A
   failed download/install still falls back to the releases page.

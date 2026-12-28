@@ -120,5 +120,5 @@ run(`git push origin ${tag}`);
 console.log(
 	DRY
 		? "(dry run — nothing changed)"
-		: `Released ${tag}. CI is building all targets and publishes the draft itself.`
+		: `Tagged ${tag}. CI publishes Android first, then adds the desktop downloads.`
 );
