@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures";
-import { seedChat } from "./helpers";
+import { seedChat, toggleSidebar } from "./helpers";
 
 async function openThread(page: Page): Promise<void> {
 	await seedChat(page, [
@@ -47,8 +47,21 @@ test("a live selection keeps its keys: c copies nothing", async ({ page }) => {
 	expect(await clipboardText(page)).toBe("sentinel");
 });
 
-test("Shift+C branches from the hovered message", async ({ page }) => {
+test("Shift+C branches from the hovered message and leaves unsent work in the original chat", async ({
+	page
+}) => {
 	await openThread(page);
+	const prompt = page.locator(".prompt .ta-input");
+	await prompt.fill("draft for the original");
+	const [chooser] = await Promise.all([
+		page.waitForEvent("filechooser"),
+		page.locator(".prompt-tools .attach-btn").click()
+	]);
+	await chooser.setFiles("e2e/fixtures/attach.bmp");
+	const card = page.locator(".attachments li");
+	await expect(card).toBeVisible();
+	await expect(prompt).toHaveValue(/\[Pasted image\]/);
+	const draft = await prompt.inputValue();
 	await hoverArticle(page, "user");
 	await page.keyboard.press("Shift+C");
 	// The fork lands beside the seeded chat and takes over the view
@@ -66,4 +79,11 @@ test("Shift+C branches from the hovered message", async ({ page }) => {
 		.toBe(2);
 	await expect(page.locator("article")).toHaveCount(1);
 	await expect(page.locator("article").first()).toContainText("what is up");
+	await expect(prompt).toHaveValue("");
+	await expect(card).toHaveCount(0);
+	await toggleSidebar(page);
+	await page.locator("aside button.side-chat").first().click();
+	await expect(page.locator("article")).toHaveCount(4);
+	await expect(prompt).toHaveValue(draft);
+	await expect(card).toBeVisible();
 });

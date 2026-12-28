@@ -91,7 +91,6 @@
 		KEEP_RECENT,
 		trimToRecent,
 		newChat,
-		selectChat,
 		appendAssistantMessage,
 		setChatReplyLang,
 		setChatCorrection,
@@ -99,14 +98,12 @@
 		swapReplyLang,
 		chatVoiceReadback,
 		setChatVoice,
-		deleteChat,
 		planChatStep,
 		messageIndexFromId,
 		deleteMessage,
 		restoreDeletedMessages,
 		type DeletedMessage,
 		stageMessage,
-		branchFrom,
 		dismissFailedAssistant,
 		truncateToMessage,
 		editMessageContent,
@@ -130,7 +127,10 @@
 		type ChatId,
 		type ChatMsgId
 	} from "$lib/chat";
-	import { fileComposerDraft, type ComposerDraft } from "$lib/chatSwitch";
+	import {
+		createChatSession,
+		type ChatSession
+	} from "$lib/chat-session.svelte";
 	import {
 		activeThinkingSupport,
 		activeThinkingId,
@@ -439,7 +439,7 @@
 			return chatState.chats.map((chat) => chat.id);
 		},
 		get previewing() {
-			return previewChatId !== null;
+			return chatSession.previewId !== null;
 		}
 	});
 	function noteScrolling(): void {
@@ -757,6 +757,15 @@
 		tap: buzzTap
 	});
 	$effect(waypointMenu.watchPosition);
+	const chatSession: ChatSession = createChatSession(chatState, {
+		drafts,
+		scroll: threadScroll,
+		composer: composerFiles,
+		get text() {
+			return editor?.getText();
+		},
+		stopTurn: (id) => void nativeTurns.stopChat(id)
+	});
 	const sidebarList = createSidebarList(chatState, {
 		get open() {
 			return !settings.sidebarCollapsed;
@@ -1562,7 +1571,7 @@
 				break;
 			case "step-chat-newer":
 			case "step-chat-older":
-				stepChat(action === "step-chat-newer" ? 1 : -1, false, true);
+				stepChat(action === "step-chat-newer" ? 1 : -1, "empty");
 				break;
 			case "zoom":
 			case "prompt-zoom":
@@ -1611,50 +1620,14 @@
 		editor?.focus();
 	}
 
-	/** Chat switching cuts instantly — no crossfade, no slide: one
-	chat is replaced by the next in the same frame. */
-	function transitionToChat(id: Parameters<typeof selectChat>[1]): void {
-		const from = chatState.activeChatId;
+	function transitionToChat(id: ChatId): void {
 		readingPanels.dismiss();
-		if (id !== from) {
-			closeAnnotationSurfaces();
-			if (editingMsgId) cancelMessageEdit();
+		if (id !== chatState.activeChatId) {
+			leaveChatEditors("save");
+			if (!chatSwitcherOpen) stopVoice();
 		}
 		newsMode.clear();
-		const mutate = (): void => {
-			// File the leaving chat's scroll first (a no-op mid-peek,
-			// where the box shows another chat), then clear the hover
-			// preview in the same flush, never before it: clearing
-			// first renders the old chat for a frame, so picking a
-			// previewed row flashes back before landing.
-			threadScroll.save();
-			previewChatId = null;
-			// Draft annotations belong to one chat: file the leaving
-			// chat's away, then restore the entering chat's. Doing both
-			// inside the transition keeps the autosave effect (which
-			// also keys on activeChatId) from ever filing one chat's
-			// drafts under another's id.
-			drafts.fileChat(from);
-			swapComposerDraft(from, id);
-			selectChat(chatState, id);
-			drafts.restoreChat(id);
-			// Answers lost to a restart refire here (a chat switch
-			// loses none: inflight asks land in their own chat's
-			// drafts); the asking set keeps inflight asks single,
-			// answered drafts never refire.
-			drafts.resumeUnanswered();
-			threadScroll.restore(id);
-		};
-		// Re-entering the live chat (preview-as-you-go already landed
-		// here, or Enter on the active row) is identical state either
-		// way; cycling inside the open phone switcher cuts the same
-		// way. Every path lands in the same flush below.
-		if (id !== from && !chatSwitcherOpen) {
-			// Leaving for another chat stops the voice: the readout
-			// belongs to the old chat, and a new chat never inherits it.
-			stopVoice();
-		}
-		mutate();
+		chatSession.open(id);
 	}
 
 	/** Jump to a palette hit: its chat, scrolled to its message. */
@@ -2241,117 +2214,53 @@
 				: null;
 		if (wrapped !== null && wrapped !== chatState.activeChatId)
 			transitionToChat(wrapped);
-		else stepChat(direction, false);
+		else stepChat(direction, "never");
 		buzzBeat("send");
 	}
-	/**
-	 * Step through chats with the sidebar closed: +1 goes down (newer,
-	 * toward the bottom of the stack), -1 goes up (older). Past the
-	 * newest end, a chat with messages mints one fresh chat below it —
-	 * never a second while it is still empty, so repeats can't pile up
-	 * blanks. `focus` lands plain steps in the prompt too; `focusMint`
-	 * lands only a minted chat or the empty newest it would have
-	 * minted past (the keyboard step path: plain steps stay
-	 * focus-free navigation, a fresh chat opens ready to type).
-	 */
-	function stepChat(direction: 1 | -1, focus = true, focusMint = false): void {
-		const chats = chatState.chats;
-		const step = planChatStep(chats, chatState.activeChatId, direction);
+	/** Gestures never raise the phone keyboard. A keyboard step focuses
+	 * only an empty chat, while native menu commands always return to typing. */
+	function stepChat(
+		direction: 1 | -1,
+		focus: "always" | "empty" | "never"
+	): void {
+		const step = planChatStep(
+			chatState.chats,
+			chatState.activeChatId,
+			direction
+		);
 		if (step.kind === "none") return;
-		if (step.kind === "stay") {
-			// Touch steps never take focus: landing in the prompt
-			// would pop the keyboard on every swipe. Keyboard steps
-			// keep the old path — and a stay IS a fresh chat (past
-			// the newest end while it is still empty), so the mint
-			// flag lands it in the prompt too, ready to type.
-			if (focus || focusMint) cursor.edit();
-			return;
-		}
-		if (step.kind === "mint") {
-			// File the leaving chat's drafts away first: resetDraftExtras
-			// empties the list, and the autosave effect would then
-			// persist the empty list under the old id (draft restore
-			// on return would come back blank).
-			drafts.fileChat(chatState.activeChatId);
-			swapComposerDraft(chatState.activeChatId, null);
-			resetDraftExtras();
-			// Minting switches without a transition, so the preview
-			// clears here (transitionToChat covers its own path).
-			// File first: returning to the abandoned chat later must
-			// still land where it was left.
-			threadScroll.save();
-			previewChatId = null;
-			newChat(chatState);
-			scrollBox?.scrollTo({ top: 0, behavior: "smooth" });
-			// Minting brings you home (see doNewChat): an open
-			// sidebar or settings panel would park the prompt we are
-			// landing in.
-			settings.sidebarCollapsed = true;
-			settingsOpen = false;
-			persistSettings();
-			if (focus || focusMint) cursor.edit();
+		if (step.kind === "goto") {
+			sidebarList.mark(step.id);
 			buzzBeat("send");
-			return;
+			transitionToChat(step.id);
+		} else if (step.kind === "mint") {
+			startBlankChat();
+			buzzBeat("send");
 		}
-		if (step.kind !== "goto") return;
-		sidebarList.mark(step.id);
-		buzzBeat("send");
-		transitionToChat(step.id);
-		// Landing is the switch effect's job (filed position, else
-		// top): a smooth top-scroll here would fight the restore.
-		// An empty chat is a fresh chat however it was reached: the
-		// mint flag lands it in the prompt too, never a visible but
-		// unfocused composer.
-		const landedEmpty = activeChat(chatState).messages.length === 0;
-		if (focus || (focusMint && landedEmpty)) cursor.edit();
+		// Stepping past the newest empty chat stays there, ready to type.
+		if (focus === "always" || (focus === "empty" && chat.messages.length === 0))
+			cursor.edit();
 	}
 
-	/** Unsent composer extras quote one chat's messages — never carry over. */
-	function resetDraftExtras(): void {
-		drafts.clearForNewChat();
-		reviewOpen = false;
-		inlineEditor.clear();
-		highlightAnnId = null;
-		noteEditor.close();
-		noteEditor.draft = "";
-		composerFiles.clear();
-		annotateMode.selMenu = null;
-	}
-
-	function doNewChat(): void {
-		// A fresh chat opens medium (first), like settings.
-		buzzBeat("first", androidUI);
-		// File the abandoned chat's scroll before the fresh chat
-		// resets the box: returning later lands where it was left.
-		threadScroll.save();
-		previewChatId = null;
+	function startBlankChat(): void {
 		stopVoice();
 		readingPanels.dismiss();
-		closeAnnotationSurfaces();
-		// File the leaving chat's drafts away before resetDraftExtras
-		// empties them — otherwise the autosave effect files the empty
-		// list under the old chat's id and return-restore comes back
-		// blank (same ordering as transitionToChat's save-before-load).
-		drafts.fileChat(chatState.activeChatId);
-		swapComposerDraft(chatState.activeChatId, null);
-		resetDraftExtras();
-		newChat(chatState);
+		leaveChatEditors("save");
+		chatSession.start();
 		newsMode.clear();
 		scrollBox?.scrollTo({ top: 0, behavior: "smooth" });
-		// A minted chat always shows its composer: focusing a hidden
-		// bar focuses nothing (and the hidden restyle drops focus). An
-		// open sidebar or settings panel parks the prompt, so minting
-		// also brings you home: both close like a row-pick.
-		// Phones stay unfocused: auto-focus pops the keyboard over the
-		// composer instead of pushing it up. Tap in when ready.
+		// Either drawer would park the new chat's composer.
 		settings.sidebarCollapsed = true;
 		settingsOpen = false;
 		persistSettings();
+	}
+
+	/** Only explicit creation gets a toast. A phone waits for a tap to focus. */
+	function doNewChat(): void {
+		buzzBeat("first", androidUI);
+		startBlankChat();
 		if (!androidUI) cursor.edit();
 		else promptVisibility.restore();
-		// Every caller is an explicit user action (button, menu,
-		// deep link, chord) — never the auto-mint — so this never
-		// fires uninvited.
 		flashToast("Chat created");
 	}
 
@@ -2394,47 +2303,14 @@
 		wasLocked = providerKeys.locked;
 	});
 	const chat = $derived(activeChat(chatState));
-	/**
-	 * Hover preview: the sidebar row under the cursor shows its chat in
-	 * the main column until the hover leaves. The composer, annotations,
-	 * and active chat never switch — the preview is read-only (its
-	 * action row and selection menu stay off) so every hovered index
-	 * still addresses the real chat.
-	 */
-	let previewChatId: ChatId | null = $state(null);
-	/**
-	 * Sidebar hover preview yields to a live highlight: swapping the
-	 * main column to another chat would pull the selection's nodes out
-	 * from under it (killing the highlight mid-drag) and unmount the
-	 * summoned menu via the preview gate. A deliberate highlight beats
-	 * a passing glance — the hover previews again once it clears.
-	 */
+	/** Swapping the rendered thread would tear a live selection out of the DOM. */
 	function previewHover(id: ChatId): void {
-		if (annotateMode.selMenu) return;
-		if ((window.getSelection()?.toString() ?? "") !== "") return;
-		// The preview renders its own inert copy of the empty chrome
-		// below, so a live-open language list must not linger over it.
+		if (annotateMode.selMenu || window.getSelection()?.toString()) return;
 		languageMenu.close();
-		// File first: the peek swaps the box (whose empty-container
-		// transient clamps to the top), and the leaving position must
-		// survive both the peek and picking the peeked row.
-		threadScroll.save();
-		previewChatId = id;
+		chatSession.preview(id);
 	}
 
-	/** End a hover preview, putting the box back where the active chat
-	was left: the swap transient clamps to the top, and that clamp
-	must neither file as the chat's position nor strand the box. */
-	function endPreview(): void {
-		if (previewChatId === null) return;
-		previewChatId = null;
-		threadScroll.endPreview();
-	}
-	const previewChat = $derived(
-		previewChatId && previewChatId !== chatState.activeChatId
-			? (chatState.chats.find((c) => c.id === previewChatId) ?? null)
-			: null
-	);
+	const previewChat = $derived(chatSession.previewChat);
 	const viewChat = $derived(previewChat ?? chat);
 	const desktopWelcome = $derived(
 		!androidUI &&
@@ -2463,22 +2339,6 @@
 	function failAttach(message: string): void {
 		showNotice(notices, "inline", message);
 		if (androidUI) flashErrorToast(message);
-	}
-
-	/** Unsent composer text (and its pills), one per chat: switching
-	chats files the leaving chat's prompt and brings back the
-	entering chat's, so a half-typed message never follows you into
-	another chat. Session memory only, like the scroll positions. */
-	const composerDrafts = new SvelteMap<ChatId, ComposerDraft<Attachment>>();
-	function swapComposerDraft(from: ChatId, to: ChatId | null): void {
-		if (!editor || from === to) return;
-		const text = editor.getText();
-		fileComposerDraft(composerDrafts, from, { text, attachments });
-		const next = to === null ? undefined : composerDrafts.get(to);
-		if (to !== null) composerDrafts.delete(to);
-		const empty = !next && text === "" && attachments.length === 0;
-		composerFiles.reset(next ? [...next.attachments] : []);
-		if (!empty) composerFiles.setText(next?.text ?? "");
 	}
 
 	/**
@@ -2983,15 +2843,21 @@
 		cursor.reveal(target.index, "center");
 	}
 
-	/** Leaving a chat closes every annotation surface it owned: the
-	Annotate button over a highlight, the create box (typed text
-	files first, an empty one cancels — nothing typed is dropped),
-	the answer card, the review dock, and the sent-refs card. None
-	of them means anything over the next chat's messages. */
-	function closeAnnotationSurfaces(): void {
+	/** File notes while the outgoing chat still owns them. Deleting the
+	 * chat must skip any model request for a note we are discarding. */
+	function leaveChatEditors(action: "save" | "discard"): void {
 		annotateMode.selMenu = null;
-		noteEditor.finish();
-		if (promptAnnEdit) commitPromptAnnEdit();
+		if (action === "save") {
+			noteEditor.finish();
+			if (promptAnnEdit) commitPromptAnnEdit();
+			if (editingMsgId) cancelMessageEdit();
+		} else {
+			cancelPromptAnnEdit();
+			inlineEditor.clear();
+		}
+		// A closing note would otherwise linger over the incoming chat.
+		noteEditor.close();
+		noteEditor.draft = "";
 		if (annotateMode.answerPop) {
 			if (annotateMode.answerTimer) clearTimeout(annotateMode.answerTimer);
 			annotateMode.answerTimer = null;
@@ -3619,11 +3485,11 @@
 		void resend();
 	}
 
-	/** Row branch (touch): chat.ts forks, the tick plus toast live
-	here — call sites carry no haptic of their own (see dropChat). */
-	function branchHere(index: number): void {
-		branchFrom(chatState, index);
-		if (!androidUI) return;
+	function branchHere(index: number, source: "row" | "keyboard" = "row"): void {
+		if (previewing || !chat.messages[index]) return;
+		leaveChatEditors("save");
+		chatSession.start(index);
+		if (!androidUI || source === "keyboard") return;
 		buzzTap();
 		flashToast("Branched");
 	}
@@ -4127,49 +3993,14 @@
 	 * when nothing with a language is left (a single blank chat remains).
 	 */
 	function dropChat(id: ChatId): void {
-		// Deletes thump triple (done): unmistakable against the single
-		// ticks of opens and folds. Every delete path shares it — row ×,
-		// gestures, keyboard — so call sites carry no haptic of their own.
 		buzzBeat("done", androidUI);
 		stopVoice();
-		// A music chat's song goes with it (the bar would point nowhere).
 		if (music.chatId === id) music.close();
 		if (id === chatState.activeChatId) {
-			// The open chat's news panel (and any story launch still
-			// fetching) goes with it, as on a chat switch.
 			newsMode.clear();
-			// Dropping the open chat discards its drafts (stored entry
-			// pruned via the empty save), then the neighbor that slides
-			// into its place restores its own filed drafts — and its
-			// filed scroll position, via the switch effect.
-			threadScroll.save();
-			drafts.discardChat(
-				id,
-				chatState.chats.map((c) => c.id).filter((c) => c !== id)
-			);
-			resetDraftExtras();
-			// A live turn must not outlive its chat: stop it so the
-			// runner settles and the shade notice dismisses too.
-			void nativeTurns.stopChat(id);
-			deleteChat(chatState, id);
-			threadScroll.forget(id);
-			// The neighbor's own unsent prompt comes back; the dropped
-			// chat's goes with it.
-			swapComposerDraft(id, chatState.activeChatId);
-			composerDrafts.delete(id);
-			drafts.restoreChat(chatState.activeChatId);
-			threadScroll.restore(chatState.activeChatId);
-		} else {
-			// Dropping a background chat must not touch the open
-			// composer's in-memory drafts or attachments: only prune the
-			// deleted id out of storage — but its live turns still stop,
-			// or the shade notice orphans.
-			void nativeTurns.stopChat(id);
-			deleteChat(chatState, id);
-			threadScroll.forget(id);
-			composerDrafts.delete(id);
-			drafts.fileChat(chatState.activeChatId);
+			leaveChatEditors("discard");
 		}
+		chatSession.drop(id);
 		if (
 			chatState.chats.length === 1 &&
 			chatState.chats[0]?.messages.length === 0
@@ -4347,9 +4178,9 @@
 				} else if (action === "toggle-sidebar") {
 					toggleSidebarFromKeyboard();
 				} else if (action === "next-chat") {
-					stepChat(1);
+					stepChat(1, "always");
 				} else if (action === "prev-chat") {
-					stepChat(-1);
+					stepChat(-1, "always");
 				} else if (action === "shortcuts") {
 					openShortcuts();
 				} else if (action === "share-sheet") {
@@ -4394,13 +4225,9 @@
 
 	/** Bring one chat up by id (links, the quick Ask's Open in LLM). */
 	function openChatById(chatId: string): void {
-		const exists = chatState.chats.some((c) => c.id === chatId);
-		if (!exists) return;
-		if (chatId !== chatState.activeChatId && editingMsgId) cancelMessageEdit();
-		drafts.fileChat(chatState.activeChatId);
-		swapComposerDraft(chatState.activeChatId, chatId as ChatId);
-		selectChat(chatState, chatId as ChatId);
-		drafts.restoreChat(chatId);
+		const target = chatState.chats.find((c) => c.id === chatId);
+		if (!target) return;
+		transitionToChat(target.id);
 		cursor.edit();
 	}
 
@@ -4589,7 +4416,7 @@
 				if (!searchDialog?.focusResultsFromInput()) closeSearch();
 				return;
 			case "chats":
-				endPreview();
+				chatSession.endPreview();
 				closeLayer(target);
 				return;
 			case "composer":
@@ -4753,7 +4580,7 @@
 				openChatSwitcher();
 				break;
 			case "step-chat":
-				stepChat(action.direction, false);
+				stepChat(action.direction, "never");
 				if (action.feedback) buzzBeat("send");
 				break;
 			case "top":
@@ -4865,7 +4692,7 @@
 			case "delete-chat": {
 				// Delete the conversation on screen, including a sidebar preview.
 				const id = viewChat.id;
-				endPreview();
+				chatSession.endPreview();
 				dropChat(id);
 				editor?.focus();
 				break;
@@ -5031,7 +4858,7 @@
 				return true;
 			case "branch-hovered":
 				consumeEvent(event);
-				branchFrom(chatState, plan.index);
+				branchHere(plan.index, "keyboard");
 				return true;
 			case "speak-hovered":
 				if (!messageSpeakable(plan.message)) return false;
@@ -5138,7 +4965,7 @@
 		if (handleWorkspaceKey(event, inEditor)) return;
 		// Shift+R over the open chat list reads a chat's title
 		// (hovered row, else the walked one) before message keys.
-		const speakChat = sidebarList.speakingRow(event, previewChatId);
+		const speakChat = sidebarList.speakingRow(event, chatSession.previewId);
 		if (speakChat) {
 			consumeEvent(event);
 			const title = chatTitle(speakChat);
@@ -5466,7 +5293,7 @@
 			middle: {
 				messageAt: (index) => chat.messages[index]?.id,
 				fold: toggleFold,
-				step: (direction) => stepChat(direction, false),
+				step: (direction) => stepChat(direction, "never"),
 				shortcuts: () => {
 					shortcutsOpen = !shortcutsOpen;
 					stopVoice();
@@ -5653,7 +5480,7 @@
 		bind:renameDraft={sidebarList.renameDraft}
 		bind:renameEl={sidebarList.renameEl}
 		preview={chatState.chats.find(
-			(c) => c.id === (previewChatId ?? chatState.activeChatId)
+			(c) => c.id === (chatSession.previewId ?? chatState.activeChatId)
 		) ?? null}
 		actions={{
 			startRename: sidebarList.startRename,
@@ -5666,7 +5493,7 @@
 			zoomWindow,
 			focusSearch: sidebarList.focusSearch,
 			clearSearch: () => sidebarList.clearSearch(),
-			endPreview,
+			endPreview: chatSession.endPreview,
 			previewHover,
 			pick: (id: ChatId) => {
 				// A click closes the list without waking a parked composer.
