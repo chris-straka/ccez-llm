@@ -800,16 +800,8 @@ export function quickLangIndex(
 	return digit === undefined ? -1 : quickLangIndexForKey(digit);
 }
 
-/**
- * Sidebar/settings/zoom chords in handler dispatch order (shift group,
- * zoom, shift-comma, then the plain panel block). Same token across
- * spellings: BracketLeft and Cmd+B both read "toggle-sidebar", all
- * three settings spellings read "toggle-settings". Bodies keep their
- * splits (the KeyH/KeyL close-and-land variants, the zoom and
- * prompt narrow/widen derivation, the quick-lang code lookup,
- * the Cmd+D target-exists check); only the chord match
- * moves here. Callers chain `if (chrome === ...)` — never a switch.
- */
+/** Match panel and zoom shortcuts in dispatch order. Equivalent keys
+ * share one command. The page resolves focus and the active panel. */
 export function chromeChord(facts: ChromeChordFacts): ChromeChord | null {
 	const cmd = facts.metaKey || facts.ctrlKey;
 	// Shell only: the browser claims ⇧⌘/Ctrl+[ / ] (tab switching) —

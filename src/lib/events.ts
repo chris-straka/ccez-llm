@@ -67,9 +67,8 @@ export function closestFromTarget(
 
 /**
  * Mark a bubbling event fully handled: no default action, no further
- * listeners. Use only where both lines already run together — some
- * paths (right-click speak) deliberately let the native menu open and
- * must keep preventDefault alone.
+ * listeners. Handlers that still need propagation, such as a right-click
+ * on a message, call preventDefault alone.
  */
 export function consumeEvent(event: Event): void {
 	event.preventDefault();

@@ -49,3 +49,29 @@ test("x cuts, shift+D drops, bare Delete spares the hovered message", async ({
 		page.evaluate(() => navigator.clipboard.readText())
 	).resolves.toBe("cut me");
 });
+
+test("message tips stay hidden on a short hover and appear after the delay", async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: "no-preference" });
+	const button = page.locator("article.user .actions button[data-tip]").first();
+	await button.hover();
+	// Seek the actual pseudo-element animation. An unresolved keyframe
+	// still has an animation-name in computed style but never plays.
+	const states = await button.evaluate((el) => {
+		const tip = el
+			.getAnimations({ subtree: true })
+			.find(
+				(animation) =>
+					animation instanceof CSSAnimation &&
+					animation.animationName.endsWith("tip-rise")
+			);
+		if (!tip) return null;
+		tip.pause();
+		tip.currentTime = 100;
+		const early = getComputedStyle(el, "::after").opacity;
+		tip.finish();
+		return { early, late: getComputedStyle(el, "::after").opacity };
+	});
+	expect(states).toEqual({ early: "0", late: "1" });
+});

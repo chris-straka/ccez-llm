@@ -1,4 +1,6 @@
 <script lang="ts">
+	// The page connects the active chat to its editors, panels and platform services.
+	// See docs/architecture.md for the interaction map and related regression tests.
 	import { createGameLineSession } from "$lib/game-line-session";
 	import { createPointerSpeech, quoteSpeechKey } from "$lib/pointer-speech";
 	import { createImageInput } from "$lib/image-input.svelte";
@@ -57,10 +59,6 @@
 	import { createPromptVisibility } from "$lib/prompt-visibility.svelte";
 	import { createReadingPanels } from "$lib/reading-panels.svelte";
 	import { hoverWordRange } from "$lib/word-at-point";
-	// The chat workspace connects UI events to storage and platform services.
-	// Follow a reply through chat.ts and native-turns.svelte.ts, or a word
-	// lookup through annotate-mode.svelte.ts and reading.ts. Both flows
-	// are documented with their tests in docs/architecture.md.
 	import { ui, followLanguage, uiLocale } from "$lib/ui.svelte";
 	import { flushSync, onMount, tick, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -289,8 +287,6 @@
 		osConfirmsClipboard,
 		type EdgePanel
 	} from "$lib/platform";
-	/* Shortcut row data renders in `ShortcutsModal.svelte`
-	(imports `$lib/shortcuts` there). */
 	import {
 		chromeChord,
 		keyFacts,
@@ -655,15 +651,6 @@
 			}
 		});
 	});
-	// Draft annotations for the active chat (filed list, edit stash,
-	// per-chat load/save, pins, filing, ask flow): state and verbs
-	// live in the module; effects, gestures, onKey, the send pipeline,
-	// the pill, and readings stay paged and delegate in. Forward
-	// closures (notices, newsMode, annotateMode, androidUI) all
-	// resolve before the first call, like newsMode's onBadge. Annotated
-	// (not inferred): the two controllers reference each other.
-	// Word cards look one-word notes up in the language's downloaded
-	// dictionary first (desktop and Android; see dictionary.svelte.ts).
 	// Opening a chat warms its language's voice, and so does coming
 	// back to the window (a long idle can unload it): the first
 	// annotation read aloud starts at once instead of after a pause.
@@ -1262,9 +1249,6 @@
 	const speakingSelection = $derived(playback.selection);
 	const { stop: stopVoice, voices: webVoices } = playback;
 	let canMic = $state(false);
-	/** Transient top toast (copy confirmations, readings, saved notes).
-	Rendering and tap/copy behavior live in `Toasts.svelte`; the page
-	keeps these flash wrappers for its call sites. */
 	/** Tap action armed on the current toast generation (reply-ready
 	navigation): bound into `Toasts`, which runs it instead of
 	copying. The generation pins the lifetime — an expired toast
@@ -1309,11 +1293,6 @@
 		dismissToast,
 		tap: buzzTap
 	});
-	/** Learner news mode (empty chats only): picking a language
-	opens its story cards under the pill rail; launching a session
-	collapses the panel and the chat holds only the session.
-	State and behavior live in `NewsMode`; the page only wires
-	its collaborators here. */
 	/** Listening drills: the app's own backend on desktop and phone;
 	the plain web build has none (null), so its entry stays hidden. */
 	function listenBackend() {
@@ -1447,10 +1426,6 @@
 			void doSend();
 		}
 	});
-	// Annotation orchestration (selection menu, create/commit, badge
-	// cards, review jumps, quote helpers): state and verbs live in
-	// the module; effects, gestures, onKey, the send pipeline, the
-	// pill, and readings stay paged and delegate in.
 	const annotateMode = new AnnotateMode({
 		getAnnotations: () => drafts.list,
 		setAnnotations: (next) => {
@@ -3216,19 +3191,6 @@
 		noteEditor.edit(id, current.comment);
 	}
 
-	/** Prompt-inclusion chips for the composer: pinned annotations
-	only — creating one never lists it. Each chip carries the three
-	things (quote, question, answer), cut off with an ellipsis, and
-	clicking it jumps to the badge with a blink. Chips carry no
-	buttons at all: no edits, no removals — unpin from the drawer. */
-	/**
-	 * Move a pending annotation comment into the composer (phone
-	 * create only — the transplanted textboxes can't reliably summon
-	 * keyboards or hold focus): the pending annotation files on the
-	 * arrow. Filed notes never transplant; they open the dock. The
-	 * review closes so the composer owns the screen; the wash keeps
-	 * the quote visible.
-	 */
 	/**
 	 * Wash id for an in-prompt note create (phones): the composer owns
 	 * the screen while creating, so the pending filing washes its
@@ -3552,15 +3514,6 @@
 		return aidedTextForMsg(msg.id, aidPeek?.id ?? null, vocalized, aidModelPin);
 	}
 
-	/**
-	 * Local-aid overrides: pinned kinds render (each on its own lines),
-	 * plus a hover-peeked kind previewed alongside them; empty renders
-	 * the original (aids are per-message only). Kinds the message no
-	 * longer offers (edited text) filter out instead of lingering.
-	 * Offer computation lives in `offeredLocalAids` (`src/lib/reading.ts`,
-	 * shared by hotkeys, render, and vocalize); the display-text rule in
-	 * `aidDisplayText` beside it.
-	 */
 	/**
 	 * Aid-kind arrays by message, memoized like the badge arrays: the
 	 * body effect subscribes to the array identity, so a fresh array
@@ -4576,15 +4529,6 @@
 	}
 
 	/**
-	 * Fullscreen exit for a HELD Escape (timer threshold in
-	 * scrollkeys.ts). Device-only path: the Tauri window fullscreen
-	 * (menu/green light) and the browser Fullscreen API both need a
-	 * real window — unit tests pin only the hold threshold, and this
-	 * is unverified on device (no playwright coverage for window
-	 * chrome). Failures fall through silently: there is simply no
-	 * fullscreen to exit.
-	 */
-	/**
 	 * Fullscreen toggle (Cmd+E, Ctrl+Cmd+F): Tauri window chrome when
 	 * shelled, the web Fullscreen API in a browser. The shell path
 	 * needs core:window:allow-is-fullscreen + allow-set-fullscreen in
@@ -5305,11 +5249,6 @@
 	}
 
 	/**
-	 * Double-click the title strip zooms the window (fills the screen):
-	 * the macOS titlebar behavior, next to the green light that goes
-	 * fullscreen instead. Clicks on controls keep their own actions.
-	 */
-	/**
 	 * Double-click the empty gutters beside the centered column opens
 	 * the nearby sidebar: left gutter the chat list, right gutter
 	 * settings. Clicks on messages and controls keep their own
@@ -5947,6 +5886,8 @@
 
 	/** Order matters. A focused editor, an answer card and a message can all
 	 * have bindings for the same key. A handler returns true only if it owns it. */
+	// Dispatch in priority order. A handler may leave the browser default
+	// intact while still keeping the key away from the next handler.
 	function onKey(event: KeyboardEvent): void {
 		// An open language menu owns letters, arrows, and Enter.
 		if (languageMenu.handleKey(event)) {
@@ -6016,6 +5957,7 @@
 			return;
 		handleThreadKey(event, inEditor);
 	}
+
 	onMount(() => {
 		const pageEvents = new AbortController();
 		languageMenu.watch(pageEvents.signal);
@@ -6749,9 +6691,6 @@
 		onclick={closeSettingsFromMain}
 		ondblclick={gutterDoubleClick}
 	>
-		<!-- Reply-language pills render in `LangMenus.svelte` (hero call
-		site in `ThreadView` below); the page keeps the open menu, the
-		sheet anchor, the active code, and the behaviors. -->
 		<Toasts
 			{notices}
 			bind:toastAction
@@ -6784,10 +6723,6 @@
 			/>
 		{/if}
 
-		<!-- Waypoint jump menu through `Waypoints.svelte`: the page
-		keeps the open flag (shared with the composer trigger),
-		the wrap node, the points, and jump; the component owns the
-		nav markup and its surfaces. -->
 		<Waypoints
 			{points}
 			messages={chat.messages}
@@ -6820,11 +6755,6 @@
 			}}
 		/>
 
-		<!-- Thread column renders in `ThreadView.svelte`: the scrollable
-		message list, per-row derivations, the empty hero, and the
-		sending indicator. The page keeps chat state, focus, speech,
-		aids, refs, popovers, and every behavior behind computed props
-		and the actions object. -->
 		<ThreadView
 			messages={viewChat.messages}
 			trimIdx={trimPointIndex(viewChat)}
@@ -7045,10 +6975,6 @@
 			</p>
 		{/if}
 
-		<!-- Composer: file input, prompt card, tools, send, and banner
-		through `Composer.svelte` (the page keeps the editor, state,
-		and behaviors). The inline attach error above stays paged in
-		the shared `.error` look. -->
 		<Composer
 			hidden={!!annPop && androidUI && !iosUI}
 			parked={promptVisibility.parked}
@@ -7130,14 +7056,6 @@
 			}}
 		>
 			{#snippet tray()}
-				<!-- Attachment strip: pills and image/pasted-text cards
-				inside the composer card, above the text.
-				Attachments.svelte owns the strip markup, card buttons,
-				and surfaces; the page keeps the array, drag/busy flags,
-				and the editor/toast side effects. The inline error
-				stays paged in the shared `.error` look (Svelte scoping
-				binds page CSS to page markup, so moving it would drop
-				the red pairing). -->
 				<Attachments
 					{attachments}
 					dragging={stripDragging}
@@ -7166,9 +7084,6 @@
 				}}
 			/>
 		{/if}
-
-		<!-- Speech errors render from `Toasts.svelte` (top notice,
-		tap to dismiss); the banner below stays paged. -->
 	</main>
 
 	{#if browser.available && browser.open}
@@ -7183,9 +7098,6 @@
 	{/if}
 
 	{#if annotateMode.selMenu && !previewing && !iosUI}
-		<!-- Floating Annotate/Copy/Inspect menu: annotate-mode owns the
-		state and verbs, the page keeps placement, drag, and
-		idle-dismiss; SelMenu owns the buttons and surfaces. -->
 		<SelMenu
 			menu={annotateMode.selMenu}
 			dragging={selectionMenu.dragging}
@@ -7230,9 +7142,6 @@
 		/>
 	{/if}
 
-	<!-- Selection readings panels: pronunciations for just the
-	highlight. Readings.svelte owns the panels and their surfaces;
-	the page keeps placement, tracking, and dismiss. -->
 	<Readings
 		pinyin={readingPanels.pinyin}
 		furigana={readingPanels.furigana}
@@ -7240,9 +7149,6 @@
 	/>
 
 	{#if annPop}
-		<!-- Annotation pill through AnnPop: the page keeps pop state,
-		the draft seed, and the save paths; the component owns the
-		pill, the field, the grow action, and their surfaces. -->
 		<AnnPop
 			pop={annPop}
 			bind:draft={noteEditor.draft}
@@ -7269,12 +7175,6 @@
 	{/if}
 
 	{#if annotateMode.answerPop}
-		<!-- Answer popup through AnnAnswer: annotate-mode owns open
-		state and fade-out, the page keeps scroll tracking; the component owns
-		the card and its surface only — the reply takes the whole
-		card (rewording is E, approval is the badge plus/minus).
-		Self-heals when its annotation is deleted or sent while open.
-		No close button: click-off and Esc close it. -->
 		{@const pop = annotateMode.answerPop}
 		{@const answered = drafts.list.find((a) => a.id === pop.id)}
 		{#if answered?.answer}
@@ -7339,11 +7239,6 @@
 			: undefined}
 	/>
 
-	<!-- Settings drawer through `SettingsDrawer.svelte` (double-click
-	on open space closes the panel; keyboard users keep Meta+,): the
-	page keeps the open flag, the settings object, token labels, and
-	every behavior; the component owns the drawer shell, the inner,
-	and their surfaces. -->
 	<SettingsDrawer
 		open={settingsOpen}
 		bind:settings
@@ -7429,9 +7324,6 @@
 	{/if}
 
 	{#if shortcutsOpen}
-		<!-- Shortcuts modal through the shared shell: the page keeps
-		the open flag, the filter reset, and ⌘F focus; the component
-		owns the list, the field, and their surfaces. -->
 		<ShortcutsModal
 			android={androidUI}
 			mac={isMac}
@@ -7479,8 +7371,7 @@
 			}}
 		/>
 	{/if}
-	<!-- Print-only study sheet renders in `StudySheet.svelte`; the page
-	keeps the title call. -->
+
 	<StudySheet title={sheetTitle(chat.messages)} messages={chat.messages} />
 </div>
 
@@ -7496,37 +7387,9 @@
 		background: #fff;
 		background: var(--bg);
 		color-scheme: light dark;
-		/* Phones never pan sideways: a horizontal drift is a gesture,
-		not a scroll (it used to open settings by accident). clip, not
-		hidden, so fixed drawers stay viewport-relative. */
+		/* Clip horizontal drags without creating a new scrolling container for the fixed drawers. */
 		overflow-x: clip;
 	}
-	/* Chat-list drawer renders in `Sidebar.svelte` now (drawer box,
-	rows, search, tips, and phone seating moved with the markup). */
-	/* (Settings drawer shell in `SettingsDrawer.svelte`.) */
-	/* Dialog shells render in `Modal.svelte` now (veil, box, and
-	per-dialog chrome moved with each dialog through the shell);
-	content heads render in each dialog. No paged dialog markup
-	remains. */
-	/* Shortcuts filter and key grid render in `ShortcutsModal.svelte`
-	now (field chrome, focus ring, and rows moved with the markup).
-	The palette input keeps its own focus ring below. */
-	/* Search palette dialog renders in `SearchPalette.svelte` now
-	(markup, hits, and surfaces moved with it; the box seating lives
-	in `Modal.svelte`). */
-	/* Dialog head hover, inspect overlay, and switcher chrome all
-	render in their dialog components now; no paged dialog rules
-	remain. */
-	/* (Inspect locale toggle, body, and facts render in
-	`InspectOverlay.svelte`.) */
-	/* (Inspect glyph column renders in `InspectOverlay.svelte`.) */
-	/* (Inspect stepper/decomp render in `InspectOverlay.svelte`.) */
-	/* (Inspect stepper states render in `InspectOverlay.svelte`.) */
-	/* (count/onkun in `InspectOverlay.svelte`.) */
-	/* (Decomposition tree renders in `InspectOverlay.svelte`.) */
-	/* Key grid rows render in `ShortcutsModal.svelte` (moved with
-	the dialog). */
-	/* Row × color rides in `Sidebar.svelte` (moved with the drawer). */
 
 	main {
 		--control-font: calc(0.92rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
@@ -7545,9 +7408,7 @@
 		font-size: var(--control-font);
 		flex: 0 1 calc(var(--study-gap) + max(2.5rem, 2.25em + 2px));
 	}
-	/* Slim title strip: an empty drag surface, no bar. Tall enough to
-	clear the traffic lights, borderless so it reads as window chrome
-	instead of UI. */
+	/* Leave room for native traffic lights and a draggable strip above the thread. */
 	header {
 		display: flex;
 		align-items: center;
@@ -7555,20 +7416,11 @@
 		min-height: 1.75rem;
 		padding: 0 1.4rem;
 		font-size: 0.82rem;
-		/* Chrome, not content: no I-beam, no text selection for the
-		native window-drag region to fight over. Buttons keep their
-		own pointer cursor. */
+		/* Text selection would compete with the native drag gesture. */
 		user-select: none;
 		-webkit-user-select: none;
 		cursor: default;
-		/* Invisible gesture strip: no background, blur, or border, so
-		messages bleed edge to edge underneath it. It still overlays
-		the column (position + z-index) for its only two jobs —
-		mousedown window-drag and double-click zoom — which means the
-		top strip's pixels show text but don't take clicks. Companion
-		rules: .messages keeps zero top padding (full bleed) while
-		scroll-padding-top parks programmatic scrolls below the strip
-		so jumped-to targets stay clickable. */
+
 		position: absolute;
 		top: 0;
 		left: 0;
@@ -7579,10 +7431,7 @@
 	}
 	/* The title strip stays a drag surface everywhere except controls
 	(see dragWindow). */
-	/* Waypoint surfaces render in `Waypoints.svelte` now (nav,
-	ticks, menu, sheet, and keyframes moved with the markup). */
-	/* Find bar renders in `FindBar.svelte` now (bar, input, count,
-	step/close buttons). */
+
 	button.link {
 		font: inherit;
 		color: inherit;
@@ -7604,35 +7453,20 @@
 		native traffic lights instead of riding above them. */
 		padding-top: 1.15rem;
 	}
-	/* (Tauri first-message offset in `MessageArticle.svelte`.) */
-	/* Shell/Android side-head seating rides in `Sidebar.svelte`
-	(moved with the drawer). */
-	/* Traffic-light hover fade lives in the shell (see
-	src-tauri/src/trafficlights.rs): the native Overlay buttons paint
-	above the webview, so no web patch can fade them — the stale
-	bg-colored cover that sat here fought the native fade and ghosted
-	the cluster, and is gone. */
-	/* Android is a Tauri shell with no traffic lights and no window
-	drag: drop the desktop clearance and the empty drag strip. */
+
+	/* Mobile shells have no window controls. The header still clears the status clock. */
 	.app[data-android] header {
 		padding-left: 1.4rem;
 		padding-top: 0;
-		/* The strip stays: with the webview reporting a zero top inset,
-		its 28px is the status-clock clearance, not spare room. */
 	}
-	/* Notch and home-indicator clearance: the reply pill stops riding
-	under the status clock, the composer clears the gesture bar. env()
-	is 0 where the webview already insets, so this no-ops there. */
+	/* The WebView reports zero when it already accounts for the safe area. */
 	.app[data-android] header {
 		padding-top: env(safe-area-inset-top, 0px);
 	}
 	.app[data-android] main {
 		padding-bottom: env(safe-area-inset-bottom, 0px);
 	}
-	/* (Phone settings sheet in `SettingsDrawer.svelte`.) */
-	/* Composer surfaces render in `Composer.svelte` now (phone card,
-	tools bar, send seat, highlight dock, and field caps moved with
-	the markup). */
+
 	/* Phones scroll by thumb: no scrollbar chrome anywhere. Touch
 	scrolling itself is untouched — only the track/thumb paint hides.
 	:global (not a bare *) so Svelte keeps the rule: it prunes vendor
@@ -7643,8 +7477,7 @@
 	.app[data-android] :global(*::-webkit-scrollbar) {
 		display: none;
 	}
-	/* (Phone composer ramps, thumb row, and highlight dock in
-	`Composer.svelte`.) */
+
 	/* Empty chat on phones: the pills row is the last in-flow child, so
 	a tall hero plus big fonts push it under the floating prompt card
 	(which then eats its taps). Reserve the prompt's footprint below. */
@@ -7656,32 +7489,8 @@
 	.app[data-android] main.empty:not(.news) {
 		--start-lift: clamp(0px, 50dvh - 20rem - var(--kb-height, 0px), 4rem);
 	}
-	/* Thumb-sized targets on phones: the dock's edit actions render
-	in `ReviewDock.svelte` (moved with the dock). Message-row icons
-	stay tight so the row never overflows the phone width. */
-	/* Phone pill buttons render in `AnnPop.svelte` (moved with
-	the pill). */
-	/* Phone drawer chrome renders in `Sidebar.svelte` (moved with
-	the drawer). */
-	/* Counter pill rides right of the audio button (DOM-first, so
-	order pushes it past voice); the wrap goes static so the review
-	panel anchors to the card. Desktop keeps its left slot and its
-	inline review. */
-	/* Phone dock seating renders in `ReviewDock.svelte` (moved
-	with the dock). */
-	/* Phone pill type renders in `AnnPop.svelte` (moved with
-	the pill). */
-	/* (Language pills in `LangMenus.svelte`.) */
-	/* Phone gestures list renders in `ShortcutsModal.svelte`
-	(single-column override moved with the dialog). */
-	/* (Waypoint nav in `Waypoints.svelte`: the last paged nav moved
-	with its buttons.) */
-	/* Every other scroller fades exactly like the main chat: invisible
-	until a scroll is in flight (one capture-phase listener below toggles
-	.scrolling with the same short hold). Global: extracted components
-	(Modal, ReviewDock, SearchPalette, Sidebar) render their scrollers
-	outside this component's scope, and the toggle listener is
-	document-wide — the utility must be too. */
+
+	/* One capture listener toggles .scrolling on scrollers across component boundaries. */
 	:global([data-fade-scroll]) {
 		scrollbar-width: thin;
 		scrollbar-color: transparent transparent;
@@ -7707,39 +7516,7 @@
 		background: rgba(142, 142, 147, 0.55);
 		transition: background-color 0.12s ease;
 	}
-	/* (Drawer fade-scroll restate in `SettingsDrawer.svelte`; the
-	chat-list drawer keeps its own copy in `Sidebar.svelte`.) */
-	/* (Waypoint fade-scroll restate in `Waypoints.svelte`.) */
-	/* (Waypoint touch sheet in `Waypoints.svelte`.) */
-	/* (Empty-state pills dock in `LangMenus.svelte`.) */
-	/* (Empty hero in `EmptyHero.svelte`.) */
-	/* (Pill row, lists, and badges in `LangMenus.svelte`.) */
-	/* Article shell surfaces render in `MessageArticle.svelte` now
-	(row, bubble, edit box, and states moved with the markup). */
-	/* (Own-message row in `MessageArticle.svelte`.) */
-	/* (Phone in-place edit in `MessageArticle.svelte`.) */
-	/* (Assistant column and plain-user bubble in
-	`MessageArticle.svelte`.) */
-	/* (Selection ring and Option-arm cursor in
-	`MessageArticle.svelte`.) */
-	/* Sent file/image folds render in `SentAttachments.svelte` now
-	(tags row + inline folds, popup card, fold surfaces). */
-	/* Baked-refs card renders in `SentRefs.svelte` now (pill, pop,
-	items, editor, light theme). Article-seating rules moved with it. */
 
-	/* Attachment strip: same 1.2rem column edges as the composer (never
-	a full-bleed row), one scrolling row when many — pills never wrap
-	into a tall stack and never spill past the column. The strip is a
-	positioned overlay, exactly as wide as the prompt but only as tall
-	as its cards: it docks a fixed margin above the card while the
-	thread runs full-height behind and beside it, text visible around
-	the pills. */
-	/* Attachment strip surfaces live with their markup in
-	`Attachments.svelte` (Svelte scoping binds them to the strip). */
-	/* The tray paints no background of its own: pills float over the
-	thread with the text visible between them (a veil here read as a
-	white block occluding the messages). Surfaces are solid now —
-	no frost anywhere — so the strip simply stays transparent. */
 	/* Phones never page-zoom: pinch is the text-size gesture
 	everywhere (settings and chats sidebars included), so the whole
 	app pans only. Inner touch-action rules intersect with this. */
@@ -7765,39 +7542,12 @@
 	.chat-counter.shown {
 		visibility: visible;
 	}
-	@keyframes voice-pulse {
-		0%,
-		100% {
-			opacity: 1;
-		}
-		50% {
-			opacity: 0.35;
-		}
-	}
-	/* Message action row renders in `MessageActions.svelte` now
-	(row, buttons, tooltips, reveal and seating). Shared `.error`
-	and `.tdots` surfaces stay global for their other consumers. */
-	/* Pretty default text selection in both themes… */
+
 	:global(::selection) {
 		background: rgba(0, 122, 255, 0.28);
 		background: var(--sel-tint);
 	}
-	/* (Speak-aloud selection tint in `MessageArticle.svelte`.) */
-	/* (hidden-input in `Composer.svelte`.) */
-	/* System-callout look: one translucent pill, hairline dividers, no
-	gaps. On iOS this IS the selection menu (the native callout is
-	suppressed over messages), so it should feel at home there — a
-	generic pill with text buttons, no Apple marks. The ring seats it
-	on white: blur + shadow alone read as a smudge over text. */
-	/* The selection menu's surfaces live with its markup in
-	`SelMenu.svelte` (Svelte scoping binds them to the buttons). */
-	/* Selection pinyin: readings for just the highlight. Same glass
-	as the selection menu, but pointer-transparent (read-only — it
-	must never disturb the highlight or block the native menu).
-	Desktop docks it above the highlight while the menu rides the
-	cursor; phones dock it below, since the menu owns above. */
-	/* Reading panels render in `Readings.svelte` now (panel glass,
-	anchoring, and run colors moved with the markup). */
+
 	/* Document tint: selected kanji glow in their popup color
 	while the panels are up (unwrapped on dismiss). */
 	:global(.rendered .frbt0) {
@@ -7812,25 +7562,7 @@
 	:global(.rendered .frbt3) {
 		color: var(--pair3);
 	}
-	/* Annotation pill surfaces render in `AnnPop.svelte` now
-	(markup, grow action, and card chrome moved with the pill). */
-	/* (closing/tall in `AnnPop.svelte`.) */
-	/* (field/row in `AnnPop.svelte`.) */
-	/* (tool/cancel/save buttons in `AnnPop.svelte`.) */
-	/* (light-theme pill in `AnnPop.svelte`.) */
-	/* (fresh pill in `AnnPop.svelte`.) */
-	/* Review dock surfaces render in `ReviewDock.svelte` now
-	(card, rows, editor, and popover moved with the dock). */
-	/* (quote/comment/editor in `ReviewDock.svelte`.) */
-	/* (edit actions in `ReviewDock.svelte`.) */
-	/* (wrap/pill/tools in `ReviewDock.svelte`.) */
-	/* (phone review type in `ReviewDock.svelte`.) */
-	/* (pencil/copy/del icons in `ReviewDock.svelte`.) */
-	/* (quote/pencil link rules in `ReviewDock.svelte`.) */
-	/* (popover card in `ReviewDock.svelte`.) */
-	/* (Hide-messages mode in `MessageArticle.svelte`.) */
-	/* (Phone plain-user row in `MessageArticle.svelte`.) */
-	/* (Phone article widths in `MessageArticle.svelte`.) */
+
 	/* RTL puts Arabic paragraphs at the right edge; the chat reads
 	left-aligned, so alignment follows the column while the base
 	direction (selection, drag) stays with the text. Lists and quotes
@@ -7842,31 +7574,8 @@
 		) {
 		text-align: left;
 	}
-	/* Own-row packing, speaking slot, and phone button order render
-	in `MessageActions.svelte` (moved with the row). */
-	/* Row tooltips hang below the buttons and render in one rise-and-settle
-	(single-run keyframes on a static transform): unlike the native title
-	bubble, nothing can fire a second nudge while the pointer stays put.
-	Absolute, so they never push the row around. The 2s hold means
-	brush-past hovers stay quiet; reduced-motion users get a plain fade. */
-	@keyframes tip-rise {
-		from {
-			opacity: 0;
-			translate: -50% 4px;
-		}
-		to {
-			opacity: 1;
-			translate: -50% 0;
-		}
-	}
-	/* (Drawer reduced-motion settle in `SettingsDrawer.svelte`.) */
-	/* Shared error look (composer banner, attach error, message-row
-	error): global, since the row renders in `MessageActions.svelte`
-	outside this component's scope. */
+
 	:global(.error) {
-		/* Same size as the status line, so error text and its retry
-		button row read as one row. Fixed unless the button opt-in
-		below says otherwise. */
 		font-size: 0.85rem;
 		color: #94250a;
 		color: var(--danger);
@@ -7900,13 +7609,8 @@
 	main.scale-actions :global(.ccez-math-raw) {
 		padding-top: calc(0.9rem + 1.3rem * min(var(--font-scale, 1), 4));
 	}
-	/* Sending status renders in `SendingIndicator.svelte` now
-	(line, colored dots, elapsed). */
-	/* Loading dots exist only while busy, so an idle aid button is
-	exactly its visible label — hover and spacing never cover text
-	that isn't there. Fully global (both halves in :global): the dots
-	render in `MessageActions.svelte` (aid buttons) and
-	`SendingIndicator.svelte`, whose spans carry no page hash. */
+
+	/* Busy indicators in message actions and the sending row share the dot animation. */
 	:global(.tdots span) {
 		display: inline-block;
 		animation: tdot-pulse 1.2s ease-in-out infinite;
@@ -7928,8 +7632,7 @@
 			opacity: 1;
 		}
 	}
-	/* Hover state changes ease everywhere (reduced-motion keeps these;
-	only the landing glide and the hover underline are gated there). */
+
 	button {
 		transition:
 			color 0.15s ease,
@@ -7937,12 +7640,8 @@
 			border-color 0.15s ease,
 			opacity 0.15s ease;
 	}
-	/* Composer card, idle hide, and banner tint render in
-	`Composer.svelte` now (markup, card, and surfaces moved with the
-	composer). */
-	/* Idle-hide covers the inline attach error too (the strip rides
-	with the prompt from `Attachments.svelte`): same slide/fade so no
-	image bubble lingers over the chat, restored with the next input. */
+
+	/* Move the attachment error with the composer when it hides. */
 	.attach-error {
 		transition:
 			transform 0.25s ease,
@@ -7963,51 +7662,22 @@
 			opacity 0.25s ease,
 			visibility 0s linear 0.25s;
 	}
-	/* Reduced motion settles the summon instantly: no slide, no fade
-	ramp on the card or its error — what lands is the final frame.
-	After every ramp above (equal specificity, later wins), so the
-	desktop rise honors the OS setting like the drawers already do. */
-	/* (Card settle in `Composer.svelte`; the inline error below keeps
-	its own reduced-motion settle.) */
+	/* Honor reduced motion when revealing the composer error. */
+
 	@media (prefers-reduced-motion: reduce) {
 		.attach-error {
 			transition: none;
 		}
 	}
-	/* No entrance animation on the composer: it used to glide down on the
-	first message, exactly while the first tokens streamed in — on a slow
-	phone GPU the overlap reads as flicker. The composer just stays put. */
-	/* (Send button in `Composer.svelte`.) */
-	/* (Tools cluster, tool seats, voice/mic states, and selection
-	dock in `Composer.svelte`.) */
-	/* `.file-kind` badges render in `Attachments.svelte` now. */
-	/* (Field, placeholder, and tool-seating rules in
-	`Composer.svelte`.) */
-	/* Dark theme, gated on the resolved scheme (<html data-theme>)
-	instead of the OS query, so the settings switch can pin it. */
-	/* Caret rides --ink, placeholders ride --line-hover. */
-	/* Centered reading column on wide screens (DeepSeek-web rhythm).
-	The cap rides --chat-width off .app (desktop slider, 36 = the default
-	fixed width); the fallback keeps phones and older saves identical. */
-	/* Shared column width (sending status): global, since the status
-	renders in `SendingIndicator.svelte`; article and hero keep
-	their own pairings in their components. */
+
+	/* Keep the sending indicator aligned with the message column. */
 	:global(.sending) {
 		align-self: center;
 		width: 100%;
 		max-width: min(100%, calc(var(--chat-width, 36) * 1rem));
 		box-sizing: border-box;
 	}
-	/* (First-message offset in `MessageArticle.svelte`.) */
-	/* (Composer width and outline in `Composer.svelte`; the banner
-	keeps its own width there too.) */
-	/* `.attachments` keeps its own tray width in `Attachments.svelte`. */
-	/* `.review` keeps its own tray width in `ReviewDock.svelte`. */
-	/* (Pill-row width in `LangMenus.svelte`.) */
-	/* Missing-key banner above the attachment strip: paged markup,
-	so it keeps its own error pairing here (same tokens as the
-	composer's banner in `Composer.svelte`; Svelte scoping binds
-	each pairing to the markup that renders it). */
+
 	.error-banner {
 		margin: 0 1.2rem;
 		font-size: 0.85rem;
@@ -8029,48 +7699,4 @@
 	:global(html[data-theme="dark"]) {
 		color-scheme: dark;
 	}
-	/* .app rides the --bg/--ink tokens now; no dark override needed. */
-	/* aside rides the --bg/--line-soft tokens now; no dark override needed. */
-	/* active is transparent in the base already; row/new/del ride
-	--hover-wash/--focus/--alarm/--line/--dim now. */
-	/* Sidebar text never rides on inheritance alone: old phone
-	WebViews resolve button colors (ButtonText) against the wrong
-	scheme, and the × had no dark color at all. */
-	/* side-chat pins --ink (ButtonText trap); del rides --dim now. */
-	/* header carries no border width, so its dark border-color was a
-	no-op; .voice-float split out into --muted above (hover rides
-	--ink with the other tool icons). */
-	/* Selection tint rides --sel-tint now (pinned in the chrome paint test). */
-	/* .voice-float.on rides --ok now. */
-	/* .settings-panel rides the --bg/--line-soft tokens now; no dark override needed. */
-	/* The overlay pill rides --bg-raised/--line-soft now; no dark override needed. */
-	/* .modal rides the --bg/--ink/--line-soft tokens now; no dark override needed. */
-	/* Dialog × hovers render in each dialog component now. */
-	/* Phone gestures-list dark divisor moved with the dialog
-	(`ShortcutsModal.svelte`). */
-	/* (Waypoint sheet-head dark rides in `Waypoints.svelte`.) */
-	/* .bubble rides the --bg-wash token now; no dark override needed. */
-	/* plain-user is background:none in the base already: nothing to override. */
-	/* article.selected rides --focus now. */
-	/* .actions buttons ride --muted/--ink now (icon-btn shares the hover).
-	The read-aloud green rides in `MessageActions.svelte`. */
-	/* tool-icon hovers ride --ink now. */
-	/* .error-banner rides --error-bg/--error-ink now: no dark override needed. */
-	/* sent tags inherit body type; attachment pills ride --hl now
-	(rules live in `Attachments.svelte`). */
-	/* ann-wrap rides --line/--muted/--ink; review-tools ride --muted/--danger now. */
-	/* sel-menu rides --bg-raised/--line/--bg-wash/--ink;
-	ann-pop is dark-always; review rides --panel/--line-soft. */
-	/* .review-item.highlight rides --hl now. */
-	/* review-head/label ride --muted/--ink; review textarea rides --field/--line/--strong. */
-	/* Dark primary: light pill, dark text (mirrors the send
-	button's inversion); Cancel stays quiet gray text. */
-	/* edit-actions ride --invert/--invert-ink/--muted/--ink now. */
-	/* (The old translating-note .muted is gone with the separate
-	request: unasked annotations hold steady blue, never a placeholder.) */
-	/* .prompt rides --bg/--line/--line-hover/--focus now; no dark overrides needed. */
-	/* Lang menus ride --ink/--strong/--line/--bg-raised/--bg-wash/--focus now. */
-	/* .send-btn rides --invert/--invert-ink now. */
-	/* Study-sheet screen hide moved with the markup to
-	`StudySheet.svelte`; the print rules stay global in app.css. */
 </style>

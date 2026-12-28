@@ -339,6 +339,15 @@ cover an off state. -->
 		background: #30a46c;
 		visibility: hidden;
 	}
+	@keyframes voice-pulse {
+		0%,
+		100% {
+			opacity: 1;
+		}
+		50% {
+			opacity: 0.35;
+		}
+	}
 	.speaking-dot.on {
 		visibility: visible;
 		animation: voice-pulse 1.2s ease-in-out infinite;
@@ -534,12 +543,26 @@ cover an off state. -->
 		opacity: 0;
 		pointer-events: none;
 	}
+	/* The backwards fill keeps the tooltip hidden during a brief hover. */
+	@keyframes tip-rise {
+		from {
+			opacity: 0;
+			translate: -50% 4px;
+		}
+		to {
+			opacity: 1;
+			translate: -50% 0;
+		}
+	}
 	.actions [data-tip]:hover::after,
 	.actions [data-tip]:focus-visible::after {
 		animation: tip-rise 0.15s ease-out 2s backwards;
 		opacity: 1;
 	}
 	@media (prefers-reduced-motion: reduce) {
+		.speaking-dot.on {
+			animation: none;
+		}
 		.actions [data-tip]:hover::after,
 		.actions [data-tip]:focus-visible::after {
 			animation: none;
