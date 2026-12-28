@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 for (const stage of ["before text", "during text"] as const) {
 	test(
 		"reload " + stage + " preserves a retryable turn without resending",
-		async ({ page }) => {
+		async ({ page, context, pageErrors }) => {
 			await page.addInitScript(() => {
 				localStorage.setItem("ccez-mock-provider", "1");
 				if (!localStorage.getItem("ccez-llm-settings-v1"))
@@ -55,9 +55,28 @@ for (const stage of ["before text", "during text"] as const) {
 			await expect(page.locator("article.user")).toHaveCount(1);
 			await expect(page.locator("article.assistant")).toHaveCount(1);
 			expect(await calls()).toBe(1);
-			await page.reload();
-			await expect(body).toHaveText("Mock reply to: " + text);
-			await expect(page.locator("article.assistant .error")).toHaveCount(0);
+			// Rendering the final token can precede the shared storage write.
+			// Check the durable result from a new tab while this one finishes
+			// indexing the reply. A second immediate reload interrupts WebKit's
+			// worker module load.
+			await expect
+				.poll(() =>
+					page.evaluate(() => {
+						const chats = JSON.parse(
+							localStorage.getItem("ccez-llm-chats-v1") ?? "[]"
+						) as { messages: { content: string; error: string | null }[] }[];
+						return chats[0]?.messages.at(-1);
+					})
+				)
+				.toMatchObject({ content: "Mock reply to: " + text, error: null });
+			const reopened = await context.newPage();
+			reopened.on("pageerror", (error) => pageErrors.push(error.message));
+			await reopened.goto("/");
+			await expect(reopened.locator("article.assistant .rendered")).toHaveText(
+				"Mock reply to: " + text
+			);
+			await expect(reopened.locator("article.assistant .error")).toHaveCount(0);
+			await reopened.close();
 		}
 	);
 }
