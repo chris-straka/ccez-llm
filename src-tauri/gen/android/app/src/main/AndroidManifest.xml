@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The DeepSeek key from ccez-keys (Keyring.kt). -->
     <queries>
+        <!-- Find the system recognizer before asking for mic permission. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- The DeepSeek key from ccez-keys (Keyring.kt). -->
         <package android:name="uk.ccez.keys" />
     </queries>
     <!-- Asking from the phone's home screen (ccez-launcher's Ask, AskService in
