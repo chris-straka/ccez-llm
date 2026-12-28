@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { messageShortcut, annotateShortcut } from "$lib/message-shortcuts";
+	import { createShortcutKeys } from "$lib/shortcut-keys.svelte";
 	import { createSelectionEvents } from "$lib/selection-events";
 	import { createBrowserHost } from "$lib/browser-host.svelte";
 	import { createEditorAttachments } from "$lib/editor-attachments.svelte";
@@ -158,7 +160,6 @@
 	} from "$lib/languages";
 	import { listProviders, type ProviderId } from "$lib/providers/registry";
 	import { isImeKey } from "$lib/editContext";
-	import { createChordCompositionGuard } from "$lib/chord-composition";
 	import {
 		OFFLINE_FALLBACK_ID,
 		offlineTarget,
@@ -179,7 +180,6 @@
 	import {
 		indexAtViewportLine,
 		viewCursorLine,
-		isEscapeHold,
 		resolveSidebarSpaceEnter
 	} from "$lib/scrollkeys";
 	import {
@@ -366,20 +366,17 @@
 		deleteScope,
 		keyFacts,
 		answerCardKeyAction,
-		messageKeyAction,
 		pastesKeyAction,
 		promptIdleKeyAction,
 		sendKeyAction,
 		summonHideAction,
 		quickLangIndex,
 		zoomNarrows,
-		imeOwnsKey,
 		shortcutsFilterBlocksKey,
 		sidebarListAction,
 		sidebarSpeakTarget,
 		spaceKeyAction,
-		enterKeyAction,
-		counterPeekStep
+		enterKeyAction
 	} from "$lib/keybindings";
 	import {
 		closestFromTarget,
@@ -389,9 +386,7 @@
 		isFieldTarget,
 		isFilterTarget,
 		isIdleOwnedTarget,
-		isInspectFieldTarget,
 		isChatRowTarget,
-		isInteractiveTarget,
 		isPromptEditorTarget,
 		isPromptTarget,
 		isSidebarTarget,
@@ -1116,12 +1111,7 @@
 	let sideSearch = $state("");
 	/** Sidebar search input (tapping it focuses with the keyboard up). */
 	let sideSearchEl: HTMLInputElement | undefined = $state();
-	/**
-	 * Escape keydown timestamp for the exit-fullscreen chord: F while
-	 * Escape is held exits fullscreen (Escape alone never does). 0
-	 * when no press is held.
-	 */
-	let escDownAt = 0;
+	const shortcutKeys = createShortcutKeys(exitFullscreen);
 	const searchPalette = createSearchPalette(() => {
 		const annotations = collectSearchAnnotations(
 			chatState.chats,
@@ -2246,13 +2236,7 @@
 	let isMac = $state(true);
 	const altm = $derived(altKeyLabel(isMac));
 	let hasText = $state(false);
-	let altHeld = $state(false);
-	/** Shift held outside the prompt, or ⇧⌘ anywhere: the chat counter shows. */
-	let counterPeek = $state(false);
-	let counterPeekTimer: ReturnType<typeof setTimeout> | null = null;
-	/** Hold before the counter shows: long enough that a Shift tap
-	never flashes it, short enough to read as instant. */
-	const COUNTER_PEEK_MS = 120;
+	const altHeld = $derived(shortcutKeys.altHeld);
 	// Quiet to send: while a reply streams, the lib drops every send
 	// and stage — but only after doSend/stage already emptied the
 	// composer. Gating here keeps the button dead AND the draft intact,
@@ -8019,18 +8003,6 @@
 		);
 
 		const onKey = (event: KeyboardEvent) => {
-			// An IME owns its keys mid-composition: Enter picks the
-			// candidate and Esc drops the candidate list, never an app
-			// action or a closed layer. Cmd/Ctrl chords on a layout's
-			// dead keys (CSA's [ is a dead ^) stay the app's.
-			if (
-				imeOwnsKey({
-					...keyFacts(event),
-					isComposing: event.isComposing,
-					keyCode: event.keyCode
-				})
-			)
-				return;
 			// An open language menu owns letters, arrows, and Enter.
 			if (openLangMenu && langMenuKey(event)) {
 				consumeEvent(event);
@@ -8204,11 +8176,7 @@
 				editor?.blur();
 				return;
 			}
-			// Fullscreen-hold tracking rides above every Escape path:
-			// the keydown dismiss behavior below is untouched (a tap
-			// still dismisses exactly as today); the keyup handler
-			// exits fullscreen only past the hold threshold.
-			if (event.key === "Escape" && !event.repeat) escDownAt = Date.now();
+			shortcutKeys.noteEscape(event);
 			const inEditor = closestFromTarget(event.target, ".ta-input");
 			// One snapshot for the whole modifier-chord table below (see
 			// commandChord): priority lives in the table, bodies stay here
@@ -8568,56 +8536,6 @@
 				if (undoMessageDelete()) consumeEvent(event);
 				return;
 			}
-			// One snapshot for every hovered-message hotkey below: the
-			// guards each walked the target themselves, so this is also
-			// fewer ancestor walks per keypress, not more. The hover
-			// word resolves only for the A chords that read it (bare A
-			// and Shift+A): caretRangeFromPoint on every keypress would
-			// tax typing-adjacent keys for nothing.
-			const shiftAOnly =
-				event.key === "A" && !event.metaKey && !event.ctrlKey && !event.altKey;
-			const bareAOnly =
-				event.key === "a" &&
-				!event.metaKey &&
-				!event.ctrlKey &&
-				!event.altKey &&
-				!event.shiftKey;
-			const hoverHit =
-				(bareAOnly || shiftAOnly) &&
-				(hoveredIdx >= 0 || newsMode.news !== null) &&
-				(window.getSelection()?.toString() ?? "") === ""
-					? hoverWordRange(lastPointer)
-					: null;
-			const msgFacts = {
-				...keyFacts(event),
-				inEditor: inEditor !== null,
-				inField: isFieldTarget(event.target),
-				inEditable: isEditableTarget(event.target),
-				inInteractive: isInteractiveTarget(event.target),
-				inFieldOrFilter: isInspectFieldTarget(event.target),
-				hasSelection: (window.getSelection()?.toString() ?? "") !== "",
-				selInMessage: (() => {
-					// The summoned menu opens under a stationary
-					// cursor and steals :hover (clearing the hover
-					// index) while the selection stands: a selection
-					// in message text owns A with or without hover.
-					try {
-						const live = window.getSelection();
-						if (!live || live.isCollapsed) return false;
-						const anchor = live.anchorNode;
-						const el =
-							anchor instanceof Element ? anchor : anchor?.parentElement;
-						return !!el?.closest(".messages .rendered, .news-card-title");
-					} catch {
-						return false;
-					}
-				})(),
-				hoverWord: hoverHit?.word ?? null,
-				hoverHot: hoverHit !== null,
-				hoverBadgeId: annotateMode.hoverBadgeId,
-				hoveredIdx,
-				escDownAt
-			};
 			// E with an answer card open rewords its annotation (the
 			// card is the topmost layer, so it wins over hovered-row
 			// E below; typing in any field keeps the key).
@@ -8660,20 +8578,16 @@
 				void speakQuote(title, `chat-title:${speakChat.id}`, false, title);
 				return;
 			}
-			const msgAction = messageKeyAction(msgFacts);
-			if (msgAction === "annotate-selection") {
-				// A live selection plus A: file and send at once, exactly
-				// like a hovered word — the pill never opens (Shift+A
-				// opens it empty for a typed note instead). The menu
-				// never paints either: placeSelMenu only carries the
-				// quote into annotate, then the state clears in the
-				// same tick (Svelte batches — no flash).
-				event.preventDefault();
-				annotateMode.placeSelMenu();
-				annotateMode.annotate("", true);
-				annotateMode.selMenu = null;
-				return;
-			}
+			const shortcut = messageShortcut(event, {
+				inEditor: inEditor !== null,
+				hoverBadgeId: annotateMode.hoverBadgeId,
+				hoveredIdx,
+				escDownAt: shortcutKeys.escapeAt,
+				pointer: lastPointer,
+				news: newsMode.news !== null
+			});
+			if (annotateShortcut(event, shortcut, annotateMode)) return;
+			const msgAction = shortcut.action;
 			if (msgAction === "expand-selection") {
 				// Select, then C: a new message of his asking for more on
 				// that part, quoted, in the chat's language, focused so
@@ -8690,53 +8604,6 @@
 				enterEditMode();
 				void tick().then(() => editor?.caretToEnd());
 				return;
-			}
-			if (msgAction === "annotate-hovered-instant") {
-				// Hover a word, hit A: select it first, then file and
-				// send at once — neither the pill nor the menu ever
-				// opens. The decision already confirmed a word is
-				// under the pointer; a stale range selects nothing
-				// and files nothing (annotate guards the empty quote).
-				if (hoverHit) {
-					event.preventDefault();
-					window
-						.getSelection()
-						?.setBaseAndExtent(
-							hoverHit.node,
-							hoverHit.start,
-							hoverHit.node,
-							hoverHit.end
-						);
-					annotateMode.placeSelMenu();
-					annotateMode.annotate("", true);
-					annotateMode.selMenu = null;
-					return;
-				}
-			}
-			if (msgAction === "annotate-empty") {
-				// Shift+A opens the create box empty: a live selection
-				// files as-is, otherwise the hovered word selects
-				// itself first (same selection prelude, no "?" staged).
-				if (msgFacts.hasSelection) {
-					event.preventDefault();
-					annotateMode.placeSelMenu();
-					annotateMode.annotate("");
-					return;
-				}
-				if (hoverHit) {
-					event.preventDefault();
-					window
-						.getSelection()
-						?.setBaseAndExtent(
-							hoverHit.node,
-							hoverHit.start,
-							hoverHit.node,
-							hoverHit.end
-						);
-					annotateMode.placeSelMenu();
-					annotateMode.annotate("");
-					return;
-				}
 			}
 			if (msgAction === "pin-pinyin" || msgAction === "pin-furigana") {
 				// M pins pinyin, N pins furigana on the message in the
@@ -8762,11 +8629,8 @@
 				}
 			}
 			if (msgAction === "exit-fullscreen") {
-				// Esc+f exits fullscreen — the only way out. Escape
-				// alone never exits (it keeps its dismiss job).
 				consumeEvent(event);
-				escDownAt = 0;
-				void exitFullscreen();
+				shortcutKeys.exit();
 				return;
 			}
 			if (msgAction === "fold-hovered") {
@@ -9650,49 +9514,7 @@
 				return;
 			}
 		};
-		// Holding Option morphs the send button into "Add +" (stage).
-		const onAlt = (event: KeyboardEvent) => {
-			if (event.key === "Alt") altHeld = event.type === "keydown";
-		};
-		// Holding ⇧⌘ anywhere peeks the chat counter after a short
-		// hold; it stays up until either key is released.
-		const onShiftPeek = (event: KeyboardEvent) => {
-			const step = counterPeekStep({
-				...keyFacts(event),
-				type: event.type === "keyup" ? "keyup" : "keydown",
-				repeat: event.repeat
-			});
-			if (step === null) return;
-			if (counterPeekTimer !== null) clearTimeout(counterPeekTimer);
-			counterPeekTimer = null;
-			if (step === "hide") {
-				counterPeek = false;
-				return;
-			}
-			counterPeekTimer = setTimeout(() => {
-				counterPeekTimer = null;
-				counterPeek = true;
-			}, COUNTER_PEEK_MS);
-		};
-		/**
-		 * Escape keyup: a HOLD past the threshold exits fullscreen; a
-		 * tap does nothing here (the keydown path above already
-		 * dismissed menus/overlays exactly as today).
-		 */
-		const onEscapeUp = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			// A 2s hold exits fullscreen (tap never does — keydown above
-			// already dismissed exactly as today). Device-only path, like
-			// the Esc+f chord: no window chrome here, no observable effect.
-			if (isEscapeHold(escDownAt, Date.now())) void exitFullscreen();
-			escDownAt = 0;
-		};
 		const onBlur = () => {
-			altHeld = false;
-			counterPeek = false;
-			if (counterPeekTimer !== null) clearTimeout(counterPeekTimer);
-			counterPeekTimer = null;
-			escDownAt = 0;
 			threadScroll.keys.stop();
 			// A drag released off-window never sees mouseup: drop the
 			// containment so prose stays selectable on return.
@@ -9799,21 +9621,7 @@
 		void wireDeepLinks();
 		void wireSettingsFile();
 		void wireAgent();
-		// A chord the app consumed off a dead key must not leave the
-		// field composing its accent (see chord-composition.ts).
-		const chordComposition = createChordCompositionGuard(document);
-		const onKeyDown = (event: KeyboardEvent): void => {
-			if (browserHost.keydown(event)) return;
-			onKey(event);
-			if (event.defaultPrevented && (isImeKey(event) || event.key === "Dead"))
-				chordComposition.undo(event.target);
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		window.addEventListener("keydown", onAlt);
-		window.addEventListener("keyup", onAlt);
-		window.addEventListener("keydown", onShiftPeek);
-		window.addEventListener("keyup", onShiftPeek);
-		window.addEventListener("keyup", onEscapeUp);
+		shortcutKeys.watch(pageEvents.signal, browserHost.keydown, onKey);
 		window.addEventListener("keyup", threadScroll.keys.release);
 		window.addEventListener("blur", onBlur);
 		window.addEventListener("focusin", onFocusIn);
@@ -9908,13 +9716,6 @@
 				// Already torn down.
 			}
 			unlistenCapture = null;
-			window.removeEventListener("keydown", onKeyDown, true);
-			chordComposition.dispose();
-			window.removeEventListener("keydown", onAlt);
-			window.removeEventListener("keyup", onAlt);
-			window.removeEventListener("keydown", onShiftPeek);
-			window.removeEventListener("keyup", onShiftPeek);
-			window.removeEventListener("keyup", onEscapeUp);
 			window.removeEventListener("keyup", threadScroll.keys.release);
 			window.removeEventListener("blur", onBlur);
 			window.removeEventListener("focusin", onFocusIn);
@@ -10708,8 +10509,8 @@
 		It snaps in and out, no fade. -->
 		<p
 			class="chat-counter"
-			class:shown={counterPeek}
-			aria-hidden={!counterPeek}
+			class:shown={shortcutKeys.counterPeek}
+			aria-hidden={!shortcutKeys.counterPeek}
 		>
 			{chatState.chats.findIndex((c) => c.id === chatState.activeChatId) + 1} / {chatState
 				.chats.length}
