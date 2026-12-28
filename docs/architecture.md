@@ -214,6 +214,21 @@ shortcut targets the right item.
 The [drill tests](../src/lib/listen.test.ts) cover competing actions. The
 [browser tests](../e2e/listen.e2e.ts) exercise the same keys in a running drill.
 
+### What runs at startup
+
+[Launch settings](../src/lib/startup-settings.ts) read the saved prompt timeout
+before autosave can populate it. An older phone with no saved preference
+keeps the prompt visible. The [launch tests](../src/lib/startup-settings.test.ts)
+also cover a speech engine check that finishes after the page closes.
+
+[Editor focus](../src/lib/editor-focus.ts) retries desktop focus on the next
+frame, then measures the composer after paint. The
+[focus tests](../src/lib/editor-focus.test.ts) move the cursor to another
+field between frames. The [study session](../src/lib/study-session.ts)
+keeps vocabulary and grammar in sync and defers the import of older cards.
+Its [tests](../src/lib/study-session.test.ts) cover cancellation and repeated
+storage warnings.
+
 ### What happens when the page closes
 
 Each page owns an abort signal. It removes DOM listeners and stops native

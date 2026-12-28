@@ -1,4 +1,10 @@
 <script lang="ts">
+	import { watchEditorFocus } from "$lib/editor-focus";
+	import { watchStudySession } from "$lib/study-session";
+	import {
+		applyLaunchSettings,
+		loadLaunchSettings
+	} from "$lib/startup-settings";
 	import { createSentRefsCard } from "$lib/sent-refs.svelte";
 	import { createActionRow } from "$lib/action-row.svelte";
 	import { createMessageAids } from "$lib/message-aids.svelte";
@@ -119,12 +125,9 @@
 	} from "$lib/chat";
 	import { fileComposerDraft, type ComposerDraft } from "$lib/chatSwitch";
 	import {
-		loadSettings,
-		hasSavedPromptTimeout,
 		activeThinkingSupport,
 		activeThinkingId,
 		resolveTheme,
-		systemLocale,
 		PROMPT_WIDTH_BASE_REM,
 		FONT_SCALE_MAX,
 		MESSAGE_GAP_DEFAULT,
@@ -133,15 +136,13 @@
 		effectivePromptWidth,
 		FULLBLEED_FONT_SCALE,
 		HYPHENATE_FONT_SCALE,
-		PROMPT_IDLE_ALWAYS,
-		PROMPT_IDLE_NEVER
+		PROMPT_IDLE_ALWAYS
 	} from "$lib/settings";
 	import { serveAgent } from "$lib/agent";
 	import { QUICK_ASK_PREFIX, serveQuickAsk } from "$lib/quickAsk";
 	import { NotePrefetch, noteKey, wordsToPrefetch } from "$lib/note-prefetch";
 	import { paragraphForQuote } from "$lib/quote-match";
 	import { resolveProviderFor } from "$lib/providers/resolve";
-	import { onSaveFailure } from "$lib/save-failure";
 	import { createSleepClaim } from "$lib/sleep-claim";
 	import { cycleThinkingId } from "$lib/providers/thinking";
 	import {
@@ -277,8 +278,6 @@
 		isAndroidUserAgent,
 		isIOSUserAgent,
 		canWindowDrag,
-		currentPlatform,
-		micButtonsShown,
 		altKeyLabel,
 		visibleProviderIds,
 		stepCyclicId,
@@ -347,9 +346,6 @@
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import { WordList } from "$lib/wordList.svelte";
 	import { learnInterest, lookupInterest } from "$lib/grammarInterests";
-	import { importCardNames } from "$lib/grammarReview";
-	import { offerReview } from "$lib/grammarReview.svelte";
-	import { watchGrammar } from "$lib/grammarHistory";
 	import { useWordSource } from "$lib/weakSpots";
 	import { listWord } from "$lib/word-card";
 	import {
@@ -371,12 +367,10 @@
 		speechAttemptable,
 		appendDictation,
 		dictationInsert,
-		effectiveSpeechLang,
-		micAvailable
+		effectiveSpeechLang
 	} from "$lib/voice";
 	import {
 		prewarmNative,
-		nativeTtsSupported,
 		quoteLangFor,
 		sentenceForQuote,
 		sentenceLangsFor,
@@ -385,7 +379,6 @@
 	import {
 		clearStudyBadge,
 		dismissReplyNotificationAsync,
-		ensureReplyNotificationPermissionAsync,
 		hapticBeatAsync,
 		notifyReplyDoneAsync,
 		setStudyBadge,
@@ -411,16 +404,8 @@
 	} from "$lib/desktop";
 
 	const chatState = $state(createChatState());
-	/** Settings as loaded, with the launch-only resets applied (boot
-	reads go through this; the live object below is bound into the
-	settings panels). */
-	const bootSettings = loadSettings();
-	// The chat list always starts closed — a persisted open state never
-	// survives a start or refresh.
-	bootSettings.sidebarCollapsed = true;
-	// Voice readback always starts off for the same reason: every launch
-	// begins quiet, no matter what it was left on.
-	bootSettings.voice = false;
+	const { settings: bootSettings, idleTimeoutCustomized } =
+		loadLaunchSettings();
 	let settings = $state(bootSettings);
 
 	const useMock = mockProviderEnabled();
@@ -1960,8 +1945,6 @@
 		else openSettingsPanel();
 	}
 
-	// Check before the first autosave can fill in the default timeout.
-	const idleTimeoutCustomized = hasSavedPromptTimeout();
 	const promptVisibility = createPromptVisibility({
 		initiallyIdle:
 			bootSettings.promptIdleSec === PROMPT_IDLE_ALWAYS &&
@@ -5508,66 +5491,32 @@
 			else composerFiles.handlers.onImagesPasted(files);
 		});
 		// What other apps starred or knew since last time, and as they do.
-		const stopWords = wordList.watch();
-		const stopGrammar = watchGrammar();
-		const stopReview = offerReview(
-			() => chatState.chats,
-			() => providerKeys.resolveActive()
-		);
-		const cardImport = setTimeout(() => {
-			if (!useMock) importCardNames(chatState.chats);
-		}, 2500);
-		// Chats and the key that unlocks the API keys stay: Safari
-		// clears a site's storage after a week away unless it's asked.
-		void navigator.storage?.persist?.().catch(() => {});
-		// A failed save keeps working in memory: say so once per
-		// kind, before a relaunch loses what didn't save.
-		const saveWarned: string[] = [];
-		onSaveFailure((copy) => {
-			if (saveWarned.includes(copy)) return;
-			saveWarned.push(copy);
-			flashErrorToast(copy);
-		}, signal);
-		signal.addEventListener(
-			"abort",
-			() => {
-				stopWords();
-				stopGrammar();
-				stopReview();
-				clearTimeout(cardImport);
-			},
-			{ once: true }
-		);
+		watchStudySession(signal, {
+			words: wordList,
+			chats: () => chatState.chats,
+			provider: () => providerKeys.resolveActive(),
+			mock: useMock,
+			warn: flashErrorToast
+		});
 		const layout = configureMobileLayout();
 		androidUI = layout.touch;
 		iosUI = layout.ios;
 		browserHost.mount(signal);
 		void watchDrive(signal, browser);
-		// Phones keep the prompt on screen instead of idle-hiding it:
-		// there is no keyboard summon (i/Enter/Space) and the sliders
-		// are hidden, so migrate an uncustomized timeout to "never"
-		// and release any boot park before first paint.
-		if (androidUI && !idleTimeoutCustomized) {
-			settings.promptIdleSec = PROMPT_IDLE_NEVER;
-			persistSettings();
-			promptVisibility.reveal();
-		}
-		// Shortcuts-modal labels: navigator.platform with User-Agent
-		// Client Hints winning (see currentPlatform). Unknown platforms
-		// read as non-Mac, so the Ctrl/Alt labels show.
-		isMac = currentPlatform().isMac;
-		// One engine everywhere, pinned silently (the desktop engine
-		// picker is gone): system voices when the bridge is up, web
-		// voices when it is not. The settings panel repeats the probe
-		// for its picker; this is the silent path.
-		void nativeTtsSupported().then((supported) => {
-			if (signal.aborted) return;
-			const want = supported ? "native" : "web";
-			if (settings.voiceEngine !== want) {
-				settings.voiceEngine = want;
-				persistSettings();
-			}
+		const platform = applyLaunchSettings(signal, {
+			get settings() {
+				return settings;
+			},
+			touch: layout.touch,
+			idleTimeoutCustomized,
+			replyLang:
+				chatState.chats.find((c) => c.id === chatState.activeChatId)
+					?.replyLang ?? null,
+			persist: persistSettings,
+			revealPrompt: () => promptVisibility.reveal()
 		});
+		isMac = platform.isMac;
+		canMic = platform.canMic;
 		function appendDraft(text: string): void {
 			if (!chatState.activeChatId) newChat(chatState);
 			editor?.setText(joinExternalDraft(editor?.getText() ?? "", text));
@@ -5615,27 +5564,6 @@
 			attach: composerFiles.addFiles,
 			fail: failAttach
 		});
-		// A pill-owned voice must not leak past its chat: when the
-		// launch chat carries no reply pill and nobody pinned the
-		// field, the voice falls back to the system default — new
-		// chats start in English, pill chats reinstall their own.
-		const launchChat =
-			chatState.chats.find((c) => c.id === chatState.activeChatId) ?? null;
-		if (!settings.voiceLangPinned && !launchChat?.replyLang) {
-			const fallback = systemLocale();
-			if (settings.voiceLang !== fallback) {
-				settings.voiceLang = fallback;
-				persistSettings();
-			}
-		}
-		// Startup notification ask (the send gesture keeps its own):
-		// with the background ping on, ask on launch so a later
-		// backgrounded long reply may notify. No-op unless undecided.
-		if (settings.replyNotifications) {
-			void ensureReplyNotificationPermissionAsync({
-				shell: tauriBackendAvailable()
-			});
-		}
 		// Swiping toward one drawer first dismisses the opposite drawer.
 		// Another swipe in the same direction leaves an open drawer alone.
 		function applyDrawer(target: EdgePanel): void {
@@ -5848,25 +5776,16 @@
 		};
 		document.addEventListener("click", onPressHaptic, capture);
 		document.addEventListener("input", onStepHaptic, { signal });
-		// Desktop lands in the prompt on launch; phones don't — popping
-		// the keyboard on every cold start is the mobile annoyance.
-		// Always-hide mode never takes focus on its own: the prompt is
-		// visible exactly while the composer holds focus, so a mount
-		// steal would restore it straight back (and fight every
-		// remount, including hot reloads).
-		if (!androidUI && settings.promptIdleSec !== PROMPT_IDLE_ALWAYS) {
-			editor.focus();
-			// Mount-time focus can lose to hydration churn; retry on next
-			// frame so a fresh window and a new chat both land in the prompt.
-			requestAnimationFrame(() => editor?.focus());
-		}
-		// First paint can measure while the webview is still settling
-		// (window restore, DPR): cached line boxes go stale and the prompt
-		// snaps to a new height on the next measure. Settle it up front,
-		// after paint, like the window-focus path does.
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => editor?.remeasure())
-		);
+		watchEditorFocus(signal, {
+			editor,
+			touch: androidUI,
+			get alwaysHidden() {
+				return settings.promptIdleSec === PROMPT_IDLE_ALWAYS;
+			},
+			get note() {
+				return annPop ? noteEditor.box : null;
+			}
+		});
 
 		// Badge press switches the edit box directly (A → B in one
 		// click). Mousedown with preventDefault runs before the open
@@ -5936,49 +5855,7 @@
 			// containment so prose stays selectable on return.
 			pointerSelection.reset();
 		};
-		// Coming back to the window lands you in the prompt (pill box when
-		// annotating), so Tab continues from there. Never yank focus out of
-		// a field that already holds it.
-		const onWinFocus = () => {
-			// Back from background: the reply was seen, drop its badge.
-			clearStudyBadge();
-			const active = document.activeElement;
-			if (
-				active &&
-				active !== document.body &&
-				document.contains(active) &&
-				(active.tagName === "INPUT" ||
-					active.tagName === "TEXTAREA" ||
-					active.tagName === "SELECT" ||
-					(active instanceof HTMLElement && active.isContentEditable))
-			) {
-				return;
-			}
-			if (annPop && noteEditor.box)
-				noteEditor.box.focus({ preventScroll: true });
-			else if (settings.promptIdleSec !== PROMPT_IDLE_ALWAYS) {
-				// Remeasure first (a no-op for the textarea composer, kept
-				// for the interface): occlusion or a DPR change while away
-				// can leave layout caches stale. Always-hide mode skips
-				// the focus steal: returning to the window must not summon
-				// a hidden prompt.
-				editor?.remeasure();
-				editor?.focus();
-			}
-		};
-		// Web SpeechRecognition is service-blocked inside Tauri
-		// shells, so the Mic buttons ride the native recognizer there
-		// (macOS and Android have one; Windows and Linux shells hide
-		// the buttons instead of toasting an error on every tap).
-		canMic = micButtonsShown(
-			micAvailable(),
-			tauriBackendAvailable(),
-			currentPlatform().isMac,
-			isAndroidUserAgent(navigator.userAgent),
-			isIOSUserAgent(navigator.userAgent)
-		);
 		const stopWatchingVoices = playback.watchVoices();
-		window.addEventListener("focus", onWinFocus, { signal });
 		images.watch(signal);
 		const stopKeyboardViewport = watchKeyboardViewport({
 			phoneRoot: () => (androidUI ? appEl : undefined),
