@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createQuoteNavigation } from "$lib/quote-navigation";
 	import { watchKeyboardViewport } from "$lib/keyboard-viewport";
 	import { createThreadScroll } from "$lib/thread-scroll.svelte";
 	import { createComposerLayout } from "$lib/composer-layout";
@@ -321,26 +322,16 @@
 	import { AnnotationDrafts } from "$lib/annotation-drafts.svelte";
 	import {
 		trimParagraphTerminator,
-		quoteRange,
-		rangesExcludingReadings,
-		wrapRangeExcludingBadges,
-		unwrapMark,
-		invalidateWashPaint,
 		lockSelectionToMessage,
 		snapSelectionToWordEdges,
 		wordEdgeExtensions
 	} from "$lib/annotations-stamp";
 	import {
-		ANN_FLASH_NAME,
 		clearAnnotationWash,
-		flashFadeSchedule,
-		highlightsSupported,
 		paintAnnotationWash,
-		prefersReducedMotion,
 		SEL_SNAP_NAME
 	} from "$lib/annHighlights";
-	import { badgeHover } from "$lib/hoverWash";
-	import { startBlink, startHighlightFade, startMarkFade } from "$lib/blink";
+	import { startBlink } from "$lib/blink";
 	import { createRefMemo } from "$lib/aidLoading";
 	import { NewsMode } from "$lib/news-mode.svelte";
 	import { ListenMode, type NativeGradeResult } from "$lib/listen-mode.svelte";
@@ -534,7 +525,6 @@
 		commitEditTarget,
 		shouldRumbleOnFirstToken
 	} from "$lib/submit";
-	import { rectInClear, clearLandingDelta } from "$lib/viewport";
 	import { ChatSearchStore, createSearchWorker } from "$lib/chatSearchStore";
 
 	import { isPermissionDismissal } from "$lib/intake";
@@ -1299,11 +1289,15 @@
 	let refsEditing: { messageId: ChatMsgId; n: number } | null = $state(null);
 	let refsEditDraft = $state("");
 	let refsEditBox: HTMLInputElement | null = $state(null);
-	/** Destination mark-flash timer: re-jumps restart it, expiry
-	releases the highlight (self-clearing — no chat-switch hook to
-	forget). Jumps flash marks only, never layered with a Highlight
-	wash twin. */
-	let stopJumpFlash: (() => void) | null = null;
+	const quoteNavigation = createQuoteNavigation({
+		indexOf: (id) =>
+			viewChat.messages.findIndex((message) => message.id === id),
+		reviewOpen: () => reviewOpen,
+		hoverBadge: (id) => {
+			annotateMode.hoverBadgeId = id;
+		},
+		pulse: pulseLanded
+	});
 	/** Sent-row blink: the pressed row flashes like a draft row (same
 	phases), so the press reads even where the highlight wash can't
 	paint. Keyed by message + number, not id — baked refs have none. */
@@ -2209,8 +2203,8 @@
 		commitPromptEdit: () => commitPromptAnnEdit(),
 		editInPrompt: (comment) =>
 			editAnnotationInPrompt({ pending: true }, comment),
-		scrollRectIntoClear: (rect) => scrollRectIntoClear(rect),
-		flashJumpMark: (locate) => flashJumpMark(locate),
+		scrollRectIntoClear: quoteNavigation.reveal,
+		flashJumpMark: quoteNavigation.flash,
 		unstick: () => {
 			threadScroll.unpin();
 		},
@@ -2856,7 +2850,7 @@
 				requestAnimationFrame(() => {
 					const el = document.getElementById(`msg-${index}`);
 					el?.focus({ preventScroll: true });
-					if (flashText) jumpToQuotedText(msgId, flashText);
+					if (flashText) quoteNavigation.jump(msgId, flashText);
 					else {
 						el?.scrollIntoView({ block: "center", behavior: "smooth" });
 						pulseLanded(index);
@@ -2912,7 +2906,7 @@
 		const flashText = msg ? matchedText(msg.content, find.query) : null;
 		requestAnimationFrame(() => {
 			// Each stop flashes the matched words inside the message.
-			if (msg && flashText) jumpToQuotedText(msg.id, flashText);
+			if (msg && flashText) quoteNavigation.jump(msg.id, flashText);
 			else {
 				document
 					.getElementById(`msg-${index}`)
@@ -2931,7 +2925,7 @@
 			for (const msg of viewChat.messages) {
 				const text = matchedText(msg.content, query);
 				if (text) {
-					jumpToQuotedText(msg.id, text);
+					quoteNavigation.jump(msg.id, text);
 					return;
 				}
 			}
@@ -5451,51 +5445,6 @@
 	}
 
 	/**
-	 * Land a located rect where it stays visible: inside the chat
-	 * column, above the composer dock (prompt plus the open review).
-	 * Already-clear rects never move; covered ones settle at a third
-	 * of the clear height so the quote reads with context around it.
-	 */
-	function scrollRectIntoClear(rect: DOMRect): void {
-		const scroller = document.querySelector(".messages");
-		if (!(scroller instanceof HTMLElement)) return;
-		const area = scroller.getBoundingClientRect();
-		const prompt =
-			document.querySelector(".prompt")?.getBoundingClientRect().height ?? 0;
-		const review = reviewOpen
-			? (document.querySelector(".ann-wrap .review")?.getBoundingClientRect()
-					.height ?? 0)
-			: 0;
-		const dock = prompt + review + 16;
-		if (rectInClearView(rect, area, dock)) return;
-		scroller.scrollBy({
-			top: clearLandingDelta(rect.top, area.top, area.height, dock),
-			behavior: "smooth"
-		});
-	}
-
-	/** True when a rect already reads in the clear viewport (same geometry
-	as the scroll landing above): the jump flash gates on this, so its
-	hold only burns once the eye can land on it. */
-	function rectInClearView(
-		rect: DOMRect,
-		area?: DOMRect,
-		dock?: number
-	): boolean {
-		const scroller = document.querySelector(".messages");
-		if (!(scroller instanceof HTMLElement)) return true;
-		const box = area ?? scroller.getBoundingClientRect();
-		const prompt =
-			document.querySelector(".prompt")?.getBoundingClientRect().height ?? 0;
-		const review = reviewOpen
-			? (document.querySelector(".ann-wrap .review")?.getBoundingClientRect()
-					.height ?? 0)
-			: 0;
-		const clear = dock ?? prompt + review + 16;
-		return rectInClear(rect.top, rect.bottom, box.top, box.bottom, clear);
-	}
-
-	/**
 	 * Previous-annotations quote press: only the quote text navigates
 	 * (see annotateMode.reviewQuoteClick) — the note stays selectable, buttons keep
 	 * their clicks, dead space navigates nowhere. A drag-select ending
@@ -5550,7 +5499,7 @@
 			return;
 		}
 		if (target.kind === "quoted") {
-			jumpToQuotedText(target.messageId, quote);
+			quoteNavigation.jump(target.messageId, quote);
 			return;
 		}
 		if (target.kind === "gone") {
@@ -5561,191 +5510,6 @@
 			.querySelector(`#msg-${target.index}`)
 			?.scrollIntoView({ block: "center", behavior: "smooth" });
 		pulseLanded(target.index);
-	}
-
-	/**
-	 * Sent-annotation landing: locate the quote in its owner's rendered
-	 * text, land it clear of the dock, and flash the quote once
-	 * through the Highlight registry (the jump clears the hover wash
-	 * first, so no twin layers under it). A folded message
-	 * hides its text from the locator: land on the message itself
-	 * instead.
-	 */
-	function jumpToQuotedText(messageId: ChatMsgId, quote: string): void {
-		const index = viewChat.messages.findIndex((m) => m.id === messageId);
-		const locate = (): Range | null => {
-			const article =
-				index >= 0 ? document.querySelector(`#msg-${index}`) : null;
-			const root = article?.querySelector(".rendered") ?? article;
-			return root instanceof HTMLElement ? quoteRange(root, quote) : null;
-		};
-		const range = locate();
-		if (range) {
-			scrollRectIntoClear(range.getBoundingClientRect());
-			flashJumpMark(locate);
-		} else if (index >= 0) {
-			// No words to flash (folded, or the quote spans markup):
-			// tint the whole message instead.
-			const article = document.querySelector(`#msg-${index}`);
-			if (article instanceof HTMLElement) {
-				article.scrollIntoView({ block: "center", behavior: "smooth" });
-				pulseLanded(index);
-			}
-		}
-	}
-
-	/** Unwrap every destination flash mark (re-jump pre-clear and
-	expiry share it; a re-render that already dropped them no-ops). */
-	function clearJumpMarks(): void {
-		try {
-			document
-				.querySelectorAll("mark.ccez-ann-flash")
-				.forEach((m) => unwrapMark(m as HTMLElement));
-		} catch {
-			// Cosmetic: never break the jump.
-		}
-	}
-
-	/** Jump flash entry: the hold only burns once the quote reads in
-	the clear viewport. A far jump paints at once when already clear;
-	otherwise the paint waits for scroll settle (same re-arm pattern
-	as the edit card), capped so a stalled scroll still lands. A
-	re-jump cancels the wait through the shared stopper. */
-	function flashJumpMark(locate: () => Range | null): void {
-		stopJumpFlash?.();
-		stopJumpFlash = null;
-		const first = locate();
-		if (!first || rectInClearView(first.getBoundingClientRect())) {
-			flashJumpMarkNow(locate);
-			return;
-		}
-		let done = false;
-		let timer: ReturnType<typeof setTimeout> | null = null;
-		const finish = (): void => {
-			if (done) return;
-			done = true;
-			if (timer !== null) clearTimeout(timer);
-			window.removeEventListener("scroll", onScroll, true);
-			flashJumpMarkNow(locate);
-		};
-		const onScroll = (): void => {
-			if (done) return;
-			if (timer !== null) clearTimeout(timer);
-			timer = setTimeout(finish, 150);
-		};
-		window.addEventListener("scroll", onScroll, true);
-		timer = setTimeout(finish, 2000);
-		stopJumpFlash = () => {
-			done = true;
-			if (timer !== null) clearTimeout(timer);
-			window.removeEventListener("scroll", onScroll, true);
-			stopJumpFlash = null;
-		};
-	}
-
-	/** Flash the destination quote in draft yellow, hold it, then
-	fade it out through the flash grades (a re-jump restarts the
-	schedule; expiry clears itself). The flash paints through the
-	Highlight registry: zero DOM nodes move, so the mid-quote badge
-	anchor never shifts and text never reflows — the whole point of
-	leaving DOM marks behind. The DOM path below runs in the shell
-	(whose overlay ignores registry writes between forced repaints)
-	and where the Highlight API is missing. Every paint re-locates: a chat
-	re-render mid-scroll (scroll-driven state swaps the text nodes)
-	detaches the old range, and repainting the same dead range
-	would fade nothing. A failed re-locate clears rather than
-	abandoning: the quote is gone, so nothing must linger. Yellow
-	must never stick. */
-	function flashJumpMarkNow(locate: () => Range | null): void {
-		stopJumpFlash?.();
-		stopJumpFlash = null;
-		clearJumpMarks();
-		// One landing, one highlight: a hover wash alive under the
-		// cursor (the jump scrolled the message beneath it) would
-		// twin the flash with offset edges. Route the clear through
-		// the shared machine so a later re-hover still reports.
-		badgeHover((id: string | null) => (annotateMode.hoverBadgeId = id), null);
-		// Registry fade everywhere but the shell: its overlay only
-		// repaints on forced frames, so grades never show there.
-		if (highlightsSupported() && !tauriBackendAvailable()) {
-			clearAnnotationWash(ANN_FLASH_NAME);
-			for (const grade of flashFadeSchedule()) clearAnnotationWash(grade);
-			let root: HTMLElement | null = null;
-			const rootOf = (range: Range): HTMLElement | null => {
-				const el =
-					range.startContainer instanceof Element
-						? range.startContainer
-						: range.startContainer.parentElement;
-				const found = el?.closest(".rendered") ?? null;
-				return found instanceof HTMLElement ? found : null;
-			};
-			const paintFresh = (): boolean => {
-				const range = locate();
-				if (!range) return false;
-				root = rootOf(range);
-				return paintAnnotationWash(
-					rangesExcludingReadings(range),
-					ANN_FLASH_NAME
-				);
-			};
-			const nudgeLiveRoot = (): void => {
-				// Resolve the root fresh: a re-render mid-scroll
-				// (scroll-driven state swaps the text nodes) can
-				// detach the root captured at paint time, and
-				// nudging a detached tree repaints nothing — the
-				// flash pixels stick. Fall back to the capture.
-				const live = locate();
-				const target = (live ? rootOf(live) : null) ?? root;
-				if (target) invalidateWashPaint(target);
-			};
-			const release = (): void => {
-				clearAnnotationWash(ANN_FLASH_NAME);
-				for (const grade of flashFadeSchedule()) clearAnnotationWash(grade);
-				nudgeLiveRoot();
-			};
-			if (!paintFresh()) return;
-			// Reduced motion keeps the old blink-off; everyone else
-			// gets hold-then-fade, never an instant vanish.
-			if (prefersReducedMotion()) {
-				stopJumpFlash = startBlink(paintFresh, release, { phases: 2 });
-				return;
-			}
-			stopJumpFlash = startHighlightFade({
-				locate,
-				paint: (range, name) => {
-					paintAnnotationWash(rangesExcludingReadings(range), name);
-				},
-				clear: (name) => clearAnnotationWash(name),
-				full: ANN_FLASH_NAME,
-				grades: flashFadeSchedule(),
-				holdMs: 700,
-				stepMs: 50,
-				// The shell may not repaint on a registry write
-				// alone, so intermediate grades would never show
-				// and the landing would snap off instead of
-				// fading — force each step to display.
-				onStep: nudgeLiveRoot,
-				onDone: release
-			});
-			return;
-		}
-		// DOM fade for the shell (and engines without Highlights):
-		// the shell's highlight overlay ignores registry writes
-		// between forced repaints, so graded registry fades show
-		// only their hold and snap off — real marks with a plain
-		// CSS fade display on every engine. Badge carve-out: a
-		// whole-range extract would drag the mid-quote anchor
-		// into the mark and back out, shaking the marker.
-		const range = locate();
-		if (!range) return;
-		const parts = wrapRangeExcludingBadges(range, "ccez-ann-flash");
-		if (parts.length === 0) return;
-		stopJumpFlash = startMarkFade({
-			marks: parts,
-			holdMs: 700,
-			fadeMs: prefersReducedMotion() ? 0 : 250,
-			onDone: clearJumpMarks
-		});
 	}
 
 	/**
@@ -13499,6 +13263,7 @@
 			window.removeEventListener("dblclick", onDoubleClick);
 			window.removeEventListener("auxclick", onMiddleClick);
 			window.removeEventListener("contextmenu", onContextMenu, true);
+			quoteNavigation.destroy();
 			threadScroll.destroy();
 			stopSpeaking();
 			stopNative();
