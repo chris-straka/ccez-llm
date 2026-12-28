@@ -60,7 +60,6 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		toggleFold: (id: ChatMsgId) => void;
 		toggleMessageActions: (id: ChatMsgId, event: MouseEvent) => void;
 		articleLeave: (event: MouseEvent, msg: ChatMsg, index: number) => void;
-		editFocusOut: (event: FocusEvent) => void;
 		editAction: (node: HTMLElement) => { destroy(): void };
 		toggleSentTag: (msg: ChatMsg, attId: string) => void;
 		copyAttachment: (att: Attachment) => void;
@@ -570,7 +569,6 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 					articleEnter: () => actions.hoverRow(i),
 					articleLeave: (event: MouseEvent) =>
 						actions.articleLeave(event, msg, i),
-					editFocusOut: (event: FocusEvent) => actions.editFocusOut(event),
 					editAction: (node: HTMLElement) => actions.editAction(node),
 					tags: {
 						toggle: (id: string) => actions.toggleSentTag(msg, id),

@@ -41,8 +41,7 @@ where the text sat, like the composer's promptEl pattern). -->
 		articleClick: (event: MouseEvent) => void;
 		articleEnter: () => void;
 		articleLeave: (event: MouseEvent) => void;
-		editFocusOut: (event: FocusEvent) => void;
-		/** In-place editor mount (the page's msgEditAction). */
+		/** Mount the editor and release its listeners when the row closes. */
 		editAction: (node: HTMLElement) => { destroy(): void };
 		/** Shared by both SentAttachments variants. */
 		tags: SentAttachmentsActions;
@@ -291,7 +290,7 @@ where the text sat, like the composer's promptEl pattern). -->
 		where the text sat and sizes to it. Commit lives on
 		the row's checkmark (or Enter); focus leaving the
 		box cancels back to the untouched message. -->
-		<div class="msg-edit" onfocusout={actions.editFocusOut}>
+		<div class="msg-edit">
 			<div class="msg-edit-box" use:actions.editAction></div>
 		</div>
 	{:else if launch && folded}

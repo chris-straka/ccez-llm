@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createEditorAttachments } from "$lib/editor-attachments.svelte";
+	import { createInlineEditor } from "$lib/inline-editor.svelte";
 	import { createReplyActivity } from "$lib/reply-activity.svelte";
 	import { createHandsFreeSession } from "$lib/hands-free-session.svelte";
 	import { createMicrophone } from "$lib/microphone.svelte";
@@ -166,8 +168,6 @@
 	import { getCurrentWindow } from "@tauri-apps/api/window";
 	import { emit, listen } from "@tauri-apps/api/event";
 	import {
-		bakeEditedMessage,
-		caretAfterPaste,
 		type PromptEditor,
 		type PromptEditorOptions,
 		type SubmitKind
@@ -237,29 +237,11 @@
 		VOICE_TIMEOUT_MS
 	} from "$lib/notices";
 	import {
-		FILE_MARKER,
-		IMAGE_MARKER,
-		fileMarkerInsert,
-		fileToAttachment,
 		stripAttachmentMarkers,
-		imageMarkerInsert,
-		attachmentImageBlobsAt,
-		clipboardPngBlob,
-		countMarkers,
-		countPasteSlots,
-		isPastedTextAttachment,
-		makePastedTextAttachment,
-		pastedMarkerInsert,
-		pastedTextsAt,
-		writePastedTextAt,
-		splicePastedText,
 		spliceSendText,
-		syncTagRemovals,
-		stripPastedMarkers,
 		sentTagModelsFor,
 		toggleTagKey,
 		type Attachment,
-		type AttachmentKind,
 		type AttachTagModel,
 		type SentTagAction
 	} from "$lib/attachments";
@@ -268,7 +250,6 @@
 		buildMarksFor,
 		buildNewsMarks,
 		aidedTextForMsg,
-		seedAnnotationsFromRefs,
 		annotationCopyText,
 		promptAnnWashIdFor,
 		annEditCommitToast,
@@ -282,12 +263,7 @@
 	} from "$lib/annotations";
 	import { repeatInksByMessage, type RepeatInk } from "$lib/ann-repeats";
 	import { resolveSentRefTarget } from "$lib/quote-match";
-	import {
-		withAnnotations,
-		annRefsFor,
-		commitRefsEdit,
-		planClearSentRefs
-	} from "$lib/annotation-block";
+	import { commitRefsEdit, planClearSentRefs } from "$lib/annotation-block";
 	import {
 		pressExpandedSelection,
 		selMenuPlacement,
@@ -481,7 +457,6 @@
 		sendAction,
 		editMessageAction,
 		newestUserMessageIndex,
-		commitEditTarget,
 		shouldRumbleOnFirstToken
 	} from "$lib/submit";
 
@@ -830,10 +805,15 @@
 			}
 		}
 	});
-	let attachments = $state<Attachment[]>([]);
-	/** In-flight attachment reads (counter: multi-file drops overlap).
-	While nonzero the paperclip dims and reports progress. */
-	let attachBusy = $state(0);
+	const attachmentFeedback = {
+		clearError: () => clearNotice(notices, "inline"),
+		error: failAttach
+	};
+	const composerFiles = createEditorAttachments(
+		() => editor,
+		attachmentFeedback
+	);
+	const attachments = $derived(composerFiles.list);
 	// The selection menu's quote takes whole words: tint the rest of
 	// any word its highlight cut through, leaving the selection (and
 	// its touch handles) as drawn.
@@ -1210,26 +1190,15 @@
 	paint. Keyed by message + number, not id — baked refs have none. */
 	let refsBlink: { messageId: ChatMsgId; n: number } | null = $state(null);
 	let stopRefsBlink: (() => void) | null = null;
-	/** Own message under in-place edit (null when no edit is open).
-	Enter saves + resends; Alt+Enter saves without resending; Esc cancels. */
-	let editingMsgId: ChatMsgId | null = $state(null);
-	/** Draft list stash and filed view live in the drafts controller. */
-	/** In-place editor handle (null unless an own-message edit is mounted). */
-	let msgEditor: PromptEditor | null = null;
-	/** Seed text for the in-place editor (prose plus image-marker lines). */
-	let editingSeed = $state("");
-	/** Ids of the refs seeded into the live list for the open edit:
-	the save rebakes whichever of them survive (deleting one drops
-	it from the block). */
-	let editingSeedIds = new Set<string>();
-	/** Attachments of the message under edit (the composer's own stay untouched). */
-	let editingAttachments = $state<Attachment[]>([]);
-	/** Last reconciled marker counts inside the in-place editor (images, files, pastes). */
-	let editingPrevMarkers = 0;
-	let editingPrevFileMarkers = 0;
-	let editingPrevPasted = 0;
-	/** Programmatic inline edits must not reconcile against themselves. */
-	let editingMarkerMuted = false;
+	const inlineEditor = createInlineEditor(
+		{
+			commit: commitMessageEdit,
+			cancel: cancelMessageEdit,
+			hopOut: enterScrollMode
+		},
+		attachmentFeedback
+	);
+	const editingMsgId = $derived(inlineEditor.id);
 	let highlightAnnId: AnnotationId | null = $state(null);
 	/** Cursor-anchored annotation pill (ChatGPT-style). Null when closed. */
 	let annPop = $state<{
@@ -1957,19 +1926,10 @@
 	const newsMode = new NewsMode({
 		getEditor: () => editor,
 		getAttachments: () => attachments,
-		setAttachments: (next) => {
-			attachments = next;
-		},
+		setAttachments: (next) => composerFiles.reset(next),
 		seedComposer: (text) => {
-			const ed = editor;
-			if (!ed) throw new Error("news-no-editor");
-			markerSyncMuted = true;
-			try {
-				ed.setText(text);
-				syncMarkerCounts();
-			} finally {
-				markerSyncMuted = false;
-			}
+			if (!editor) throw new Error("news-no-editor");
+			composerFiles.setText(text);
 		},
 		toast: (message) => flashToast(message),
 		toastError: (message) => flashErrorToast(message),
@@ -2415,7 +2375,10 @@
 	function transitionToChat(id: Parameters<typeof selectChat>[1]): void {
 		const from = chatState.activeChatId;
 		readingPanels.dismiss();
-		if (id !== from) closeAnnotationSurfaces();
+		if (id !== from) {
+			closeAnnotationSurfaces();
+			if (editingMsgId) cancelMessageEdit();
+		}
 		newsMode.clear();
 		const mutate = (): void => {
 			// File the leaving chat's scroll first (a no-op mid-peek,
@@ -2672,27 +2635,6 @@
 			if (expandedTags.length > 0) expandedTags = [];
 		};
 		window.addEventListener("pointerdown", onSentTagOutside, { capture: true });
-		// In-place edit dismiss: a press outside the edited message
-		// cancels back to the untouched message (click-only cancel —
-		// hover and focus-to-nowhere never do, see blurInlineEdit).
-		// Presses inside the editing article are its own row (fold,
-		// rerun, the commit checkmark) and stay live; presses in the
-		// composer keep today's blur path, so a mid-edit send still
-		// commits the message instead of dropping it.
-		const onEditOutside = (event: PointerEvent): void => {
-			if (!editingMsgId) return;
-			const target = event.target instanceof Element ? event.target : null;
-			if (!target) return;
-			const box = document.querySelector(".msg-edit");
-			if (box) {
-				if (box.contains(target)) return;
-				const article = box.closest("article");
-				if (article && article.contains(target)) return;
-			}
-			if (target.closest(".prompt")) return;
-			cancelMessageEdit();
-		};
-		window.addEventListener("pointerdown", onEditOutside, { capture: true });
 		window.addEventListener("offline", handleOffline);
 		window.addEventListener("online", handleOnline);
 		// Boot already offline (plane, dead wifi): park on Gemma now
@@ -2706,9 +2648,6 @@
 				capture: true
 			});
 			window.removeEventListener("pointerdown", onSentTagOutside, {
-				capture: true
-			});
-			window.removeEventListener("pointerdown", onEditOutside, {
 				capture: true
 			});
 			window.removeEventListener("offline", handleOffline);
@@ -3332,33 +3271,12 @@
 	function resetDraftExtras(): void {
 		drafts.clearForNewChat();
 		reviewOpen = false;
-		editingMsgId = null;
-		editingAttachments = [];
+		inlineEditor.clear();
 		highlightAnnId = null;
 		settleAnnPop();
 		annPop = null;
 		annDraft = "";
-		attachments = [];
-		// Pills are gone: their tags go too, or a stale marker would
-		// reconcile away the next chat's first image.
-		markerSyncMuted = true;
-		try {
-			if (editor) {
-				const doc = editor.getText();
-				if (
-					countMarkers(doc) > 0 ||
-					countMarkers(doc, FILE_MARKER) > 0 ||
-					countPasteSlots(doc) > 0
-				) {
-					editor.setText(stripPastedMarkers(stripAttachmentMarkers(doc)));
-				}
-			}
-			prevMarkerCount = 0;
-			prevFileMarkerCount = 0;
-			prevPastedCount = 0;
-		} finally {
-			markerSyncMuted = false;
-		}
+		composerFiles.clear();
 		annotateMode.selMenu = null;
 	}
 
@@ -3659,64 +3577,6 @@
 		if (androidUI) flashErrorToast(message);
 	}
 
-	/**
-	 * Intake for dropped/picked/pasted files: every file that survives
-	 * becomes an attachment and earns its composer tag (`[Pasted
-	 * image]` / `[Pasted Attachment]`, caret after each tag's space),
-	 * mirroring the pill. Resolves with the added kinds in order for
-	 * tag insertion.
-	 */
-	async function addFiles(files: File[]): Promise<AttachmentKind[]> {
-		clearNotice(notices, "inline");
-		const added: AttachmentKind[] = [];
-		for (const file of files) {
-			attachBusy += 1;
-			try {
-				const att = await fileToAttachment(file);
-				attachments = [...attachments, att];
-				added.push(att.kind);
-			} catch (error) {
-				failAttach(error instanceof Error ? error.message : String(error));
-			} finally {
-				attachBusy -= 1;
-			}
-		}
-		return added;
-	}
-
-	function onImagesPasted(files: File[]): void {
-		void addFiles(files).then((kinds) => insertAttachmentMarkers(kinds));
-	}
-
-	/**
-	 * Over-threshold clipboard text (both editors): the text becomes a
-	 * pasted-text attachment and earns its positional `[Pasted N chars]`
-	 * tag at the caret, mirroring the file/image flow.
-	 */
-	function onLongTextPasted(text: string): void {
-		if (!editor) return;
-		const att = makePastedTextAttachment(text);
-		attachments = [...attachments, att];
-		markerSyncMuted = true;
-		try {
-			editor.insertText(
-				pastedMarkerFor(editor, att.text?.length ?? text.length)
-			);
-			syncMarkerCounts();
-		} finally {
-			markerSyncMuted = false;
-		}
-	}
-
-	/** Re-anchor all three tag counts to the live draft (after programmatic edits). */
-	function syncMarkerCounts(): void {
-		if (!editor) return;
-		const doc = editor.getText();
-		prevMarkerCount = countMarkers(doc);
-		prevFileMarkerCount = countMarkers(doc, FILE_MARKER);
-		prevPastedCount = countPasteSlots(doc);
-	}
-
 	/** Unsent composer text (and its pills), one per chat: switching
 	chats files the leaving chat's prompt and brings back the
 	entering chat's, so a half-typed message never follows you into
@@ -3728,90 +3588,9 @@
 		fileComposerDraft(composerDrafts, from, { text, attachments });
 		const next = to === null ? undefined : composerDrafts.get(to);
 		if (to !== null) composerDrafts.delete(to);
-		if (!next && text === "" && attachments.length === 0) return;
-		// Programmatic swap: the tag/pill reconcile must not read the
-		// rewrite as deleted tags.
-		markerSyncMuted = true;
-		try {
-			attachments = next ? [...next.attachments] : [];
-			editor.setText(next?.text ?? "");
-			syncMarkerCounts();
-		} finally {
-			markerSyncMuted = false;
-		}
-	}
-
-	/* Tag → attachment reconciliation lives in $lib/attachments. */
-
-	/**
-	 * Marker text for one fresh attachment: right after a collapsed
-	 * paste the tag rides the same line, one space apart (caret one
-	 * space past the tag) — anywhere else the usual prefix applies.
-	 */
-	function attachmentMarkerFor(ed: PromptEditor, kind: AttachmentKind): string {
-		const doc = ed.getText();
-		const afterPaste = caretAfterPaste(ed.getPastes(), ed.selectionHead());
-		return kind === "image"
-			? imageMarkerInsert(doc, afterPaste)
-			: fileMarkerInsert(doc, afterPaste);
-	}
-
-	/** One tag per fresh attachment, caret after each tag's space. */
-	function insertAttachmentMarkers(kinds: AttachmentKind[]): void {
-		if (!editor || kinds.length === 0) return;
-		markerSyncMuted = true;
-		try {
-			for (const kind of kinds) {
-				editor.insertText(attachmentMarkerFor(editor, kind));
-			}
-			syncMarkerCounts();
-		} finally {
-			markerSyncMuted = false;
-		}
-	}
-
-	/**
-	 * Marker text for one fresh pasted-text attachment: same caret
-	 * contract as file/image tags (see attachmentMarkerFor).
-	 */
-	function pastedMarkerFor(ed: PromptEditor, chars: number): string {
-		const doc = ed.getText();
-		const afterPaste = caretAfterPaste(ed.getPastes(), ed.selectionHead());
-		return pastedMarkerInsert(doc, chars, afterPaste);
-	}
-
-	/**
-	 * Attachment pill <-> tag two-way removal (images and files).
-	 * Nth tag pairs with the Nth attachment of its kind, both ways.
-	 * Pill → tag: dropping the pill removes its own marker tag from
-	 * the draft (prose typed beside it survives). Tag → pill lives in
-	 * `promptOptions().onDocChange`: deleted occurrences carry their
-	 * document-order indexes, so the matching attachments go with
-	 * them (position-less paths fall back to newest-first).
-	 * `markerSyncMuted` bridges the two (programmatic edits must not
-	 * reconcile against themselves); the `prev*Count` pair is the last
-	 * reconciled state.
-	 */
-	let markerSyncMuted = false;
-	let prevMarkerCount = 0;
-	let prevFileMarkerCount = 0;
-	let prevPastedCount = 0;
-
-	/**
-	 * Clipboard supplier for composer tag copy/cut: the image
-	 * attachments at these document-order indexes as clipboard-safe
-	 * PNG blobs (Chromium writes PNG only — see clipboardPngBlob). Nth
-	 * tag pairs with the Nth attachment, so a middle cut carries its
-	 * own pictures. The list read runs synchronously at call time so
-	 * a cut's own deletion can't race it.
-	 */
-	function copyImageTagBlobs(
-		list: Attachment[],
-		indexes: number[]
-	): Promise<Blob[]> {
-		return attachmentImageBlobsAt(list, indexes).then((blobs) =>
-			Promise.all(blobs.map((blob) => clipboardPngBlob(blob)))
-		);
+		const empty = !next && text === "" && attachments.length === 0;
+		composerFiles.reset(next ? [...next.attachments] : []);
+		if (!empty) composerFiles.setText(next?.text ?? "");
 	}
 
 	/**
@@ -3910,54 +3689,6 @@
 		stripDragMoved = false;
 		event.stopPropagation();
 		event.preventDefault();
-	}
-	/**
-	 * Pill X: drop the pill plus its own tag, and any
-	 * attachment-scoped error with it. The pill's index among its
-	 * kind (Nth pill pairs with the Nth tag) picks the tag — never
-	 * the first of its kind, so deleting the first of two images
-	 * keeps the second's preview. Pasted-text pills drop their own
-	 * `[Pasted N chars]` tag the same way.
-	 */
-	function removeAttachment(id: string): void {
-		const at = attachments.findIndex((a) => a.id === id);
-		if (at < 0) return;
-		const removed = attachments[at];
-		if (!removed) return;
-		attachments = attachments.filter((a) => a.id !== id);
-		clearNotice(notices, "inline");
-		if (editor) {
-			markerSyncMuted = true;
-			try {
-				// Minimal cut, never a full rewrite: a rewrite drops the
-				// paste-marker decorations and unfolds the draft's folds.
-				if (isPastedTextAttachment(removed)) {
-					const pastedIndex = attachments
-						.slice(0, at)
-						.filter(isPastedTextAttachment).length;
-					editor.excisePastedAt(pastedIndex);
-				} else {
-					// File pills count file drops only (pasted-text pills
-					// share kind "text" but own no FILE_MARKER tag).
-					const kindIndex =
-						removed.kind === "image"
-							? attachments.slice(0, at).filter((a) => a.kind === "image")
-									.length
-							: attachments
-									.slice(0, at)
-									.filter(
-										(a) => a.kind === "text" && !isPastedTextAttachment(a)
-									).length;
-					editor.exciseMarkerAt(
-						removed.kind === "image" ? IMAGE_MARKER : FILE_MARKER,
-						kindIndex
-					);
-				}
-				syncMarkerCounts();
-			} finally {
-				markerSyncMuted = false;
-			}
-		}
 	}
 
 	/**
@@ -6014,9 +5745,7 @@
 		// (same gating) is the only prompt, so a later backgrounded
 		// long reply may still notify once granted there.
 		if (action === "commit-edit") {
-			// Saving an edit rewrites the message in place, never
-			// resends — and the composer text below still sends as a
-			// fresh message either way.
+			// The composer still sends its own draft after saving the edit.
 			commitMessageEdit();
 		}
 		const outgoing = attachments;
@@ -6038,7 +5767,7 @@
 				focusMode = "edit";
 				stopVoice();
 				editor?.clear();
-				attachments = [];
+				composerFiles.reset();
 				pendingAnn = null;
 				reviewOpen = false;
 				highlightAnnId = null;
@@ -6158,7 +5887,7 @@
 				attachments
 			);
 			stageMessage(chatState, staged, stagedKept);
-			attachments = [];
+			composerFiles.reset();
 			editor?.clear();
 			if (stuck) threadScroll.afterRender();
 			return false;
@@ -6244,18 +5973,8 @@
 			buzzTap();
 	}
 
-	/**
-	 * Pencil (or E) on an own message: open it for in-place editing
-	 * where it sits (a second press toggles back off). The baked
-	 * annotation block is provider context, not edit text, so only the
-	 * prose seeds the editor; its refs come back as pending annotations
-	 * so saving re-bakes the same context. Attachments ride along on
-	 * their own state — the composer's draft stays untouched. Opens
-	 * mid-send too: saving the pending reply's question re-asks it.
-	 */
+	/** Pressing the pencil again cancels the open edit. */
 	function editMessage(index: number) {
-		// Target gates live in editMessageAction (pinned in
-		// submit.test.ts); refs seeding and the edit effects stay here.
 		const editAction = editMessageAction(chat.messages, index, {
 			editingId: editingMsgId
 		});
@@ -6266,24 +5985,9 @@
 		}
 		const msg = chat.messages[index];
 		if (!msg) return;
-		const refs = annRefsFor(msg.content);
-		const seeds = refs ? seedAnnotationsFromRefs(msg.id, refs.refs) : [];
-		editingSeedIds = new Set(seeds.map((a) => a.id));
-		drafts.beginOwnEdit(chatState.activeChatId, seeds);
-		editingAttachments = msg.attachments ? [...msg.attachments] : [];
-		// Message content carries no stripped markers on save, so the
-		// seed keeps its marker lines: recount instead of reconciling,
-		// or the message's own image attachments would drop as
-		// "deleted tags".
-		editingSeed = refs ? refs.text : msg.content;
-		editingPrevMarkers = countMarkers(editingSeed);
-		editingPrevFileMarkers = countMarkers(editingSeed, FILE_MARKER);
-		editingPrevPasted = countPasteSlots(editingSeed);
-		reviewOpen = false;
-		highlightAnnId = null;
-		settleAnnPop();
-		annPop = null;
-		editingMsgId = msg.id;
+		if (editingMsgId) cancelMessageEdit();
+		drafts.beginOwnEdit(chatState.activeChatId, inlineEditor.begin(msg));
+		closeEditOverlays();
 		// The edit action focuses on mount; keep the message on screen
 		// without yanking it (the composer-at-bottom jump is gone).
 		requestAnimationFrame(() =>
@@ -6293,226 +5997,29 @@
 		);
 	}
 
-	/**
-	 * Inline-edit-only reset: drops the edit (annotations, attachments,
-	 * edit id) while leaving the composer's own draft exactly alone.
-	 */
-	function resetInlineEdit(): void {
-		drafts.endOwnEdit(chatState.activeChatId);
-		editingSeedIds = new Set();
+	function closeEditOverlays() {
 		reviewOpen = false;
-		editingMsgId = null;
-		editingAttachments = [];
 		highlightAnnId = null;
 		settleAnnPop();
 		annPop = null;
+	}
+
+	function cancelMessageEdit(): void {
+		drafts.endOwnEdit(chatState.activeChatId);
+		inlineEditor.clear();
+		closeEditOverlays();
 		annDraft = "";
 	}
 
-	/** Esc during an edit: drop the draft, keep history untouched. */
-	function cancelMessageEdit(): void {
-		resetInlineEdit();
-	}
-
-	/** Ctrl+G hop-out blurs without canceling: the draft stays mounted
-	for a click back in (only true focus-away reverts). */
-	let blurCancelMuted = false;
-
-	/** Focus leaving the in-place editor: a real focus landing
-	outside the edited message reverts to the untouched message
-	(the draft dies with the editor, so history is safe) — but
-	focus to nowhere never cancels. Hovering another message's
-	buttons blurs the editor with no target (the row hover blur),
-	and killing the draft there strands the user's text mid-move:
-	the draft stays mounted for a click back in. Presses outside
-	cancel instead (see onEditOutside), as does Esc. The message's
-	own action row stays live (fold stays gated, the commit
-	checkmark must reach commitMessageEdit first). */
-	function blurInlineEdit(event: FocusEvent): void {
-		if (!editingMsgId || blurCancelMuted) return;
-		const next = event.relatedTarget;
-		if (next === null || next === document.body) return;
-		if (next instanceof Element) {
-			const box = event.currentTarget;
-			if (box instanceof HTMLElement) {
-				if (box.contains(next)) return;
-				const boxArticle = box.closest("article");
-				if (boxArticle !== null && boxArticle === next.closest("article"))
-					return;
-			}
-			if (next.closest("[data-commit-edit]") !== null) return;
-		}
-		cancelMessageEdit();
-	}
-
-	/**
-	 * Rewrite the edited message in place (text plus attachments,
-	 * folds). Pinned annotations re-bake like a send does; unpinned
-	 * ones never enter stored text — editing must not smuggle
-	 * unapproved context into history. Reads the in-place editor
-	 * when it is mounted, so a send from the composer mid-edit still
-	 * saves the message text rather than the composer draft.
-	 */
-	function saveMessageEdit(): void {
-		const id = editingMsgId;
-		const before = activeChat(chatState).messages.find((m) => m.id === id);
-		if (id) {
-			const src = msgEditor ?? editor;
-			const prev = activeChat(chatState).messages.find((m) => m.id === id);
-			// Regions never persist: an expanded hand-typed tag saves
-			// as its inner prose (brackets stripped, tags untouched),
-			// so no ⟦⟧ leaks into storage. Region-free drafts pass
-			// through identical, keeping the untouched-save shortcut.
-			const { stored, folds: keepFolds } = bakeEditedMessage(
-				splicePastedText(src?.getText() ?? "", []),
-				src?.getPastes() ?? [],
-				editingAttachments.filter((a) => a.kind === "image").length,
-				editingSeed,
-				prev?.pasteFolds
-			);
-			// The block the message carried rebakes from its surviving
-			// seeds: nothing else filed ever enters a message.
-			editMessageContent(
-				chatState,
-				id,
-				withAnnotations(
-					stored,
-					drafts.list.filter((a) => editingSeedIds.has(a.id))
-				),
-				{
-					attachments: editingAttachments,
-					pasteFolds: keepFolds
-				}
-			);
-			// Saving is silent in the thread (the text just rewrites),
-			// so the checkmark earns the same confirmation an
-			// annotation edit gets ("Annotation edited").
-			flashToast("Message edited");
-		}
-		resetInlineEdit();
-		if (id) void replyActivity.reaskIfEdited(id, before?.content, resend);
-	}
-
-	/**
-	 * Enter in the in-place editor (or send from the composer mid-edit):
-	 * save the message in place, never resend — later messages stay
-	 * exactly as they were. Returns false when the edited message
-	 * vanished — the caller then falls through to a fresh send.
-	 */
+	/** A vanished message lets the composer fall through to a fresh send.
+	 * A changed question only restarts a reply that was still running. */
 	function commitMessageEdit(): boolean {
-		// Target resolution lives in commitEditTarget (pinned in
-		// submit.test.ts); the save stays here.
-		const index = commitEditTarget(chat.messages, editingMsgId);
-		if (index === null) {
-			resetInlineEdit();
-			return false;
-		}
-		saveMessageEdit();
+		const before = inlineEditor.save(chatState, drafts.list);
+		cancelMessageEdit();
+		if (!before) return false;
+		flashToast("Message edited");
+		void replyActivity.reaskIfEdited(before.id, before.content, resend);
 		return true;
-	}
-
-	/** Pasted images while in-place editing: join the edit's attachments. */
-	function onInlineImagesPasted(files: File[]): void {
-		if (!editingMsgId) return;
-		void (async () => {
-			let added = 0;
-			for (const file of files) {
-				try {
-					const att = await fileToAttachment(file);
-					if (!editingMsgId) return;
-					editingAttachments = [...editingAttachments, att];
-					added += 1;
-				} catch (error: unknown) {
-					failAttach(error instanceof Error ? error.message : String(error));
-				}
-			}
-			insertInlineImageMarkers(added);
-		})();
-	}
-
-	/** One `[Pasted image]` tag per fresh image, caret after each tag's space. */
-	function insertInlineImageMarkers(count: number): void {
-		if (!msgEditor || count <= 0) return;
-		editingMarkerMuted = true;
-		try {
-			for (let i = 0; i < count; i++) {
-				msgEditor.insertText(attachmentMarkerFor(msgEditor, "image"));
-			}
-			editingPrevMarkers = countMarkers(msgEditor.getText());
-		} finally {
-			editingMarkerMuted = false;
-		}
-	}
-
-	/**
-	 * Options for the in-place editor: the composer keymap (Enter sends,
-	 * Alt+Enter stages, Ctrl+G hops out, Shift+Enter stays fence-aware)
-	 * rebound to the edit — Enter and Alt+Enter both save the message
-	 * in place, never resending. Markdown highlighting stays on so code
-	 * keeps its colors while editing.
-	 */
-	function inlineOptions(): PromptEditorOptions {
-		return {
-			initialDoc: editingSeed,
-			onSubmit: () => {
-				commitMessageEdit();
-			},
-			onHopOut: () => {
-				// Hop out blurs past the cancel gate: the draft stays
-				// mounted for a click back in (see blurCancelMuted).
-				blurCancelMuted = true;
-				msgEditor?.blur();
-				blurCancelMuted = false;
-				enterScrollMode();
-			},
-			onImagesPasted: onInlineImagesPasted,
-			onCopyImageTags: (indexes) =>
-				copyImageTagBlobs(editingAttachments, indexes),
-			onCopyPastedTexts: (indexes) =>
-				pastedTextsAt(editingAttachments, indexes),
-			onPasteSlotCollapsed: (index, inner) => {
-				editingAttachments = writePastedTextAt(
-					editingAttachments,
-					index,
-					inner
-				);
-			},
-			onDocChange: (text, removed) => {
-				// Tag → attachment half of two-way removal, mirrored
-				// from the composer: deleted occurrences drop the
-				// matching attachments by index.
-				if (editingMarkerMuted) return;
-				const step = syncTagRemovals(editingAttachments, text, removed, {
-					markers: editingPrevMarkers,
-					fileMarkers: editingPrevFileMarkers,
-					pasted: editingPrevPasted
-				});
-				if (step.cleared) {
-					editingAttachments = step.kept;
-					// Attachment-scoped errors die with the attachment.
-					clearNotice(notices, "inline");
-				}
-				editingPrevMarkers = step.counts.markers;
-				editingPrevFileMarkers = step.counts.fileMarkers;
-				editingPrevPasted = step.counts.pasted;
-			}
-		};
-	}
-
-	/**
-	 * Svelte action mounting the in-place editor inside the message
-	 * (the plain textarea, like the composer).
-	 */
-	function msgEditAction(node: HTMLElement): { destroy(): void } {
-		msgEditor = createTextareaEditor(node, inlineOptions());
-		msgEditor.setPlaceholder("");
-		msgEditor.focus();
-		return {
-			destroy() {
-				msgEditor?.destroy();
-				msgEditor = null;
-			}
-		};
 	}
 
 	$effect(() => {
@@ -7156,37 +6663,12 @@
 				scrollFromPrompt = true;
 				enterScrollMode();
 			},
-			onImagesPasted: onImagesPasted,
-			onLongTextPasted: onLongTextPasted,
-			onCopyImageTags: (indexes) => copyImageTagBlobs(attachments, indexes),
-			onCopyPastedTexts: (indexes) => pastedTextsAt(attachments, indexes),
-			onPasteSlotCollapsed: (index, inner) => {
-				attachments = writePastedTextAt(attachments, index, inner);
-			},
+			...composerFiles.handlers,
+			onLongTextPasted: composerFiles.addText,
 			onAutogrow: () => promptGlide?.measure(),
 			onDocChange: (text, removed) => {
 				hasText = text.trim().length > 0;
-				// Tag → attachment half of two-way removal: tags are the
-				// expressed intent, so deleted occurrences drop the
-				// matching attachments by index, and orphans
-				// (attachments with no tags, from undo and cross-editor
-				// flows) drop the excess newest-first.
-				if (markerSyncMuted) return;
-				const step = syncTagRemovals(attachments, text, removed, {
-					markers: prevMarkerCount,
-					fileMarkers: prevFileMarkerCount,
-					pasted: prevPastedCount
-				});
-				if (step.cleared) {
-					attachments = step.kept;
-					// Attachment-scoped errors die with the attachment —
-					// otherwise the red line dangles over the next draft
-					// with nothing left to explain.
-					clearNotice(notices, "inline");
-				}
-				prevMarkerCount = step.counts.markers;
-				prevFileMarkerCount = step.counts.fileMarkers;
-				prevPastedCount = step.counts.pasted;
+				composerFiles.handlers.onDocChange(text, removed);
 			}
 		};
 	}
@@ -7547,6 +7029,7 @@
 	function openChatById(chatId: string): void {
 		const exists = chatState.chats.some((c) => c.id === chatId);
 		if (!exists) return;
+		if (chatId !== chatState.activeChatId && editingMsgId) cancelMessageEdit();
 		drafts.fileChat(chatState.activeChatId);
 		swapComposerDraft(chatState.activeChatId, chatId as ChatId);
 		selectChat(chatState, chatId as ChatId);
@@ -7950,8 +7433,8 @@
 			if (files.length === 0) return;
 			const at = document.activeElement;
 			if (editingMsgId && at instanceof Element && !at.closest(".prompt"))
-				onInlineImagesPasted(files);
-			else onImagesPasted(files);
+				inlineEditor.pasteImages(files);
+			else composerFiles.handlers.onImagesPasted(files);
 		};
 		(window as unknown as { __ccezImagesIn?: typeof imagesIn }).__ccezImagesIn =
 			imagesIn;
@@ -8251,10 +7734,7 @@
 						: "Opened files in the composer"
 				);
 			}
-			if (rest.length > 0) {
-				const kinds = await addFiles(rest);
-				insertAttachmentMarkers(kinds);
-			}
+			if (rest.length) await composerFiles.addFiles(rest);
 		});
 		// A pill-owned voice must not leak past its chat: when the
 		// launch chat carries no reply pill and nobody pinned the
@@ -9677,15 +9157,9 @@
 				event.preventDefault();
 				annotateMode.selMenu = null;
 				window.getSelection()?.removeAllRanges();
-				markerSyncMuted = true;
-				try {
-					ed.setText(
-						expandDraft(ed.getText(), quote, expandAskFor(activeReplyCode))
-					);
-					syncMarkerCounts();
-				} finally {
-					markerSyncMuted = false;
-				}
+				composerFiles.setText(
+					expandDraft(ed.getText(), quote, expandAskFor(activeReplyCode))
+				);
 				enterEditMode();
 				void tick().then(() => editor?.caretToEnd());
 				return;
@@ -11414,8 +10888,7 @@
 				toggleFold,
 				toggleMessageActions,
 				articleLeave: onArticleLeave,
-				editFocusOut: blurInlineEdit,
-				editAction: msgEditAction,
+				editAction: inlineEditor.mount,
 				toggleSentTag,
 				copyAttachment,
 				recognizeAttachment,
@@ -11500,7 +10973,7 @@
 			{reviewOpen}
 			bind:highlightId={highlightAnnId}
 			bind:pillEl={annPill}
-			{attachBusy}
+			attachBusy={composerFiles.busy}
 			{canMic}
 			micEnabled={settings.micEnabled}
 			{canCapture}
@@ -11528,8 +11001,7 @@
 					if (overSendButton(x, y)) sendHoldStart();
 				},
 				holdEnd: sendHoldEnd,
-				intakeFiles: (files: File[]) =>
-					void addFiles(files).then((kinds) => insertAttachmentMarkers(kinds)),
+				intakeFiles: composerFiles.handlers.onImagesPasted,
 				mic: toggleMic,
 				voice: toggleVoice,
 				converse: conversation.toggle,
@@ -11588,7 +11060,7 @@
 						clickGate: stripClickGate,
 						copy: copyAttachment,
 						recognize: (att: Attachment) => void recognizeAttachment(att),
-						remove: removeAttachment
+						remove: composerFiles.remove
 					}}
 				/>
 			{/snippet}
