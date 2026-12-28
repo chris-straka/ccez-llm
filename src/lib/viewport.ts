@@ -1,16 +1,5 @@
-/**
- * Viewport state object.
- *
- * Stick-to-bottom, the held-finger freeze, the scroll-hold rAF loop,
- * the scrollbar fade timer, and the stream-follow cache lived as
- * scattered plain lets in the page. They group here as one
- * `ViewportState` (following the `FindState` / `PaletteState`
- * pilots): plain fields, nothing binds to them, so
- * scroll effects stop sharing subscription accidents with unrelated
- * domains. Element handles (`scrollBox`) and timer/frame wiring stay
- * in the component — only the values move. Unit-tested in
- * `viewport.test.ts`.
- */
+/** State and geometry for the thread-scroll controller. Keyboard
+ * glides share this state so holding a key keeps the scrollbar visible. */
 
 /** One frame-paced scroll-hold glide (started by a held key). */
 export interface ScrollHold {

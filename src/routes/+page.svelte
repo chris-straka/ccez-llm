@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createThreadScroll } from "$lib/thread-scroll.svelte";
 	import { createComposerLayout } from "$lib/composer-layout";
 	import { createPromptVisibility } from "$lib/prompt-visibility.svelte";
 	import { createReadingPanels } from "$lib/reading-panels.svelte";
@@ -172,21 +173,13 @@
 		SCROLLKEY_SKIP_PX,
 		ggArmed,
 		halfPageDy,
-		holdGlideVelocity,
-		holdIsTap,
 		indexAtViewportLine,
 		viewCursorLine,
 		isEscapeHold,
 		keyFocusesEmptyPrompt,
-		messageEdgeScrollTop,
-		nearBottom,
 		resolveSidebarSpaceEnter,
 		scaleScrollPx,
-		STICK_PX,
-		clampTapDy,
 		scrollHoldVelocity,
-		stepScrollTop,
-		tapReleaseRest,
 		unselectedScrollIntent
 	} from "$lib/scrollkeys";
 	import {
@@ -540,23 +533,7 @@
 		commitEditTarget,
 		shouldRumbleOnFirstToken
 	} from "$lib/submit";
-	import {
-		emptyViewport,
-		pickScrollAnchor,
-		rectInClear,
-		clearLandingDelta,
-		stickAfterScroll,
-		type ScrollAnchor,
-		type ViewportState
-	} from "$lib/viewport";
-	import {
-		CHAT_SCROLL_KEY,
-		chatScrollLanding,
-		markFor,
-		parseChatScrolls,
-		serializeChatScrolls,
-		type ChatScrollMark
-	} from "$lib/chat-scroll";
+	import { rectInClear, clearLandingDelta } from "$lib/viewport";
 	import { ChatSearchStore, createSearchWorker } from "$lib/chatSearchStore";
 
 	import { isPermissionDismissal } from "$lib/intake";
@@ -792,39 +769,23 @@
 	let scrollBox: HTMLElement | undefined = $state();
 	/** App root (pinned to the visual height while the phone keyboard is up). */
 	let appEl: HTMLElement | undefined = $state();
-	/** Scroll/viewport values: one grouped object, so
-	scroll effects stop sharing subscription accidents with unrelated
-	domains. The element and the wiring stay here. */
-	let viewport = $state<ViewportState>(emptyViewport());
-	/** Scrollbar thumb shows while a scroll is in flight, then fades.
-	The stop hold is short (120ms): momentum scrolls land events in
-	tight bursts, so anything longer just delays the fadeout. */
-	/** Filed scroll marks, one per chat (see chat-scroll.ts): switching
-	back or reloading lands where you left. Persisted on scroll rest,
-	switches, and page hide. Previews never file: mid-peek the box
-	shows another chat. */
-	const chatScrolls = new SvelteMap<ChatId, ChatScrollMark>();
-	/** File the active chat's scroll mark (see chatScrolls). */
-	function saveChatScroll(): void {
-		if (previewChatId !== null || !scrollBox) return;
-		chatScrolls.set(
-			chatState.activeChatId,
-			markFor({
-				stuck: viewport.stick,
-				scrollTop: scrollBox.scrollTop,
-				scrollHeight: scrollBox.scrollHeight,
-				clientHeight: scrollBox.clientHeight,
-				anchor: viewport.anchor ?? readScrollAnchor(scrollBox)
-			})
-		);
-	}
-	function persistChatScrolls(): void {
-		try {
-			localStorage.setItem(CHAT_SCROLL_KEY, serializeChatScrolls(chatScrolls));
-		} catch {
-			// Storage full or unavailable: marks still hold in memory.
+	const threadScroll = createThreadScroll({
+		get box() {
+			return scrollBox;
+		},
+		get fontScale() {
+			return settings.fontScale;
+		},
+		get activeId() {
+			return chatState.activeChatId;
+		},
+		get chatIds() {
+			return chatState.chats.map((chat) => chat.id);
+		},
+		get previewing() {
+			return previewChatId !== null;
 		}
-	}
+	});
 	function noteScrolling(): void {
 		// The menu tracks its highlight through scrolls (trackSelMenu
 		// repositions it) instead of dismissing: on phones the native
@@ -881,15 +842,7 @@
 				};
 			}
 		}
-		if (scrollBox) noteStick(scrollBox);
-		saveChatScroll();
-		scrollBox?.classList.add("scrolling");
-		window.clearTimeout(viewport.idleTimer);
-		viewport.idleTimer = window.setTimeout(() => {
-			scrollBox?.classList.remove("scrolling");
-			updateWpPos();
-			persistChatScrolls();
-		}, 120);
+		threadScroll.onScroll(updateWpPos);
 	}
 	let focusMode: "edit" | "scroll" = $state("edit");
 	/**
@@ -945,8 +898,8 @@
 			),
 		isShell: () => tauriBackendAvailable(),
 		isVisible: () => document.visibilityState === "visible",
-		stuckToBottom: () => stuckToBottom(),
-		scrollAfterRender: () => scrollAfterRender(),
+		stuckToBottom: threadScroll.atBottom,
+		scrollAfterRender: threadScroll.afterRender,
 		afterSend: (chatId) => afterSend(chatId, { native: true }),
 		markToken: (chatId) => lastTokenAt.set(chatId, Date.now()),
 		buzzFirst: (foreground) => buzzBeat("first", foreground),
@@ -2034,7 +1987,7 @@
 		},
 		resolveProvider: () => providerKeys.resolveActive(),
 		toast: (message) => flashToast(message),
-		reveal: () => scrollAfterRender(),
+		reveal: () => threadScroll.afterRender(),
 		openUrl: async (url) => {
 			if (tauriBackendAvailable()) {
 				const { invoke } = await import("@tauri-apps/api/core");
@@ -2265,7 +2218,7 @@
 		scrollRectIntoClear: (rect) => scrollRectIntoClear(rect),
 		flashJumpMark: (locate) => flashJumpMark(locate),
 		unstick: () => {
-			viewport.stick = false;
+			threadScroll.unpin();
 		},
 		toast: (message) => flashToast(message),
 		toastError: (message) => flashErrorToast(message),
@@ -2833,7 +2786,7 @@
 			// preview in the same flush, never before it: clearing
 			// first renders the old chat for a frame, so picking a
 			// previewed row flashes back before landing.
-			saveChatScroll();
+			threadScroll.save();
 			previewChatId = null;
 			// Draft annotations belong to one chat: file the leaving
 			// chat's away, then restore the entering chat's. Doing both
@@ -2849,7 +2802,7 @@
 			// drafts); the asking set keeps inflight asks single,
 			// answered drafts never refire.
 			drafts.resumeUnanswered();
-			restoreChatScroll(id);
+			threadScroll.restore(id);
 		};
 		// Re-entering the live chat (preview-as-you-go already landed
 		// here, or Enter on the active row) is identical state either
@@ -2861,44 +2814,6 @@
 			stopVoice();
 		}
 		mutate();
-	}
-
-	// Every chat switch lands the box: chats with a filed mark (see
-	// saveChatScroll) return where you left, and chats never opened or
-	// left at the bottom land at the bottom (streaming ones then follow
-	// the reply). Search-hit jumps register their own scroll after
-	// this, so they still win. Runs inside the switch mutation
-	// (flushed first): a frame callback lands too late — the
-	// transition swaps content after it.
-	function restoreChatScroll(id: ChatId): void {
-		persistChatScrolls();
-		flushSync();
-		if (chatState.activeChatId !== id) return;
-		landChatScroll(id);
-	}
-	/** Put the box where chat `id` was left and re-derive the stick and
-	reading anchor from that mark, never from the chat shown before:
-	a stick flag carried over from a chat left at its bottom would let
-	the next resize (a reply rendering, the keyboard, a reflow) yank
-	this one to its bottom. The anchor then holds the spot while late
-	layout (fonts, markdown, a reload's first paints) settles. */
-	function landChatScroll(id: ChatId): void {
-		const box = scrollBox;
-		if (!box) return;
-		const land = chatScrollLanding(chatScrolls.get(id));
-		// Instant: the column eases programmatic jumps, and a smooth
-		// restore retargets (or dies) across the switch transition.
-		if (land.kind === "bottom") {
-			viewport.stick = true;
-			viewport.anchor = null;
-			box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
-		} else {
-			viewport.stick = false;
-			viewport.anchor = land.anchor;
-			box.scrollTo({ top: land.top, behavior: "instant" });
-			holdScrollOnResize();
-		}
-		viewport.lastTop = box.scrollTop;
 	}
 
 	/** Jump to a palette hit: its chat, scrolled to its message. */
@@ -3241,7 +3156,7 @@
 			return androidUI;
 		},
 		get holding() {
-			return viewport.holding;
+			return threadScroll.holding;
 		}
 	});
 	$effect(() => {
@@ -3784,7 +3699,7 @@
 			// clears here (transitionToChat covers its own path).
 			// File first: returning to the abandoned chat later must
 			// still land where it was left.
-			saveChatScroll();
+			threadScroll.save();
 			previewChatId = null;
 			newChat(chatState);
 			scrollBox?.scrollTo({ top: 0, behavior: "smooth" });
@@ -3875,7 +3790,7 @@
 		buzzBeat("first", androidUI);
 		// File the abandoned chat's scroll before the fresh chat
 		// resets the box: returning later lands where it was left.
-		saveChatScroll();
+		threadScroll.save();
 		previewChatId = null;
 		stopVoice();
 		readingPanels.dismiss();
@@ -4119,7 +4034,7 @@
 		// File first: the peek swaps the box (whose empty-container
 		// transient clamps to the top), and the leaving position must
 		// survive both the peek and picking the peeked row.
-		saveChatScroll();
+		threadScroll.save();
 		previewChatId = id;
 	}
 
@@ -4129,9 +4044,7 @@
 	function endPreview(): void {
 		if (previewChatId === null) return;
 		previewChatId = null;
-		if (!chatScrolls.has(chatState.activeChatId) || !scrollBox) return;
-		flushSync();
-		if (previewChatId === null) landChatScroll(chatState.activeChatId);
+		threadScroll.endPreview();
 	}
 	const previewChat = $derived(
 		previewChatId && previewChatId !== chatState.activeChatId
@@ -4610,9 +4523,9 @@
 	function fileCaptureAsAssistant(text: string): void {
 		const trimmed = text.trim();
 		if (!trimmed) return;
-		const stuck = stuckToBottom();
+		const stuck = threadScroll.atBottom();
 		fileAssistantMessage(chatState, trimmed);
-		if (stuck) scrollAfterRender();
+		if (stuck) threadScroll.afterRender();
 		flashToast("Capture filed to chat.");
 		lastGameLine = trimmed;
 		if (settings.gameLine) void pushGameLine();
@@ -5388,7 +5301,7 @@
 		if (!current || current.answer === undefined) return;
 		// The edit card unpins the stream follow like any badge
 		// press: typing must not fight the follow.
-		viewport.stick = false;
+		threadScroll.unpin();
 		stopPillMic();
 		if (annotateMode.answerTimer) {
 			clearTimeout(annotateMode.answerTimer);
@@ -5491,7 +5404,7 @@
 		// landing below re-pins geometrically when it scrolls, so an
 		// already-visible quote (no scroll) would otherwise keep the
 		// follow yanking under the typing.
-		viewport.stick = false;
+		threadScroll.unpin();
 		reviewOpen = false;
 		editor?.setText(comment);
 		// The box stays empty with no placeholder: the highlighted
@@ -7282,8 +7195,8 @@
 		// its own scroll position.
 		// A pinned view rides the final render down via the resize
 		// hold (instant); an unpinned one is never moved.
-		if (stillHere && viewport.stick)
-			void tick().then(() => holdScrollOnResize());
+		if (stillHere && threadScroll.stuck)
+			void tick().then(() => threadScroll.maintainPosition());
 		const origin = chatState.chats.find((c) => c.id === originId);
 		if (origin && !maybeHandsFreeReply(origin, sent)) maybeSpeakReply(origin);
 		if (origin && sent?.role === "assistant" && !sent.error)
@@ -7428,9 +7341,9 @@
 			providerKeys.missing = true;
 			return;
 		}
-		// Before the append below (see stuckToBottom): the provider
+		// Before the append below (see threadScroll.atBottom): the provider
 		// await above is real time, so snapshot here, not earlier.
-		const stuck = stuckToBottom();
+		const stuck = threadScroll.atBottom();
 		const sending = sendMessage(
 			chatState,
 			provider,
@@ -7460,7 +7373,7 @@
 				}
 			}
 		);
-		if (stuck) scrollAfterRender();
+		if (stuck) threadScroll.afterRender();
 		await sending;
 		// Keep drafts when the reply failed so nothing silently drops.
 		// Asked and answered annotations survive the landing (the
@@ -7599,8 +7512,8 @@
 		if (action === "stage") {
 			// ⌥+Enter: most recent message, no reply; the next submit
 			// carries the full history in order. Before the append
-			// below (see stuckToBottom).
-			const stuck = stuckToBottom();
+			// below (see threadScroll.atBottom).
+			const stuck = threadScroll.atBottom();
 			const { stored: staged, kept: stagedKept } = spliceSendText(
 				composerText(),
 				attachments
@@ -7608,7 +7521,7 @@
 			stageMessage(chatState, staged, stagedKept);
 			attachments = [];
 			editor?.clear();
-			if (stuck) scrollAfterRender();
+			if (stuck) threadScroll.afterRender();
 			return;
 		}
 		void doSend();
@@ -8023,185 +7936,20 @@
 		};
 	}
 
-	/** Held finger freezes auto-scroll: cancel the in-flight smooth
-	scroll in place; stream growth queues nothing mid-hold. */
-	function freezeScroll(): void {
-		viewport.holding = true;
-		const box = scrollBox;
-		if (box) box.scrollTo({ top: box.scrollTop, behavior: "instant" });
-	}
-	/** Finger up: stay exactly where held (re-derive stick from the
-	real position, so a later stream can't yank from stale state). */
-	function releaseScroll(): void {
-		viewport.holding = false;
-		if (scrollBox) viewport.stick = nearBottom(scrollBox);
-	}
-	/** Stickiness by intent (see stickAfterScroll), plus the reading
-	anchor an unpinned reader keeps across re-renders. */
-	function noteStick(box: HTMLElement): void {
-		const top = box.scrollTop;
-		viewport.stick = stickAfterScroll({
-			stick: viewport.stick,
-			top,
-			lastTop: viewport.lastTop,
-			gap: box.scrollHeight - top - box.clientHeight,
-			slop: STICK_PX
-		});
-		viewport.lastTop = top;
-		if (viewport.stick) {
-			viewport.anchor = null;
-		} else {
-			viewport.anchor = readScrollAnchor(box);
-		}
-	}
-	function readScrollAnchor(box: HTMLElement): ScrollAnchor | null {
-		const boxTop = box.getBoundingClientRect().top;
-		const rects: Array<{ id: string; top: number; bottom: number }> = [];
-		for (const el of box.querySelectorAll<HTMLElement>('article[id^="msg-"]')) {
-			const r = el.getBoundingClientRect();
-			rects.push({ id: el.id, top: r.top, bottom: r.bottom });
-			if (r.bottom > boxTop) break;
-		}
-		return pickScrollAnchor(rects, boxTop);
-	}
-	/** Content resized (a reply finishing, its action row, readings,
-	audio, annotations): a pinned view stays at the bottom, an unpinned
-	reader stays on the line they were reading. Never anything else. */
-	function holdScrollOnResize(): void {
-		const box = scrollBox;
-		if (!box || viewport.holding) return;
-		if (viewport.stick) {
-			if (box.scrollHeight - box.scrollTop - box.clientHeight > 1)
-				box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
-			return;
-		}
-		const anchor = viewport.anchor;
-		if (!anchor) return;
-		const el = document.getElementById(anchor.id);
-		if (!el || !box.contains(el)) return;
-		const delta =
-			el.getBoundingClientRect().top -
-			box.getBoundingClientRect().top -
-			anchor.offset;
-		if (Math.abs(delta) > 0.5) {
-			box.scrollTop += delta;
-			viewport.lastTop = box.scrollTop;
-		}
-	}
 	$effect(() => {
-		const box = scrollBox;
+		// Reconnect the observer when the list of message elements changes.
 		void viewChat.messages.length;
-		if (!box || typeof ResizeObserver === "undefined") return;
-		// One hold per frame, outside the observer callback: scrolling
-		// inside it re-sizes lazily laid-out rows and loops the observer.
-		let frame = 0;
-		const ro = new ResizeObserver(() => {
-			if (frame) return;
-			frame = requestAnimationFrame(() => {
-				frame = 0;
-				holdScrollOnResize();
-			});
-		});
-		for (const el of box.querySelectorAll('article[id^="msg-"]'))
-			ro.observe(el);
-		return () => {
-			ro.disconnect();
-			if (frame) cancelAnimationFrame(frame);
-		};
+		return threadScroll.observeMessages();
 	});
-	/** Boot: read the filed marks and land the opening chat on its own
-	(a reload comes back where it was left). Hiding the page files the
-	open chat's mark: Android may kill a backgrounded WebView without
-	another event. */
-	let chatScrollBooted = false;
-	$effect(() => {
-		const box = scrollBox;
-		if (!box) return;
-		if (!chatScrollBooted) {
-			chatScrollBooted = true;
-			untrack(() => {
-				let raw: string | null = null;
-				try {
-					raw = localStorage.getItem(CHAT_SCROLL_KEY);
-				} catch {
-					// Unavailable storage boots with no marks.
-				}
-				const ids = chatState.chats.map((c) => c.id);
-				for (const [id, mark] of parseChatScrolls(raw, ids))
-					chatScrolls.set(id as ChatId, mark);
-			});
-			void tick().then(() => landChatScroll(chatState.activeChatId));
-		}
-		const hide = (): void => {
-			saveChatScroll();
-			persistChatScrolls();
-			flushSettingsSave();
-		};
-		const onVisibility = (): void => {
-			if (document.visibilityState === "hidden") hide();
-		};
-		window.addEventListener("pagehide", hide);
-		document.addEventListener("visibilitychange", onVisibility);
-		return () => {
-			window.removeEventListener("pagehide", hide);
-			document.removeEventListener("visibilitychange", onVisibility);
-		};
-	});
-	function scrollToBottom() {
-		viewport.stick = true;
-		// Resisted at submit: a held finger means stay, not scroll.
-		if (viewport.holding) return;
-		scrollBox?.scrollTo({ top: scrollBox.scrollHeight, behavior: "smooth" });
-	}
-	/**
-	 * Scroll after just-appended content renders: measuring in the same
-	 * tick reads the pre-append height and strands the new message below
-	 * the viewport (the send landed short on phones). tick() flushes the
-	 * append first, so the scroll sees the message — and the thinking
-	 * placeholder appended with it.
-	 */
-	function scrollAfterRender(): void {
-		void tick().then(() => scrollToBottom());
-	}
-	/**
-	 * Live stuck-to-bottom read (send paths): true only while the box
-	 * sits within stick slop of its own bottom. The stick flag can't
-	 * answer this — it goes stale across appends (and starts true, so
-	 * a reader parked at the top with no scroll event yet still reads
-	 * stuck). Call BEFORE appending: the append itself grows the
-	 * height, so a post-append read always says unstuck.
-	 */
-	function stuckToBottom(): boolean {
-		return scrollBox ? nearBottom(scrollBox) : false;
-	}
-	/** Stream-follow: while a reply streams into the visible chat, stay
-	pinned to the newest token — but only while stuck. Instant, never
-	queued behind the submit smooth-scroll. */
+	$effect(() => threadScroll.watchPage(flushSettingsSave));
 	$effect(() => {
 		const sending = isSending(chatState, viewChat.id);
 		const msgs = viewChat.messages;
 		const last = msgs[msgs.length - 1];
 		const len = sending && last?.role === "assistant" ? last.content.length : 0;
-		if (len <= viewport.lastStreamLen) {
-			viewport.lastStreamLen = len;
-			return;
-		}
-		viewport.lastStreamLen = len;
-		const box = scrollBox;
-		if (viewport.stick && !viewport.holding && box)
-			box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
+		threadScroll.followStream(len);
 	});
-	/** Mirror the stick flag onto the scroller for specs: e2e pins
-	unpin-on-annotate against this (geometry can't — a one-line
-	wrap plus the one-token effect lag plus the completion slop
-	make scroll deltas unassertable). Change-guarded, so steady
-	scrolling writes nothing. */
-	$effect(() => {
-		const box = scrollBox;
-		if (!box) return;
-		const want = viewport.stick ? "true" : "false";
-		if (box.dataset.stick !== want) box.dataset.stick = want;
-	});
+	$effect(() => threadScroll.reflectStick());
 
 	function jumpTo(index: number) {
 		// A trim hides the prefix: selection never parks on an
@@ -8376,140 +8124,6 @@
 			document.activeElement.blur();
 	}
 
-	/**
-	 * Unselected-state chat scrolling (desktop, nothing selected):
-	 * smooth line/half-page steps and top/bottom jumps. The hovered
-	 * message edge (z/Z) measures in viewport space, like the
-	 * double-tap path above.
-	 */
-	function scrollChatBy(dy: number): void {
-		scrollBox?.scrollBy({ top: dy, behavior: "smooth" });
-	}
-	/**
-	 * Start a frame-paced glide: pixels accrue per rAF tick from the first
-	 * frame, so holding never fires the cancel-and-restart stutter that
-	 * per-keydown smooth scrollBy calls produce under key repeat — and a
-	 * hold moves at once instead of sitting out the tap window. d/u
-	 * ramps from j/k speed to peak over SCROLL_HOLD_RAMP_MS (see
-	 * holdGlideVelocity) instead of kicking at full speed; j/k cruise.
-	 * A tap still lands exactly its step total: the release lands only
-	 * the remainder past accrued glide frames (see releaseScrollHold).
-	 */
-	function startScrollHold(
-		key: string,
-		velocity: number,
-		tapDy?: number
-	): void {
-		stopScrollHold();
-		if (!scrollBox) return;
-		// The .messages column eases programmatic jumps (scroll-behavior:
-		// smooth); per-frame glide sets need instant application, or the
-		// box chases a moving target and lags several-fold behind.
-		scrollBox.style.scrollBehavior = "auto";
-		// The thumb stays up for the whole hold, not just while scroll
-		// events stream: a hold clamped at an edge fires none, and a
-		// stale fade timer must not strip it mid-hold.
-		window.clearTimeout(viewport.idleTimer);
-		scrollBox.classList.add("scrolling");
-		// Generation check, not identity: the tick closes over the raw
-		// hold while reads come back proxied, so only a primitive
-		// distinguishes a superseded glide (see ViewportState.holdSeq).
-		viewport.holdSeq += 1;
-		const seq = viewport.holdSeq;
-		viewport.hold = {
-			key,
-			velocity,
-			tapDy: clampTapDy(
-				tapDy ??
-					Math.sign(velocity) *
-						scaleScrollPx(SCROLLKEY_LINE_PX, settings.fontScale),
-				scrollBox.clientHeight
-			),
-			glided: 0,
-			downAt: Date.now(),
-			startT: performance.now(),
-			glideT: null,
-			lastT: performance.now(),
-			raf: 0
-		};
-		const tick = (t: number) => {
-			const hold = viewport.hold;
-			if (!hold || viewport.holdSeq !== seq || !scrollBox) return;
-			// Glide from the first frame: the ramp ages from motion
-			// start (glideT), so the hold engages at ramp speed with
-			// no dead window and no kick.
-			if (hold.glideT === null) hold.glideT = t;
-			const before = scrollBox.scrollTop;
-			scrollBox.scrollTop = stepScrollTop(
-				before,
-				scaleScrollPx(
-					holdGlideVelocity(hold.key, t - hold.glideT),
-					settings.fontScale
-				),
-				t - hold.lastT
-			);
-			hold.glided += scrollBox.scrollTop - before;
-			hold.lastT = t;
-			hold.raf = requestAnimationFrame(tick);
-		};
-		const first = viewport.hold;
-		if (first) first.raf = requestAnimationFrame(tick);
-	}
-	/** Release a held key: taps land the step remainder past accrued
-	glide (exact step totals, never glide plus the step); holds and
-	slow releases (already past the step) just stop. */
-	function releaseScrollHold(event: KeyboardEvent): void {
-		const hold = viewport.hold;
-		if (!hold || event.key.toLowerCase() !== hold.key.toLowerCase()) return;
-		cancelAnimationFrame(hold.raf);
-		viewport.hold = null;
-		scrollBox?.style.removeProperty("scroll-behavior");
-		scrollBox?.classList.remove("scrolling");
-		if (holdIsTap(hold.downAt, Date.now()) && scrollBox) {
-			const rest = tapReleaseRest(hold.tapDy, hold.glided);
-			if (rest !== 0) scrollChatBy(rest);
-		}
-	}
-	function stopScrollHold(): void {
-		if (viewport.hold) cancelAnimationFrame(viewport.hold.raf);
-		viewport.hold = null;
-		scrollBox?.style.removeProperty("scroll-behavior");
-		scrollBox?.classList.remove("scrolling");
-	}
-	function scrollChatTop(): void {
-		scrollBox?.scrollTo({ top: 0, behavior: "smooth" });
-	}
-	function scrollChatBottom(): void {
-		if (scrollBox)
-			scrollBox.scrollTo({ top: scrollBox.scrollHeight, behavior: "smooth" });
-	}
-	function scrollHoveredEdge(edge: "start" | "end"): void {
-		const el = document.getElementById(`msg-${hoveredIdx}`);
-		const box = scrollBox;
-		if (!el || !box) return;
-		const boxRect = box.getBoundingClientRect();
-		const elRect = el.getBoundingClientRect();
-		// The floating card covers the box bottom: landing the message
-		// end there slides it (buttons included — the row lives in the
-		// article) underneath. Reserve the card plus a gap instead.
-		const card = document.querySelector<HTMLElement>("main .prompt");
-		const bottomReserve =
-			edge === "end" && card
-				? Math.ceil(card.getBoundingClientRect().height) + 8
-				: 0;
-		box.scrollTo({
-			top: messageEdgeScrollTop({
-				scrollTop: box.scrollTop,
-				boxTop: boxRect.top,
-				elTop: elRect.top,
-				elHeight: elRect.height,
-				viewH: box.clientHeight,
-				edge,
-				bottomReserve
-			}),
-			behavior: "smooth"
-		});
-	}
 	/**
 	 * Fullscreen exit for a HELD Escape (timer threshold in
 	 * scrollkeys.ts). Device-only path: the Tauri window fullscreen
@@ -8918,7 +8532,7 @@
 			// pruned via the empty save), then the neighbor that slides
 			// into its place restores its own filed drafts — and its
 			// filed scroll position, via the switch effect.
-			saveChatScroll();
+			threadScroll.save();
 			drafts.discardChat(
 				id,
 				chatState.chats.map((c) => c.id).filter((c) => c !== id)
@@ -8928,14 +8542,13 @@
 			// runner settles and the shade notice dismisses too.
 			void nativeTurns.stopChat(id);
 			deleteChat(chatState, id);
-			chatScrolls.delete(id);
-			persistChatScrolls();
+			threadScroll.forget(id);
 			// The neighbor's own unsent prompt comes back; the dropped
 			// chat's goes with it.
 			swapComposerDraft(id, chatState.activeChatId);
 			composerDrafts.delete(id);
 			drafts.restoreChat(chatState.activeChatId);
-			restoreChatScroll(chatState.activeChatId);
+			threadScroll.restore(chatState.activeChatId);
 		} else {
 			// Dropping a background chat must not touch the open
 			// composer's in-memory drafts or attachments: only prune the
@@ -8943,8 +8556,7 @@
 			// or the shade notice orphans.
 			void nativeTurns.stopChat(id);
 			deleteChat(chatState, id);
-			chatScrolls.delete(id);
-			persistChatScrolls();
+			threadScroll.forget(id);
 			composerDrafts.delete(id);
 			drafts.fileChat(chatState.activeChatId);
 		}
@@ -12609,7 +12221,7 @@
 					event.preventDefault();
 					lastGAt = 0;
 					if (scrollBox) {
-						scrollChatBy(
+						threadScroll.keys.by(
 							halfPageDy(
 								scrollBox.clientHeight,
 								unselected === "half-jump-up" ? -1 : 1
@@ -12674,20 +12286,24 @@
 													? scaleScrollPx(intent.dir * SCROLLKEY_SKIP_PX, step)
 													: Math.sign(velocity) *
 														scaleScrollPx(SCROLLKEY_LINE_PX, step);
-										startScrollHold(
+										threadScroll.keys.start(
 											event.key,
 											scaleScrollPx(velocity, step),
 											tapDy
 										);
 									}
 								} else if (intent.kind === "line")
-									scrollChatBy(scaleScrollPx(intent.dy, settings.fontScale));
+									threadScroll.keys.by(
+										scaleScrollPx(intent.dy, settings.fontScale)
+									);
 								else if (scrollBox)
-									scrollChatBy(halfPageDy(scrollBox.clientHeight, intent.dir));
-							} else if (intent.kind === "top") scrollChatTop();
-							else if (intent.kind === "bottom") scrollChatBottom();
+									threadScroll.keys.by(
+										halfPageDy(scrollBox.clientHeight, intent.dir)
+									);
+							} else if (intent.kind === "top") threadScroll.keys.top();
+							else if (intent.kind === "bottom") threadScroll.keys.bottom();
 							else if (intent.kind === "hovered-edge" && hoveredIdx >= 0) {
-								scrollHoveredEdge(intent.edge);
+								threadScroll.keys.edge(hoveredIdx, intent.edge);
 							} else return;
 						}
 						event.preventDefault();
@@ -12757,7 +12373,8 @@
 				event.preventDefault();
 				lastGAt = 0;
 				const dir: 1 | -1 = scrollAction === "half-jump-up" ? -1 : 1;
-				if (scrollBox) scrollChatBy(halfPageDy(scrollBox.clientHeight, dir));
+				if (scrollBox)
+					threadScroll.keys.by(halfPageDy(scrollBox.clientHeight, dir));
 				return;
 			}
 			if (scrollAction === "skip-down" || scrollAction === "skip-up") {
@@ -12775,12 +12392,12 @@
 						settings.fontScale
 					);
 					if (velocity !== null)
-						startScrollHold(
+						threadScroll.keys.start(
 							event.key,
 							scaleScrollPx(velocity, settings.fontScale),
 							skipDy
 						);
-					else scrollChatBy(skipDy);
+					else threadScroll.keys.by(skipDy);
 				}
 				return;
 			}
@@ -13566,7 +13183,7 @@
 			if (counterPeekTimer !== null) clearTimeout(counterPeekTimer);
 			counterPeekTimer = null;
 			escDownAt = 0;
-			stopScrollHold();
+			threadScroll.keys.stop();
 			// A drag released off-window never sees mouseup: drop the
 			// containment so prose stays selectable on return.
 			drag.clearContainment();
@@ -13811,7 +13428,7 @@
 		window.addEventListener("keydown", onShiftPeek);
 		window.addEventListener("keyup", onShiftPeek);
 		window.addEventListener("keyup", onEscapeUp);
-		window.addEventListener("keyup", releaseScrollHold);
+		window.addEventListener("keyup", threadScroll.keys.release);
 		window.addEventListener("blur", onBlur);
 		window.addEventListener("focusin", onFocusIn);
 		// Stamp the thread position on every composer press (capture:
@@ -13969,7 +13586,7 @@
 			window.removeEventListener("keydown", onShiftPeek);
 			window.removeEventListener("keyup", onShiftPeek);
 			window.removeEventListener("keyup", onEscapeUp);
-			window.removeEventListener("keyup", releaseScrollHold);
+			window.removeEventListener("keyup", threadScroll.keys.release);
 			window.removeEventListener("blur", onBlur);
 			window.removeEventListener("focusin", onFocusIn);
 			window.removeEventListener("pointerdown", onPromptPress, true);
@@ -14000,7 +13617,7 @@
 			window.removeEventListener("dblclick", onDoubleClick);
 			window.removeEventListener("auxclick", onMiddleClick);
 			window.removeEventListener("contextmenu", onContextMenu, true);
-			window.clearTimeout(viewport.idleTimer);
+			threadScroll.destroy();
 			stopSpeaking();
 			stopNative();
 			releaseStudyWake();
@@ -14353,8 +13970,8 @@
 			bind:refsBox={refsEditBox}
 			actions={{
 				noteScrolling,
-				freezeScroll,
-				releaseScroll,
+				freezeScroll: threadScroll.freeze,
+				releaseScroll: threadScroll.release,
 				hoverRow: (i: number) => {
 					hoveredIdx = i;
 					lastHoverChangeAt = Date.now();
