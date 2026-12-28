@@ -71,6 +71,7 @@ const config = defineConfig({
 				"**/quick-ask.e2e.ts",
 				"**/public-demo.e2e.ts",
 				"**/history-backup.e2e.ts",
+				"**/interrupted-reply.e2e.ts",
 				"**/web-credentials.e2e.ts",
 				"**/annotations-ux.e2e.ts",
 				"**/annotation-furigana.e2e.ts",

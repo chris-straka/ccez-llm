@@ -114,6 +114,14 @@ If the app cannot read a history file, download the damaged file from
 the same section before clearing any storage. This is a raw copy for
 manual recovery. The restore picker accepts a valid backup only.
 
+### Interrupted replies
+
+If a tab closes during a reply, reopen the chat. It shows the last saved
+text and an unfinished reply message. Check other tabs for a completed
+answer first. **Retry** starts a new request for the last question and
+may use credit. Copy any partial text you want to keep before retrying.
+Reloading alone does not resend a chat question.
+
 ## Data and API usage
 
 - **On this device.** The app stores chats and annotations locally.

@@ -1,3 +1,4 @@
+import { INTERRUPTED_REPLY } from "./reply-recovery";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
 	createChatState,
@@ -39,6 +40,49 @@ function tabs() {
 afterEach(() => onSaveFailure(null));
 
 describe("saving from multiple tabs", () => {
+	it("checkpoints only the stored reply without clobbering a concurrent rename", async () => {
+		const { first, store, id, load } = tabs();
+		let finish!: () => void;
+		const streamed = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		const send = sendMessage(
+			first,
+			{
+				...reply("done"),
+				async stream(_messages, cb) {
+					cb.onToken("partial");
+					expect(activeChat(first).messages.at(-1)?.error).toBeNull();
+					const other = load();
+					expect(activeChat(other).messages.at(-1)).toMatchObject({
+						content: "partial",
+						error: INTERRUPTED_REPLY
+					});
+					renameChat(other, id, "Retitled", store);
+					cb.onRoundRetract?.();
+					expect(activeChat(load()).messages.at(-1)?.content).toBe("");
+					await streamed;
+					return { content: "complete", usage: null };
+				}
+			},
+			"",
+			"question",
+			{},
+			store
+		);
+		expect(activeChat(load()).messages.at(-1)).toMatchObject({
+			content: "",
+			error: INTERRUPTED_REPLY
+		});
+		finish();
+		await send;
+		const saved = activeChat(load());
+		expect(saved.title).toBe("Retitled");
+		expect(saved.messages.at(-1)).toMatchObject({
+			content: "complete",
+			error: null
+		});
+	});
 	it("keeps a new chat when another tab renames an older chat repeatedly", () => {
 		const { first, second, id, load, store } = tabs();
 		newChat(first, store);

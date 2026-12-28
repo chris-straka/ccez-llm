@@ -1,6 +1,7 @@
 import type { Chat, ChatMsg } from "./chat";
 import type { KeyValueStore } from "./settings";
 import { preserveDamaged, queueHistoryWrite } from "./history-storage";
+import { createReplyRecovery } from "./reply-recovery";
 import { reportSaveFailure } from "./save-failure";
 
 export const CHAT_STORAGE_KEY = "ccez-llm-chats-v1";
@@ -104,6 +105,7 @@ export function createChatSaver(
 	decode: (data: string, onDamage?: () => void) => Chat[],
 	damaged = false
 ) {
+	const recovery = createReplyRecovery();
 	let previous = JSON.stringify(initial);
 	let unchanged: string | null | undefined = raw;
 	function commit(store: KeyValueStore, next: string) {
@@ -147,7 +149,7 @@ export function createChatSaver(
 		write?.();
 	}
 	const save = (chats: Chat[], store: KeyValueStore, web: boolean) => {
-		const next = JSON.stringify(chats);
+		const next = JSON.stringify(recovery.snapshot(chats));
 		if (!web) return commit(store, next);
 		pending = () => commit(store, next);
 		queueHistoryWrite(flush);
@@ -155,6 +157,7 @@ export function createChatSaver(
 	// The backup importer writes new chats under the same lock. Mark
 	// those rows as known so the first edit after restore is applied.
 	return Object.assign(save, {
+		watchReply: recovery.watch,
 		includeImported(chats: Chat[]) {
 			previous = JSON.stringify([
 				...(JSON.parse(previous) as Chat[]),

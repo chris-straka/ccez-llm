@@ -1,6 +1,7 @@
 import { spliceSendText, type Attachment } from "./attachments";
 import {
 	activeChat,
+	dismissFailedAssistant,
 	isSending,
 	resendLast,
 	sendMessage,
@@ -98,10 +99,15 @@ export async function sendTurn(
 		!native.live.has(origin.id) &&
 		!native.fetching.has(origin.id);
 
-	if (!current() || (request.kind === "retry" && last?.role !== "user"))
+	const failed =
+		request.kind === "retry" && last?.role === "assistant" && !!last.error;
+	const question = failed ? origin.messages.at(-2) : last;
+	if (!current() || (request.kind === "retry" && question?.role !== "user"))
 		return blocked;
 	const attachments =
-		request.kind === "send" ? request.attachments : (last?.attachments ?? []);
+		request.kind === "send"
+			? request.attachments
+			: (question?.attachments ?? []);
 	// Native text turns carry their own credentials. Images stay on the
 	// multimodal TypeScript route, including when retrying a failed turn.
 	const config = native.route(attachments);
@@ -125,6 +131,8 @@ export async function sendTurn(
 		route = { kind: "stream", provider };
 	}
 	keys.missing = false;
+	// Preserve the partial response until a provider can take the retry.
+	if (failed) dismissFailedAssistant(state);
 
 	const system = replySystemPrompt(env.settings, origin.replyLang, origin);
 	const stream = {

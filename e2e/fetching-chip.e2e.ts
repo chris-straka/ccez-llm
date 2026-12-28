@@ -90,12 +90,19 @@ test("mid-fetch switch lands the reply back home", async ({ page }) => {
 				page.evaluate(() => {
 					const chats = JSON.parse(
 						window.localStorage.getItem("ccez-llm-chats-v1") ?? "[]"
-					) as { id: string; messages: unknown[] }[];
-					return chats.find((c) => c.id === "chat-1")?.messages.length ?? 0;
+					) as {
+						id: string;
+						messages: { content: string; error: string | null }[];
+					}[];
+					// The placeholder and partial text are saved before completion.
+					return chats.find((c) => c.id === "chat-1")?.messages[2];
 				}),
 			{ timeout: 30_000 }
 		)
-		.toBe(3);
+		.toMatchObject({
+			content: "Mock reply to: fetch a page for me",
+			error: null
+		});
 	// Back home: the reply landed whole, provisional prefix gone.
 	await switchChat(page, 0);
 	const body = page.locator("article.assistant .rendered").nth(1);

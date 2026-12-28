@@ -104,7 +104,6 @@
 		restoreDeletedMessages,
 		type DeletedMessage,
 		stageMessage,
-		dismissFailedAssistant,
 		truncateToMessage,
 		editMessageContent,
 		fileAssistantMessage,
@@ -3470,7 +3469,6 @@
 	}
 
 	function retryFailed() {
-		dismissFailedAssistant(chatState);
 		void resend();
 	}
 

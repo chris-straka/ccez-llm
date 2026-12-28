@@ -35,8 +35,8 @@ export function preserveDamaged(
 /** Browser tabs share a single writer for the chat and annotation files.
  * Preserve synchronous reads for native storage and drain before pagehide. */
 const writes = new Set<() => void>();
-function drain() {
-	window.removeEventListener("pagehide", drain);
+export function flushHistoryWrites() {
+	window.removeEventListener("pagehide", flushHistoryWrites);
 	const batch = [...writes];
 	writes.clear();
 	for (const write of batch) write();
@@ -54,6 +54,8 @@ export function queueHistoryWrite(write: () => void) {
 	const queued = writes.size > 0;
 	writes.add(write);
 	if (queued) return;
-	window.addEventListener("pagehide", drain, { once: true });
-	void navigator.locks.request("ccez-llm-chats-v1", drain).catch(drain);
+	window.addEventListener("pagehide", flushHistoryWrites, { once: true });
+	void navigator.locks
+		.request("ccez-llm-chats-v1", flushHistoryWrites)
+		.catch(flushHistoryWrites);
 }

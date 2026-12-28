@@ -347,6 +347,12 @@ leaves the previous snapshot intact. Before replacing unreadable data,
 the app saves and reads back a recovery copy. If that fails, the original
 stays in place.
 
+The [reply checkpoint](../src/lib/reply-recovery.ts) saves the question
+with its placeholder, then the first text, periodic updates and the latest
+text on page hide. Only the stored snapshot marks the reply unfinished.
+The normal completion or deliberate stop replaces that snapshot. The
+Android background runner uses its own recovery queue.
+
 ### Backup and recovery
 
 The [backup importer](../src/lib/history-backup.ts) checks a versioned

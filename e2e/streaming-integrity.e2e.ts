@@ -101,13 +101,14 @@ test("mid-stream switch keeps the new chat's drafts and scroll", async ({
 						window.localStorage.getItem("ccez-llm-chats-v1") ?? "[]"
 					) as {
 						id: string;
-						messages: unknown[];
+						messages: { content: string; error: string | null }[];
 					}[];
-					return chats.find((c) => c.id === "chat-1")?.messages.length ?? 0;
+					// The placeholder and partial text are saved before completion.
+					return chats.find((c) => c.id === "chat-1")?.messages[2];
 				}),
 			{ timeout: 30_000 }
 		)
-		.toBe(3);
+		.toMatchObject({ content: "Mock reply to: go slow", error: null });
 	// Chat 2's draft survived the foreign completion (the old code
 	// cleared it) and its scroll never yanked.
 	await expect(page.locator("button.ccez-ann-badge")).toHaveCount(1);

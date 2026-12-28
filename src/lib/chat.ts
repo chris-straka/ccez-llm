@@ -1475,7 +1475,6 @@ export async function sendMessage(
 			...(pasteFolds.length > 0 ? { pasteFolds } : {})
 		}
 	];
-	persistChats(state, store);
 	await streamAssistantReply(
 		state,
 		provider,
@@ -1566,6 +1565,12 @@ export async function streamAssistantReply(
 	// signals capture values on first read, so only wholesale replacement
 	// notifies reliably. The running text lives in this local accumulator.
 	let streamed = "";
+	const recovery = state.saveArchive.watchReply(
+		chatId,
+		replyId,
+		() => streamed,
+		() => persistChats(state, store)
+	);
 	/** DeepSeek's web-tool steps so far (the final list replaces them). */
 	let webSteps: unknown[] = [];
 	const replaceReply = (patch: Partial<ChatMsg>) => {
@@ -1649,13 +1654,17 @@ export async function streamAssistantReply(
 						streamed += token;
 						showStreamed();
 					}
-					if (token !== "") opts.onToken?.();
+					if (token !== "") {
+						recovery.changed();
+						opts.onToken?.();
+					}
 				},
 				// Tool round: the streamed prefix was provisional —
 				// clear it and go back to thinking dots; the fetch
 				// lands, then the final round streams fresh.
 				onRoundRetract: () => {
 					streamed = "";
+					recovery.changed();
 					dropFrame();
 					replaceReply({ content: "" });
 					unmarkReplyStarted(state, chatId);
@@ -1686,6 +1695,7 @@ export async function streamAssistantReply(
 				error: error instanceof Error ? error.message : String(error)
 			});
 	} finally {
+		recovery.finish();
 		if (inflightByChat.get(chatId) === controller)
 			inflightByChat.delete(chatId);
 		state.sendingChatIds = state.sendingChatIds.filter((id) => id !== chatId);

@@ -26,7 +26,7 @@ but differ in how the row is revealed and how much space it reserves. -->
 		commitEdit: () => void;
 		edit: () => void;
 		rerun: () => void;
-		retry: () => void;
+		retry: (() => void) | undefined;
 		releaseRowFocus: (event: MouseEvent) => void;
 		holdOpen: () => void;
 		releaseHold: () => void;
@@ -287,13 +287,13 @@ cover an off state. -->
 			<ActionIcon kind="rerun" />
 		</button>
 	{/if}
-	{#if msg.error}
+	{#if msg.error && actions.retry}
 		<button
 			type="button"
 			class="icon-btn"
 			data-tip={ui("Retry")}
 			aria-label={ui("Retry")}
-			onclick={() => actions.retry()}
+			onclick={actions.retry}
 		>
 			<ActionIcon kind="rerun" />
 		</button>

@@ -555,7 +555,12 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 						commitEdit: () => void actions.commitMessageEdit(),
 						edit: () => void actions.editMessage(i),
 						rerun: () => actions.rerunFrom(i),
-						retry: () => void actions.retryFailed(),
+						retry:
+							!sending &&
+							i === messages.length - 1 &&
+							messages[i - 1]?.role === "user"
+								? actions.retryFailed
+								: undefined,
 						releaseRowFocus: (event: MouseEvent) =>
 							actions.releaseRowFocus(event),
 						holdOpen: () => actionRow.hold(msg.id),

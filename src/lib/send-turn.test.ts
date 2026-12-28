@@ -69,6 +69,22 @@ function setup() {
 }
 
 describe("chat turn dispatch", () => {
+	it("keeps an interrupted reply when retry is blocked by a missing key", async () => {
+		const { env, state, draft } = setup();
+		await sendTurn(env, draft);
+		const chat = activeChat(state);
+		const partial = {
+			...chat.messages[1]!,
+			content: "partial",
+			error: "Interrupted"
+		};
+		chat.messages = [chat.messages[0]!, partial];
+		env.keys.resolveActive.mockResolvedValueOnce(null);
+		expect(await sendTurn(env, { kind: "retry" })).toEqual({ kind: "blocked" });
+		expect(chat.messages.at(-1)).toEqual(partial);
+		await sendTurn(env, { kind: "retry" });
+		expect(chat.messages.map((m) => m.content)).toEqual(["Hello", "done"]);
+	});
 	it.each(["send", "retry"] as const)(
 		"keeps the next chat untouched when a %s waits for credentials",
 		async (kind) => {
