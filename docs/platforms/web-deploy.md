@@ -1,69 +1,62 @@
-# Web deploy (Cloudflare Pages + llm.ccez.uk)
+# Web deployment
 
-The web build is the same SvelteKit app as the desktop shell, compiled to a
-static site. Every Tauri bridge is runtime-guarded (`tauriBackendAvailable()`),
-so with no `__TAURI_INTERNALS__` global the app runs shell-free: no Keychain
-invoke, no native TTS bridge, no auto-updater.
+[User guide](../README.md) · [Web app](https://llm.ccez.uk/) · [Storage and network boundaries](../architecture.md#storage-and-network-boundaries)
+
+The web build uses the same SvelteKit interface as the installed app.
+The browser checks for the Tauri bridge at runtime. Cloudflare Pages
+serves the static files and runs [functions](../../functions/api/) for
+news, page fetching, and the private login provider.
 
 ## Build
 
 ```sh
-bun run build:web   # == vite build; adapter-static writes ./build
+bun install --frozen-lockfile
+bun run build:web
+bun run preview
 ```
 
-- Output directory: `build/` (adapter-static with `fallback: "index.html"`, SPA mode; `ssr = false` in `src/routes/+layout.ts`).
-- The app is a single route, so every URL is `/` — no redirect rules needed.
-- `bun run preview` serves the production build locally for a smoke check.
+[adapter-static](../../svelte.config.js) writes `build/` with an
+`index.html` fallback. [The layout](../../src/routes/+layout.ts)
+disables server-side rendering. The preview serves the static build
+without Pages functions. To exercise chat locally without credentials,
+use the [scripted demo](../../README.md#try-the-local-demo).
 
-## Web equivalents (no Tauri bridge)
+## Browser behavior
 
-| Desktop (Tauri)                                              | Web                                                                                                                                                                                                          |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| macOS Keychain via `keychain_*` invokes                      | AES-GCM-256 encrypted localStorage (`src/lib/secrets.ts`); non-extractable key in IndexedDB, ephemeral in-memory key where IndexedDB is missing, legacy plaintext entries still read and re-encrypt on write |
-| Native `AVSpeechSynthesizer` bridge (`src/lib/nativeTts.ts`) | Web Speech `speechSynthesis` (`src/lib/voice.ts`); the native probe fails cleanly off-shell and settings fall back to `web`                                                                                  |
-| Tauri auto-updater (`@tauri-apps/plugin-updater`)            | Disabled: `updateRouteFor()` returns `{ kind: "none" }` off-shell and the settings panel shows "updates with the site" instead of a check button                                                             |
-| `getCurrentWindow()` drag/zoom, menu-action events           | Guarded no-ops off-shell (`src/routes/+page.svelte`)                                                                                                                                                         |
+- [Credential storage](../../src/lib/secrets.ts) uses Web Crypto and
+  IndexedDB when available. See the [fallback behavior](../architecture.md#storage-and-network-boundaries).
+- [Read-aloud](../../src/lib/voice.ts) uses the browser’s speech synthesis
+  and available voices.
+- The browser receives updates with the site. Native window commands,
+  the desktop updater, and dictionary downloads are unavailable.
 
 ## Cloudflare Pages setup
 
-1. Dashboard → Workers & Pages → Create → Pages → connect the repo.
-2. Build configuration: framework preset **SvelteKit**, build command
-   `bun run build:web` (or `npm run build:web`), output directory `build`.
-   Environment: keys stay in the visitor's browser (BYOK), except the
-   Pages secret `DEEPSEEK_API_KEY`, which `functions/api/ai/deepseek`
-   adds for "DeepSeek (logged in)" behind the owner's Access login (set
-   by his setup command, `keys ai-key` in ccez-keys; never by an agent).
-   Until it is set, that route answers "no key on the server".
-3. First deploy: verify `/`, `/manifest.webmanifest`, and `index.html` fallback load.
+1. Connect the repository to Pages using the SvelteKit preset.
+2. Set the build command to `bun run build:web` and the output directory to `build`.
+3. Verify that `/`, `/manifest.webmanifest`, and the `index.html` fallback load.
 
-## Custom domain (llm.ccez.uk)
+Users can [connect their own provider](../README.md#connect-a-model).
+**DeepSeek (logged in)** depends on the project’s private Cloudflare
+Access configuration. The [proxy](../../functions/api/ai/deepseek/)
+checks access and adds the Pages secret `DEEPSEEK_API_KEY` on the
+server. An authorized request without a server key returns HTTP 503.
+The maintainer provisions that secret with `keys ai-key` in ccez-keys.
 
-Live: https://llm.ccez.uk (Pages project `personalized-llm-client`,
-production branch `main`). The old `llm.cstraka.dev` hostname was retired
-2026-10-02 when the domain moved to ccez.uk.
+## Production deployment
 
-1. Pages project → Custom domains → Set up a custom domain → enter
-   `llm.ccez.uk`.
-2. Cloudflare manages the zone's DNS, so Pages adds the CNAME
-   (`llm` → `<project>.pages.dev`, proxied) automatically.
-3. TLS is issued automatically; HTTPS is enforced in the zone's SSL/TLS settings.
-4. Re-verify after cutover: `https://llm.ccez.uk/` loads the app and the PWA
-   manifest at `https://llm.ccez.uk/manifest.webmanifest` resolves.
+The Pages project `personalized-llm-client` deploys `main` to
+[llm.ccez.uk](https://llm.ccez.uk/). Cloudflare manages the proxied
+CNAME and HTTPS settings. After a domain change, verify the app and
+[web manifest](https://llm.ccez.uk/manifest.webmanifest) on the new host.
 
-## Rate limit on /api
+The zone’s rate limit for `llm.ccez.uk/api/*` blocks a visitor for
+10 seconds after 100 requests in 10 seconds. The limit also counts
+cached responses. A single News view can make 50–60 requests as it
+resolves article pictures, so keep that burst in mind when adjusting
+the rule. The [request checks](../../functions/api/_shared.ts) run
+separately.
 
-The ccez.uk zone's one free rate-limit rule (`http_ratelimit` phase,
-added 2026-11-07) blocks a visitor for 10 s after 100 requests in 10 s to
-`llm.ccez.uk/api/*`. It backs up `foreign()` in `functions/api/_shared.ts`,
-which a faked `sec-fetch-site` header gets past. Don't tighten it much:
-opening a news region on the web resolves story pictures six at a time,
-up to two calls each, so one first open can burst 50-60 calls. Cached
-answers still count, since rate limiting runs before the cache. Change it
-through the Cloudflare API (wrangler's token can't).
-
-## PWA status
-
-`static/manifest.webmanifest` + meta in `src/app.html` reference the existing
-`favicon.png` (512×512) and `favicon.ico`. No service worker yet, so the app is
-installable-bookmarkable but not offline-capable. The full 192/512 maskable icon
-cut is a separate later task — do not improvise resized icons here.
+The [manifest](../../static/manifest.webmanifest) and
+[page metadata](../../src/app.html) use the existing favicon assets.
+The site has no service worker for offline startup.

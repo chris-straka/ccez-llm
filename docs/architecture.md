@@ -1,0 +1,156 @@
+# How Ccez LLM handles a conversation
+
+[Project overview](../README.md) · [User guide](README.md) · [Run the checks](#running-the-checks)
+
+A user can send a message, switch to a different chat, and open a word
+card while the first reply is still arriving. On Android, the operating
+system can also suspend the WebView mid-reply. Two decisions keep these
+actions independent. Each reply belongs to a specific message from the
+start, and the app can run a network request outside the WebView.
+
+## Following a reply
+
+```mermaid
+flowchart TD
+    B["Reserve a reply in the original chat"] -->|Web, desktop, images or on-device| D["TypeScript provider"]
+    B -->|Android text chat with a remote model| E["Rust background task"]
+    D -->|Stream callbacks| F["Update and save the matching reply"]
+    E -->|Token events| F
+    E --> G["Write a turn file"]
+    G -->|Completion or recovery| F
+```
+
+The [SvelteKit page](../src/routes/+page.svelte) wires together the
+[components](../src/lib/components/), chat state, and platform events.
+The [routing decision](../src/lib/turns.ts) keeps image requests on the
+multimodal TypeScript path. Android’s on-device model uses its own
+[provider bridge](../src/lib/ondevice/provider.ts).
+
+### Switching chats during a stream
+
+[Chat state](../src/lib/chat.ts) captures the chat ID and the new reply
+ID before the provider starts. Each chat has its own abort controller.
+A token updates the matching reply even if the user has opened another
+chat. Deleting the original chat leaves nothing for that callback to update.
+
+The first token appears immediately. While the page is visible, later
+tokens accumulate until the next animation frame. This limits how often
+the app parses and sanitizes Markdown. Replacing the reply object makes
+each change visible to Svelte’s reactive state. Stopping keeps the text
+already received and removes a still-empty placeholder.
+
+[Streaming tests](../e2e/streaming-integrity.e2e.ts) switch chats during
+a reply and check the second chat’s draft and scroll position. Another
+case adds an annotation to the sent message while the answer streams.
+
+### Returning to Android
+
+The [Rust runner](../src-tauri/src/turn.rs) reads server-sent events
+and emits tokens to the WebView. A [foreground service](../src-tauri/src/turn_service.rs)
+helps keep the process alive. The runner also writes a result file with
+the turn, chat, and message IDs. The API key stays out of that file.
+
+When the app returns, [NativeTurns](../src/lib/native-turns.svelte.ts)
+waits for credentials, scans the files, and checks who still owns each
+request. A file marked as streaming can already be stale by the time the
+scan reaches it.
+
+| What the scan finds                                 | Action                                                                         |
+| --------------------------------------------------- | ------------------------------------------------------------------------------ |
+| A completed result with a matching placeholder      | Apply the result to the saved reply.                                           |
+| A live runner from an earlier WebView               | Reattach to it so completion and Stop still work.                              |
+| A dead runner with an eligible pending reply        | Rebuild the request and send it again. This can incur another provider charge. |
+| A missing message or a turn stopped in this session | Discard the obsolete result.                                                   |
+
+Scans run serially. The [recovery tests](../src/lib/native-turns.test.ts)
+cover overlapping scans, process death, and a completion that arrives
+while a scan is waiting. [Routing tests](../src/lib/turns.test.ts)
+cover image handling and the wire format.
+
+### Keeping the two implementations consistent
+
+The [TypeScript client](../src/lib/providers/openai-compat.ts) and Rust
+runner both handle streamed replies, tool calls, and follow-up requests.
+For example, a model may start writing an answer before requesting a
+page. Both engines retract that provisional text, fetch the page, and
+continue with the result. They bound the number of tool rounds and
+calls per round.
+
+The cost of background execution is maintaining this behavior twice.
+[Provider tests](../src/lib/providers/openai-compat.test.ts) exercise
+fragmented tool calls, rejected tools, and answer replacement. The Rust
+runner has corresponding tests in [turn.rs](../src-tauri/src/turn.rs).
+[DeepSeek](../src/lib/providers/deepseek.ts) uses its own search and
+page-reading tools. The client keeps the returned steps and citations
+with the reply so the [sources list](../src/lib/web-sources.ts) reflects
+the actual lookup.
+
+## Looking up a word
+
+Consider _les rues se parent de lumières_. Looking up _parent_ in
+isolation can suggest the noun “parent.” In this sentence it is a form
+of _parer_, meaning the streets are decked out in lights.
+
+1. The [annotation controller](../src/lib/annotation-drafts.svelte.ts)
+   keeps the note attached to the selected passage. The word lookup
+   makes a separate request, leaving the main prompt alone.
+2. In an installed app, the [dictionary lookup](../src/lib/dictionary.svelte.ts)
+   checks a local language pack. When the matches share a base word,
+   [card construction](../src/lib/dict-card.ts) can show an early result.
+   Competing base words like _parent_ and _parer_ suppress that preview.
+3. [`annotationAnswer`](../src/lib/reading.ts) waits at most 1.2 seconds
+   for the dictionary before asking the model. A late lookup can still
+   supply a preview while the model works. A browser without a native
+   pack goes straight to the model.
+4. The [card parser](../src/lib/word-card.ts) checks that the proposed
+   pieces spell the selected word. When the dictionary has a reliable
+   split, the app keeps it and adds the model’s contextual notes.
+
+The [dictionary tests](../src/lib/dict-card.test.ts) use this French
+example and simulate a slow lookup. [Browser tests](../e2e/word-card.e2e.ts)
+check card persistence, Japanese readings, and right-to-left Arabic text.
+[Grammar practice](design/grammar-practice.md) uses a separate record
+of what the learner looked up and demonstrated.
+
+## Storage and network boundaries
+
+| Data                 | Where it goes                                                                                                                                                                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chats and notes      | [Chat history](../src/lib/chat.ts) and [annotations](../src/lib/annotation-drafts-store.ts) use local storage. A [search index](../src/lib/chatSearchStore.ts) uses IndexedDB and a worker when available.                                                |
+| Provider credentials | [Native releases](../src-tauri/src/lib.rs) use Keychain, Windows Credential Manager, Linux Secret Service, or Android Keystore. Desktop debug builds can cache credentials in a gitignored file.                                                          |
+| Browser credentials  | [Web storage](../src/lib/secrets.ts) normally encrypts keys with Web Crypto and stores the encryption key in IndexedDB. If encryption or durable key storage fails, the fallback can retain plaintext.                                                    |
+| Model requests       | The selected endpoint receives the request context. The hosted login option uses a [Pages function](../functions/api/ai/deepseek/[[path]].ts) with a server-side key. The [provider registry](../src/lib/providers/registry.ts) defines the other routes. |
+| Study activity       | [Vocabulary](../src/lib/wordList.svelte.ts) and [grammar events](../src/lib/grammarHistory.ts) use the private practice service when reachable. The local demo disables both sync paths.                                                                  |
+
+## Running the checks
+
+Use Node.js 24 and Bun. From the repository root, install with
+`bun install --frozen-lockfile`. The [local demo](../README.md#try-the-local-demo)
+and the frontend checks run without native build tools.
+
+```sh
+bun run test
+bun run check
+bun run lint
+bun run build
+```
+
+For a focused browser run, stop any running Vite dev server first.
+Playwright starts its own. The selection test also runs in WebKit.
+
+```sh
+bunx playwright install chromium webkit
+bun run test:e2e e2e/streaming-integrity.e2e.ts e2e/word-card.e2e.ts e2e/sel-menu.e2e.ts
+```
+
+With Rust and the platform build dependencies installed, run
+`cargo test --locked --lib` from [src-tauri](../src-tauri/). The
+[macOS development launcher](../scripts/tauri-dev.sh) depends on a
+local signing identity. The browser workflow needs no certificate.
+
+[CI](../.github/workflows/check.yml) runs frontend checks, splits the
+Playwright suite into eight shards, and compiles Rust for macOS,
+Windows, Linux, Android, and iOS. Browser tests use simulated shell
+events for native features. The [release workflow](../.github/workflows/release.yml)
+checks the draft’s binaries, signatures, and updater platform entries
+before publishing.

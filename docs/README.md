@@ -1,23 +1,113 @@
-# Docs index
+# Using Ccez LLM
 
-Root keeps what every session needs: `README.md` (what the app is),
-`AGENTS.md` (how to work here), `TODO.md` (open work).
+[Project overview](../README.md) · [Local demo](../README.md#try-the-local-demo) · [Architecture and tests](architecture.md)
 
-## Current
+## Choose a version
 
-- `platforms/` — install, signing, and deploy notes: `mac.md`,
-  `windows.md`, `linux.md`, `ios.md` (Simulator CI + Android parity),
-  `web-deploy.md`.
-- `design/colors.md` — palette rules and theme styles.
-- `design/plugins.md` — Tauri plugin inventory and skipped candidates.
-- `design/settings.md` — the settings window and phone sheet, its
-  groups, and which control each setting gets.
-- `design/word-cards.md` — word cards: dictionary first, notes short,
-  packs per language.
-- `design/listening.md` — listening drills: the loop and the native
-  YouTube pipeline (desktop and phone).
-- `investigations/cjkdecomp-eval.md` — license and data verdict behind
-  `src/lib/cjkdecomp-subset.generated.ts`.
-- `archive/android-native` branch — the pre-Tauri-mobile Kotlin app
-  (Sep 29 2026 snapshot). Resurrect with
-  `git worktree add ../ccez-llm-android archive/android-native`.
+The [local demo](../README.md#try-the-local-demo) runs a scripted French
+conversation in a browser. For an open-ended conversation, use the
+[web app](https://llm.ccez.uk/) or download a build from
+[GitHub Releases](https://github.com/chris-straka/ccez-llm/releases/latest).
+
+| Platform | What to open                        | Platform notes                                              |
+| -------- | ----------------------------------- | ----------------------------------------------------------- |
+| Web      | [llm.ccez.uk](https://llm.ccez.uk/) | [Static build and hosted services](platforms/web-deploy.md) |
+| macOS    | Apple Silicon or Intel `.dmg`       | [Installation and signing](platforms/mac.md)                |
+| Windows  | x64 or ARM64 `setup.exe`            | [Installer and shortcuts](platforms/windows.md)             |
+| Linux    | x64 `.deb` or AppImage              | [Packages and dependencies](platforms/linux.md)             |
+| Android  | ARM64 `.apk`                        | [Touch controls](#touch-controls)                           |
+
+iOS has a [Simulator build](platforms/ios.md). There is no public iOS release.
+
+## Connect a model
+
+Open **Settings → Model**. On a computer, press **Cmd+,** on macOS or
+**Ctrl+,** on Windows and Linux. On a phone, swipe left with two fingers.
+
+- **DeepSeek** accepts your API key. The default **DeepSeek (logged in)**
+  on the web needs a private login. **DeepSeek (Mac)** on desktop needs
+  a gateway on a private network. Choose plain **DeepSeek** to use your own key.
+- **Add a custom provider…** lets you name an OpenAI-compatible service.
+  Enter its base URL (often ending in `/v1`) and model ID. Select
+  **Add provider**, then enter the API key. The client appends
+  `/chat/completions` to the base URL. The endpoint must allow requests
+  from the browser or desktop WebView.
+- **OpenCode Zen** supports chat completions in the Android app. Its
+  endpoint blocks direct requests from browsers and desktop WebViews.
+  **ML Kit (on-device)** depends on Android device support.
+  **Apple (on-device)** needs a separate model server on a Mac.
+
+For longer conversations, turn off **Settings → Chat → Keep only the last
+5 messages** before you start. With the default on, older messages and the
+notes attached to them are deleted.
+
+## Study a conversation
+
+1. **Choose a reply language.** In a new chat, pick a language from a
+   regional menu. The menus and settings follow the active chat. Clear
+   the language to return to English. Switching uses bundled translations
+   and leaves existing titles and messages intact. Historical language
+   translations are approximate. Missing labels fall back to English.
+2. **Start writing.** Enter sends and Shift+Enter adds a line. If the
+   prompt is hidden, press **I**. You can attach text or images, extract
+   selectable text with OCR, or branch from an earlier message to try
+   another answer.
+3. **Ask about a word.** Select it and press **A**. Open its numbered
+   badge to see the [word card](design/word-cards.md). Press **R** in
+   the card to ask a follow-up. For a question about a longer passage,
+   select it and press **Shift+A**. Each note has its own conversation.
+4. **Read and listen.** Hover over a message and press **M** for Chinese
+   pinyin or **N** for Japanese furigana. Arabic vowel marks and Han
+   character inspection are also available. **Shift+R** reads a message
+   aloud with word tracking. Adjust speed and volume in **Settings → Voice**.
+5. **Revisit difficult patterns.** Choosing a language turns corrections
+   on by default. **Settings → Chat → Practice history** shows what
+   prompted each [grammar practice](design/grammar-practice.md) topic.
+   You can hide or restore a topic there.
+
+For a different starting point, pick a **News** headline, then choose a
+discussion or summary, reading level, and length. In the installed app,
+[Listen](design/listening.md) turns short video clips into transcription
+exercises. On desktop, **Music** accepts a song title or YouTube link and
+can keep playing across chats. You can also print or export the visible
+conversation as a study sheet.
+
+### Touch controls
+
+Tap a word to see its meaning above the text. Related words in an
+expression share an underline. Tap the meaning for the full card.
+Hold and drag to select a longer passage, then choose **Annotate**.
+Pinch to resize text. Swipe right for chats, hold two fingers for the
+switcher, or swipe with three fingers to step between chats. Android Back
+closes the active card, panel, or menu first.
+
+The full [shortcut and gesture list](../src/lib/shortcuts.ts) is available
+at the bottom of Settings.
+
+## Data and API usage
+
+- **On this device.** The app stores chats and annotations locally.
+  Installed releases use the platform credential store for provider
+  keys. The web app uses browser storage and Web Crypto when available.
+  [Storage details and fallbacks](architecture.md#storage-and-network-boundaries)
+  matter on shared devices.
+- **At the provider.** A remote provider receives the prompt, relevant
+  conversation context, and any attachments included in the request.
+  An annotation sends the selection and its context separately.
+  Titles, summaries, card previews, and grammar checks can generate
+  additional requests. Background checks may use credit even with
+  visible corrections off. **Review past chats** sends retained study
+  excerpts to the currently selected provider.
+- **Other services.** News and page lookups can request external content.
+  The installed apps can download dictionary packs by language. The
+  private vocabulary service can receive words, review activity, and
+  [grammar events](design/grammar-practice.md#history-and-sync) when
+  reachable. It does not synchronize the chat archive.
+
+## Further reading
+
+- [Architecture and tests](architecture.md) follows a reply through the TypeScript and Rust implementations.
+- [Word cards](design/word-cards.md), [grammar practice](design/grammar-practice.md), and [listening drills](design/listening.md) explain the learning tools.
+- [Settings](design/settings.md), [color and contrast](design/colors.md), and the [browser pane](design/browser-pane.md) cover interface decisions.
+- [Tauri plugins](design/plugins.md) and the [CJK component data evaluation](investigations/cjkdecomp-eval.md) record dependency choices.
+- The [former Kotlin app](https://github.com/chris-straka/ccez-llm/tree/archive/android-native) predates the shared Tauri interface.

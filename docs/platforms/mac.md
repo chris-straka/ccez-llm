@@ -1,56 +1,45 @@
-# macOS install — unsigned .dmg
+# Ccez LLM on macOS
 
-The macOS release asset is an ARM64 (Apple Silicon) `.dmg` built by the
-`release-macos` job in `.github/workflows/release.yml`
-(`tauri-action@v1`, `--target aarch64-apple-darwin`).
-`src-tauri/tauri.conf.json` sets `bundle.targets: "all"`, so the job
-produces the `.dmg` installer plus the `.app` bundle and the updater
-artifacts (`latest.json` + `.sig`, signed with `TAURI_SIGNING_PRIVATE_KEY`
-for in-app updates only — unrelated to Gatekeeper).
+[User guide](../README.md) · [Latest release](https://github.com/chris-straka/ccez-llm/releases/latest)
 
-## Signing status
+## Choose an installer
 
-The bundle is **ad-hoc signed**. No Apple Developer account is used and
-the app is **not notarized**, so Gatekeeper does not recognize the
-developer. This is expected, not a broken download. Since v0.1.4 the
-build is **universal** (Apple Silicon + Intel in one `.dmg`).
+Open **Apple menu → About This Mac** and look for the chip or processor.
+The release provides two disk images.
 
-## First launch
+| Mac           | Download                          |
+| ------------- | --------------------------------- |
+| Apple Silicon | `CcezLLM-macos-apple-silicon.dmg` |
+| Intel         | `CcezLLM-macos-intel.dmg`         |
 
-Double-clicking the app the first time shows a warning along the lines of
-"Apple could not verify Ccez LLM is free of malware" (wording varies by
-macOS version) with no Open button. Instead:
+Open the disk image, drag **LLM** into Applications, then launch it from
+Applications. The app uses a self-signed certificate and has no Apple
+notarization. If macOS blocks the first launch, check
+[Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+for the specific warning. The [web app](https://llm.ccez.uk/) and
+[local demo](../../README.md#try-the-local-demo) are available without
+installing a desktop bundle.
 
-1. Install normally: open the `.dmg`, drag Ccez LLM into Applications.
-2. In Finder, go to Applications, **right-click (or Control-click)**
-   Ccez LLM and choose **Open** from the menu.
-3. A dialog appears with an **Open** button this time — click it.
+## Using the Mac app
 
-The choice sticks: later launches open with a normal double-click.
+- [Connect a model](../README.md#connect-a-model) with **Cmd+,**.
+  **DeepSeek (Mac)** assumes access to a private network gateway.
+- Press **Control+Option+Space** in another app to open Quick Ask.
+  The main app handles the reply and saves the thread in the chat list.
+- Closing the main window leaves the app running for Quick Ask. Click
+  the Dock icon to reopen the window.
 
-If you already dismissed the warning via double-click, the fallback is
-System Settings → Privacy & Security → scroll to the Security section →
-**Open Anyway** (offered for about an hour after the blocked launch),
-then confirm with Open.
+## Signing and updates
 
-Downloaded copies can hit a harsher dialog — "**damaged** and can't be
-opened … move to the Trash" — which offers no Open button at all. That
-is still the same ad-hoc signature, not a corrupt file. Clear it with:
+The [release workflow](../../.github/workflows/release.yml) builds
+`aarch64-apple-darwin` and `x86_64-apple-darwin` separately. Both use
+the same signing identity across releases to keep Keychain access
+consistent. The in-app updater verifies its own signatures using the
+public key in [tauri.conf.json](../../src-tauri/tauri.conf.json).
+The `.app.tar.gz` archives, signature files, and `latest.json` are for
+the updater.
 
-```sh
-xattr -d com.apple.quarantine "/Applications/Ccez LLM.app"
-```
-
-then right-click → Open once as above.
-
-## Notes
-
-- The quarantine flag (`com.apple.quarantine`) is what triggers the
-  warnings. The right-click-Open flow whitelists the
-  "unverified developer" dialog; only the "damaged" dialog needs the
-  `xattr` command above.
-- In-app updates keep working once the app is past the first launch:
-  they are verified against the updater public key in
-  `src-tauri/tauri.conf.json`, not against Apple notarization.
-- Cut a release with `bun run release [--major | --minor] [--dry-run]`
-  (see `scripts/release.ts`); pushing a `v*` tag builds all targets.
+The [development launcher](../../scripts/tauri-dev.sh) uses a separate
+local certificate named `Ccez Dev`. The certificate is specific to the
+development machine. For frontend work on a fresh checkout, use
+`bun run dev`.
