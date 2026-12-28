@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createSidebarList } from "$lib/sidebar-list.svelte";
+	import { createLanguageMenu } from "$lib/language-menu.svelte";
 	import {
 		configureMobileLayout,
 		watchComposerFocus
@@ -82,7 +84,6 @@
 		setChatVoice,
 		deleteChat,
 		planChatStep,
-		clampChatIndex,
 		messageIndexFromId,
 		deleteMessage,
 		restoreDeletedMessages,
@@ -103,7 +104,6 @@
 		lookupLabelFor,
 		refreshTrimSummary,
 		generateChatTitle,
-		renameChat,
 		setTrimPoint,
 		trimPointIndex,
 		resolveSendCompletion,
@@ -152,7 +152,6 @@
 	import { cycleThinkingId } from "$lib/providers/thinking";
 	import {
 		QUICK_LANG_CODES,
-		langMenuAnchorFor,
 		langNameForTag,
 		quickKeyFor,
 		replyLanguageFor,
@@ -160,13 +159,7 @@
 		switchToastFor,
 		expandAskFor,
 		expandDraft,
-		LANGUAGE_MENUS,
-		menuOrder,
-		typeaheadBuffer,
-		typeaheadMatch,
 		thinkingLabelFor,
-		type LangMenuAnchor,
-		type LanguageMenu,
 		type ReplyLanguage
 	} from "$lib/languages";
 	import { listProviders, type ProviderId } from "$lib/providers/registry";
@@ -188,11 +181,7 @@
 	} from "$lib/editor";
 	import { createTextareaEditor } from "$lib/textarea-editor";
 	import { errorMessage } from "$lib/errors";
-	import {
-		indexAtViewportLine,
-		viewCursorLine,
-		resolveSidebarSpaceEnter
-	} from "$lib/scrollkeys";
+	import { indexAtViewportLine, viewCursorLine } from "$lib/scrollkeys";
 	import {
 		hydrateSecrets,
 		secretsSurviveReload,
@@ -377,8 +366,6 @@
 		quickLangIndex,
 		zoomNarrows,
 		shortcutsFilterBlocksKey,
-		sidebarListAction,
-		sidebarSpeakTarget,
 		spaceKeyAction,
 		enterKeyAction
 	} from "$lib/keybindings";
@@ -390,7 +377,6 @@
 		isFieldTarget,
 		isFilterTarget,
 		isIdleOwnedTarget,
-		isChatRowTarget,
 		isPromptEditorTarget,
 		isPromptTarget,
 		isSidebarTarget,
@@ -427,12 +413,7 @@
 		matchedText,
 		type SearchHit
 	} from "$lib/chatSearch";
-	import {
-		chatLabel,
-		chatTitle,
-		filterSidebarChats,
-		sideTip
-	} from "$lib/sidebar";
+	import { chatLabel, chatTitle, sideTip } from "$lib/sidebar";
 	import {
 		annPopBlurAction,
 		annPopCancelKind,
@@ -655,7 +636,7 @@
 		/* The language sheet is fitted to its open-frame geometry:
 		a thread scroll invalidates the fit, so it closes instead of
 		floating mis-anchored. */
-		if (openLangMenu) openLangMenu = null;
+		languageMenu.close();
 		// The orange pill sticks to its document point, never the
 		// viewport: shift it by the scroll delta so it rides with
 		// the quote that opened it (fixed plus tracking reads as
@@ -1102,12 +1083,18 @@
 			if (raf) window.cancelAnimationFrame(raf);
 		};
 	});
-	/** Keyboard cursor over the sidebar chat list (-1 = follow mouse). */
-	let sideIdx = -1;
-	/** Sidebar chat-list filter text (mobile swipe opens the list on it). */
-	let sideSearch = $state("");
-	/** Sidebar search input (tapping it focuses with the keyboard up). */
-	let sideSearchEl: HTMLInputElement | undefined = $state();
+	const sidebarList = createSidebarList(chatState, {
+		get open() {
+			return !settings.sidebarCollapsed;
+		},
+		navigate: transitionToChat,
+		drop: dropChat,
+		enter: () => {
+			settings.sidebarCollapsed = true;
+			persistSettings();
+			enterEditMode();
+		}
+	});
 	const shortcutKeys = createShortcutKeys(exitFullscreen);
 	const searchPalette = createSearchPalette(() => {
 		const annotations = collectSearchAnnotations(
@@ -1688,52 +1675,14 @@
 		showNotice(notices, "banner", message);
 		if (androidUI) flashErrorToast(message);
 	}
-	let openLangMenu: LanguageMenu["id"] | null = $state(null);
-	/** Typeahead inside the open language menu: the landed language
-	and the letters typed so far (reset after a pause). */
-	let langTyped = $state<string | null>(null);
-	let langTypeBuffer = { query: "", at: 0 };
-	$effect(() => {
-		void openLangMenu;
-		langTyped = null;
-		langTypeBuffer = { query: "", at: 0 };
+	const languageMenu = createLanguageMenu({
+		get composer() {
+			return desktopWelcome ? undefined : promptEl;
+		},
+		pick: (lang: ReplyLanguage): void => langMenusActions.pick(lang),
+		dismissToast,
+		tap: buzzTap
 	});
-	/** Keys for an open language menu: letters jump, arrows step,
-	Enter picks. True when the key was the menu's. */
-	function langMenuKey(event: KeyboardEvent): boolean {
-		const menu = LANGUAGE_MENUS.find((m) => m.id === openLangMenu);
-		if (!menu || event.metaKey || event.ctrlKey || event.altKey) return false;
-		const order = menuOrder(menu);
-		const at = order.findIndex((l) => l.code === langTyped);
-		if (event.key === "Enter") {
-			const lang = order[at];
-			if (!lang) return false;
-			langMenusActions.pick(lang);
-			return true;
-		}
-		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-			const step = event.key === "ArrowDown" ? 1 : -1;
-			const next =
-				at < 0
-					? step > 0
-						? 0
-						: order.length - 1
-					: (at + step + order.length) % order.length;
-			langTyped = order[next]?.code ?? null;
-			return true;
-		}
-		if (event.key.length === 1 && /\p{L}/u.test(event.key)) {
-			langTypeBuffer = typeaheadBuffer(langTypeBuffer, event.key, Date.now());
-			const hit = typeaheadMatch(order, langTypeBuffer.query, (lang) =>
-				ui(lang.name)
-			);
-			if (hit !== null) langTyped = order[hit]?.code ?? null;
-			return true;
-		}
-		return false;
-	}
-	// The language list is fixed below its button, outside the thread clip.
-	let langMenuAnchor: LangMenuAnchor | null = $state(null);
 	/** Learner news mode (empty chats only): picking a language
 	opens its story cards under the pill rail; launching a session
 	collapses the panel and the chat holds only the session.
@@ -1997,48 +1946,6 @@
 		toastError: (message) => flashErrorToast(message),
 		buzzDelete: () => buzzBeat("done", androidUI)
 	});
-	function toggleLangMenu(id: LanguageMenu["id"], btn: HTMLElement): void {
-		// Family open/close ticks on phones (buzzTap self-gates to
-		// Android and honors the haptics toggle).
-		buzzTap();
-		if (openLangMenu === id) {
-			openLangMenu = null;
-			return;
-		}
-		// A fresh sheet covers the top-center toast seat: fold any
-		// lingering confirmation (the pick toast names its language)
-		// instead of painting over the options.
-		dismissToast();
-		openLangMenu = id;
-		const r = btn.getBoundingClientRect();
-		// The desktop welcome field sits just below the menus. Let its
-		// lists overlay the field like the other menus in the app.
-		const composerTop = desktopWelcome
-			? window.innerHeight
-			: (promptEl?.getBoundingClientRect().top ?? window.innerHeight);
-		// Smart anchor geometry lives in languages (pure, tested);
-		// only the DOM reads stay here.
-		langMenuAnchor = langMenuAnchorFor({
-			btnLeft: r.left,
-			btnBottom: r.bottom,
-			composerTop,
-			viewportWidth: window.innerWidth
-		});
-	}
-	$effect(() => {
-		if (!openLangMenu) langMenuAnchor = null;
-	});
-	/* A fitted box goes stale on any geometry change (rotation,
-	keyboard glide, window resize): close it instead of wearing a
-	mis-anchored sheet. */
-	$effect(() => {
-		if (!openLangMenu) return;
-		const close = (): void => {
-			openLangMenu = null;
-		};
-		window.addEventListener("resize", close);
-		return () => window.removeEventListener("resize", close);
-	});
 	const activeReplyCode = $derived(
 		chatState.chats.find((c) => c.id === chatState.activeChatId)?.replyLang ??
 			null
@@ -2266,16 +2173,6 @@
 		if (document.activeElement instanceof HTMLElement)
 			document.activeElement.blur();
 	});
-
-	/** Sidebar chat list filtered by the sidebar search box (see $lib/sidebar). */
-	function sideVisibleChats(): (typeof chatState.chats)[number][] {
-		return filterSidebarChats(chatState.chats, sideSearch);
-	}
-
-	/** Focus the sidebar search box (tap path: keyboard comes up). */
-	function focusSideSearch(): void {
-		sideSearchEl?.focus();
-	}
 
 	/** Search header for a chat: its title and time, so a hit says
 	which conversation it came from. */
@@ -3065,51 +2962,6 @@
 		);
 		armActionsTimer(id);
 	}
-	/** Focus a sidebar chat button by list position (clamped). */
-	/**
-	 * The chat the list's keys act on: the focused row when focus sits
-	 * on one (Tab and clicks move focus without the cursor), else the
-	 * cursor. `sideIdx` indexes the visible (filtered) rows, never the
-	 * full list. Syncs the cursor to what it returns.
-	 */
-	function sideCursorChat(
-		target: EventTarget | null
-	): (typeof chatState.chats)[number] | null {
-		const visible = sideVisibleChats();
-		const row = closestFromTarget(target, "aside ul li button.side-chat");
-		const id = row instanceof HTMLElement ? row.dataset["chatId"] : undefined;
-		const byRow = id ? visible.findIndex((c) => c.id === id) : -1;
-		const at = byRow >= 0 ? byRow : clampChatIndex(sideIdx, visible.length);
-		if (at === null) return null;
-		sideIdx = at;
-		return visible[at] ?? null;
-	}
-
-	function focusSideChat(index: number): void {
-		const items = [
-			...document.querySelectorAll<HTMLElement>("aside ul li button.side-chat")
-		];
-		const clamped = clampChatIndex(index, items.length);
-		if (clamped === null) return;
-		sideIdx = clamped;
-		const el = items[sideIdx];
-		if (!el) return;
-		el.focus();
-		el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-	}
-
-	/**
-	 * Opening lands keyboard users on the current chat (renders async),
-	 * so j/k starts there instead of the top. Falls back to the top
-	 * row when a search filter hides the active chat.
-	 */
-	function focusActiveSideChat(): void {
-		const at = sideVisibleChats().findIndex(
-			(c) => c.id === chatState.activeChatId
-		);
-		requestAnimationFrame(() => focusSideChat(at < 0 ? 0 : at));
-	}
-
 	/**
 	 * Step through chats with the sidebar closed: +1 goes down (newer,
 	 * toward the bottom of the stack), -1 goes up (older). Past the
@@ -3160,7 +3012,7 @@
 			return;
 		}
 		if (step.kind !== "goto") return;
-		sideIdx = sideVisibleChats().findIndex((c) => c.id === step.id);
+		sidebarList.mark(step.id);
 		buzzBeat("send");
 		transitionToChat(step.id);
 		// Landing is the switch effect's job (filed position, else
@@ -3170,31 +3022,6 @@
 		// unfocused composer.
 		const landedEmpty = activeChat(chatState).messages.length === 0;
 		if (focus || (focusMint && landedEmpty)) enterEditMode();
-	}
-
-	/** Enter the cursor chat from the keyboard, close the list, and land in its prompt. */
-	function enterSideChat(target: EventTarget | null = null): void {
-		const item = sideCursorChat(target);
-		if (!item) return;
-		transitionToChat(item.id);
-		settings.sidebarCollapsed = true;
-		persistSettings();
-		enterEditMode();
-	}
-
-	/**
-	 * Delete key on a focused sidebar chat: drop it and land on the chat
-	 * below (deleteChat slides there, or mints a blank when the list
-	 * empties). The list re-renders async, so clamp the cursor now and
-	 * focus the laid-out row on the next frame.
-	 */
-	function deleteSideChat(target: EventTarget | null = null): void {
-		const item = sideCursorChat(target);
-		if (!item) return;
-		const at = sideIdx;
-		dropChat(item.id);
-		sideIdx = clampChatIndex(at, sideVisibleChats().length) ?? -1;
-		requestAnimationFrame(() => focusSideChat(sideIdx));
 	}
 
 	/** Unsent composer extras quote one chat's messages — never carry over. */
@@ -3455,7 +3282,7 @@
 		if ((window.getSelection()?.toString() ?? "") !== "") return;
 		// The preview renders its own inert copy of the empty chrome
 		// below, so a live-open language list must not linger over it.
-		openLangMenu = null;
+		languageMenu.close();
 		// File first: the peek swaps the box (whose empty-container
 		// transient clamps to the top), and the leaving position must
 		// survive both the peek and picking the peeked row.
@@ -5553,35 +5380,6 @@
 	$effect(() => replyActivity.watch(workingChats));
 	const sendElapsed = $derived(replyActivity.elapsed(viewChat.id));
 
-	/** Inline chat rename (sidebar row): the page owns it so the Esc
-	ladder can cancel it like every other inline edit. */
-	let renamingChatId = $state<ChatId | null>(null);
-	let renameDraft = $state("");
-	let renameEl: HTMLInputElement | undefined = $state();
-	function startRename(item: Chat): void {
-		renamingChatId = item.id;
-		renameDraft =
-			item.title ?? (item.messages.length > 0 ? chatTitle(item) : "");
-		void tick().then(() => {
-			renameEl?.focus();
-			renameEl?.select();
-		});
-	}
-	function commitRename(): void {
-		const id = renamingChatId;
-		if (id === null) return;
-		renamingChatId = null;
-		const target = chatState.chats.find((c) => c.id === id);
-		if (!target) return;
-		// An untouched automatic title stays automatic (the model may
-		// still name the chat); anything else is the user's name.
-		if (!target.title && renameDraft.trim() === chatTitle(target)) return;
-		renameChat(chatState, id, renameDraft);
-	}
-	function cancelRename(): void {
-		renamingChatId = null;
-	}
-
 	/** Name an untitled chat once it has a reply (setting on, game
 	chat excluded): one short call to the active model, silent on
 	failure so the opening question keeps standing in. */
@@ -6309,7 +6107,7 @@
 				chatState.activeChatId,
 				settings.correctByDefault
 			);
-		openLangMenu = null;
+		languageMenu.close();
 		const empty = activeChat(chatState).messages.length === 0;
 		// Desktop: a pick only sets the reply language (the send
 		// button). News and Listen open from their own buttons on the
@@ -6386,7 +6184,7 @@
 	);
 	function clearReplyLang(): void {
 		setChatReplyLang(chatState, chatState.activeChatId, null);
-		openLangMenu = null;
+		languageMenu.close();
 		newsMode.close();
 		listenMode.close();
 	}
@@ -6399,7 +6197,7 @@
 
 	/** Shared by the `LangMenus` hero call site (see `ThreadView`). */
 	const langMenusActions = {
-		toggle: (id: LanguageMenu["id"], el: HTMLElement) => toggleLangMenu(id, el),
+		toggle: languageMenu.toggle,
 		hover: (lang: ReplyLanguage) => {
 			// Only phone picks on empty chats open news, so only they
 			// warm it on hover (desktop warms on the pick itself).
@@ -6753,7 +6551,7 @@
 					editor?.focus();
 				} else if (action === "toggle-sidebar") {
 					toggleSidebar();
-					if (!settings.sidebarCollapsed) focusActiveSideChat();
+					if (!settings.sidebarCollapsed) sidebarList.focusActive();
 				} else if (action === "next-chat") {
 					stepChat(1);
 				} else if (action === "prev-chat") {
@@ -6990,12 +6788,12 @@
 		"chat-switcher": chatSwitcherOpen,
 		palette: palette.open,
 		find: find.open,
-		rename: renamingChatId !== null,
+		rename: sidebarList.renaming !== null,
 		capture: captureStaged !== null,
 		"capture-menu": captureMenu.open,
 		answer: annotateMode.answerPop !== null,
 		note: annPop !== null,
-		"lang-menu": openLangMenu !== null,
+		"lang-menu": languageMenu.open !== null,
 		selection: annotateMode.selMenu !== null,
 		review: reviewOpen,
 		refs: refsPopOpen !== null,
@@ -7043,14 +6841,14 @@
 				conversation.stop();
 				annotateMode.selMenu = null;
 				readingPanels.dismiss();
-				openLangMenu = null;
+				languageMenu.close();
 				return;
 			case "background": {
 				cancelAnnPop();
 				annotateMode.selMenu = null;
 				readingPanels.dismiss();
 				inspector.close();
-				openLangMenu = null;
+				languageMenu.close();
 				settingsOpen = false;
 				shortcutsOpen = false;
 				stopVoice();
@@ -7095,7 +6893,7 @@
 				closeFind();
 				return;
 			case "rename":
-				cancelRename();
+				sidebarList.cancelRename();
 				return;
 			case "capture":
 				dismissCaptureStaged();
@@ -7112,7 +6910,7 @@
 				else saveAnnPop();
 				return;
 			case "lang-menu":
-				openLangMenu = null;
+				languageMenu.close();
 				return;
 			case "selection":
 				annotateMode.selMenu = null;
@@ -7241,6 +7039,7 @@
 
 	onMount(() => {
 		const pageEvents = new AbortController();
+		languageMenu.watch(pageEvents.signal);
 		const { signal } = pageEvents;
 		const capture = { capture: true, signal };
 		watchKeyboardImages(signal, (files) => {
@@ -7546,7 +7345,7 @@
 						!annotateMode.selMenu &&
 						!annPop &&
 						!annotateMode.answerPop &&
-						!openLangMenu &&
+						!languageMenu.open &&
 						!settingsOpen &&
 						settings.sidebarCollapsed &&
 						window.getSelection()?.isCollapsed !== false &&
@@ -7687,7 +7486,7 @@
 						scrollTop: scrollBox?.scrollTop ?? 0,
 						selected: window.getSelection()?.isCollapsed === false,
 						emptyChat: viewChat.messages.length === 0,
-						languageMenu: openLangMenu !== null,
+						languageMenu: languageMenu.open !== null,
 						sidebar: !settings.sidebarCollapsed
 					});
 					if (tap === "switch" || tap === "blur-and-switch") {
@@ -7815,7 +7614,7 @@
 
 		const onKey = (event: KeyboardEvent) => {
 			// An open language menu owns letters, arrows, and Enter.
-			if (openLangMenu && langMenuKey(event)) {
+			if (languageMenu.handleKey(event)) {
 				consumeEvent(event);
 				return;
 			}
@@ -8167,7 +7966,7 @@
 				// for ⌘B. Opening the list lands on the active chat.
 				consumeEvent(event);
 				toggleSidebar();
-				if (!settings.sidebarCollapsed) focusActiveSideChat();
+				if (!settings.sidebarCollapsed) sidebarList.focusActive();
 				return;
 			}
 			if (chrome === "toggle-settings") {
@@ -8188,7 +7987,7 @@
 					return;
 				}
 				toggleSidebar();
-				if (!settings.sidebarCollapsed) focusActiveSideChat();
+				if (!settings.sidebarCollapsed) sidebarList.focusActive();
 				return;
 			}
 			if (chrome === "dismiss-or-settings") {
@@ -8312,19 +8111,7 @@
 			}
 			// Shift+R over the open chat list reads a chat's title
 			// (hovered row, else the walked one) before message keys.
-			const speakRow = sidebarSpeakTarget({
-				...keyFacts(event),
-				listOpen: !settings.sidebarCollapsed,
-				inField: isFieldTarget(event.target),
-				hoveredRowId: previewChatId,
-				walkedRowId: isSidebarTarget(event.target)
-					? chatState.activeChatId
-					: null
-			});
-			const speakChat =
-				speakRow === null
-					? null
-					: chatState.chats.find((c) => c.id === speakRow);
+			const speakChat = sidebarList.speakingRow(event, previewChatId);
 			if (speakChat) {
 				consumeEvent(event);
 				const title = chatTitle(speakChat);
@@ -8531,60 +8318,10 @@
 				);
 				return;
 			}
-			// One snapshot for the open chat list (see sidebarListAction):
-			// it owns j/k/space/l/Delete with preview-as-you-go. Bodies
-			// stay here as `if (sideAction === ...)` chains, never a switch.
-			const inSidebar = isSidebarTarget(event.target);
-			const sideAction = sidebarListAction({
-				...keyFacts(event),
-				listOpen: !settings.sidebarCollapsed,
-				inSidebar,
-				inField: isFieldTarget(event.target),
-				inChatRow: isChatRowTarget(event.target)
-			});
-			if (sideAction === "walk-down" || sideAction === "walk-up") {
-				// Walking switches to each chat (preview-as-you-go).
-				event.preventDefault();
-				const delta = sideAction === "walk-down" ? 1 : -1;
-				const chats = sideVisibleChats();
-				let from = chats.findIndex((c) => c.id === chatState.activeChatId);
-				if (sideIdx >= 0 || isChatRowTarget(event.target)) {
-					sideCursorChat(event.target);
-					from = sideIdx;
-				}
-				focusSideChat(from + delta);
-				const landed = chats[Math.min(Math.max(sideIdx, 0), chats.length - 1)];
-				if (landed) transitionToChat(landed.id);
-				return;
-			}
-			if (sideAction === "enter") {
-				// Space would click the focused button by default; take
-				// it over so entering always lands in the prompt
-				// (resolveSidebarSpaceEnter: nothing selected stays
-				// on the current chat, never the top one).
-				event.preventDefault();
-				settings.sidebarCollapsed = true;
-				persistSettings();
-				if (
-					!isChatRowTarget(event.target) &&
-					resolveSidebarSpaceEnter(sideIdx, sideVisibleChats().length).kind ===
-						"stay"
-				) {
-					enterEditMode();
-				} else enterSideChat(event.target);
-				return;
-			}
-			if (sideAction === "delete-chat") {
-				// Delete drops the focused chat and lands on the one
-				// below (or a fresh blank when the list empties).
-				event.preventDefault();
-				deleteSideChat(event.target);
-				return;
-			}
-			// Sidebar navigation has first claim on the same keys.
+			if (sidebarList.handleKey(event)) return;
 			const destination = threadScroll.handleKey(event, {
 				inEditor: inEditor !== null,
-				inSidebar,
+				inSidebar: isSidebarTarget(event.target),
 				inScrollMode: focusMode === "scroll",
 				scrollFromPrompt,
 				phone: androidUI,
@@ -8803,9 +8540,9 @@
 			// Non-element targets (synthetic document/window events) carry no
 			// selection UI — real mouse-ups always target an Element.
 			const target = event.target instanceof Element ? event.target : null;
-			if (openLangMenu) {
+			if (languageMenu.open) {
 				if (!target?.closest(".lang-menu")) {
-					openLangMenu = null;
+					languageMenu.close();
 					emptyTaps.cancelFocus();
 				}
 			}
@@ -9350,7 +9087,7 @@
 		: null}
 >
 	<Sidebar
-		chats={sideVisibleChats()}
+		chats={sidebarList.visible()}
 		activeId={chatState.activeChatId}
 		working={workingChats}
 		collapsed={settings.sidebarCollapsed}
@@ -9363,49 +9100,38 @@
 			ui("New chat")
 		)}
 		labelFor={localizedChatLabel}
-		bind:search={sideSearch}
-		bind:searchEl={sideSearchEl}
-		renamingId={renamingChatId}
-		bind:renameDraft
-		bind:renameEl
+		bind:search={sidebarList.search}
+		bind:searchEl={sidebarList.searchEl}
+		renamingId={sidebarList.renaming}
+		bind:renameDraft={sidebarList.renameDraft}
+		bind:renameEl={sidebarList.renameEl}
 		preview={chatState.chats.find(
 			(c) => c.id === (previewChatId ?? chatState.activeChatId)
 		) ?? null}
 		actions={{
-			startRename,
-			commitRename,
+			startRename: sidebarList.startRename,
+			commitRename: sidebarList.commitRename,
 			collapse: () => {
 				settings.sidebarCollapsed = true;
 				persistSettings();
 			},
 			dragWindow,
 			zoomWindow,
-			focusSearch: focusSideSearch,
-			clearSearch: () => {
-				sideSearch = "";
-				focusSideSearch();
-			},
+			focusSearch: sidebarList.focusSearch,
+			clearSearch: () => sidebarList.clearSearch(),
 			endPreview,
 			previewHover,
 			pick: (id: ChatId) => {
-				// No preview clear here: transitionToChat clears it
-				// inside the transition (clearing first flashes the
-				// old chat before landing). A picked chat just closes
-				// the list: entering must not summon the composer (a
-				// parked prompt stays parked — summoning is one
-				// keypress away). Keyboard Enter (enterSideChat) still
-				// lands in the prompt; hands are already on keys there.
-				sideIdx = sideVisibleChats().findIndex((c) => c.id === id);
+				// A click closes the list without waking a parked composer.
+				// Keyboard Enter explicitly restores focus.
+				sidebarList.mark(id);
 				transitionToChat(id);
 				settings.sidebarCollapsed = true;
 				persistSettings();
-				landFilterMatch(id, sideSearch);
+				landFilterMatch(id, sidebarList.search);
 			},
 			exportOne: (item: Chat) => void exportOneChat(item),
-			drop: (id: ChatId) => {
-				dropChat(id);
-				requestAnimationFrame(() => focusSideChat(sideIdx));
-			},
+			drop: sidebarList.drop,
 			tipFor: (item: Chat) => sideTip(item, ui),
 			newChat: doNewChat,
 			openSettings: openSettingsPanel
@@ -9570,9 +9296,9 @@
 			{sendElapsed}
 			waitingLabel={thinkingLabelFor(activeReplyCode ?? settings.replyLang)}
 			{useMock}
-			{openLangMenu}
-			langMenuTyped={langTyped}
-			{langMenuAnchor}
+			openLangMenu={languageMenu.open}
+			langMenuTyped={languageMenu.typed}
+			langMenuAnchor={languageMenu.anchor}
 			{langMenusActions}
 			newsPanel={newsMode.news}
 			newsStaged={newsMode.staged}
