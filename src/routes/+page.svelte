@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createThreadTouch } from "$lib/thread-touch";
 	import { createTextSizing } from "$lib/text-sizing";
 	import { idlePromptKey, promptKey, focusFilter } from "$lib/prompt-shortcuts";
 	import { chatCommand } from "$lib/chat-commands";
@@ -340,15 +341,11 @@
 		currentPlatform,
 		micButtonsShown,
 		altKeyLabel,
-		holdSwipeOpensChats,
-		messageFoldSwipe,
-		switcherVeilStep,
 		visibleProviderIds,
 		stepCyclicId,
 		touchPastSlop,
 		androidMajorFromUA,
 		osConfirmsClipboard,
-		type FlickZone,
 		type EdgePanel
 	} from "$lib/platform";
 	/* Shortcut row data renders in `ShortcutsModal.svelte`
@@ -367,9 +364,7 @@
 		isFieldTarget,
 		isSidebarTarget,
 		mouseupKeepsSelection,
-		isAnnotationUiTarget,
-		flickZoneOfTarget,
-		isNewsChipsTarget
+		isAnnotationUiTarget
 	} from "$lib/events";
 	import {
 		aidDisplayText,
@@ -7580,226 +7575,61 @@
 			}
 		}
 		watchDrawerDrag(signal, () => androidUI, applyDrawer);
-		let edgeTouch: {
-			id: number;
-			x: number;
-			y: number;
-			at: number;
-			scrollTop: number;
-			clean: boolean;
-			rowSwipe: boolean;
-			codeSwipe: boolean;
-			chipSwipe: boolean;
-			msgId: ChatMsgId | null;
-			zone: FlickZone;
-			inSwitcher: boolean;
-			promptHadFocus: boolean;
-			canAnnotate: boolean;
-			/** When the finger first travelled off its press point. */
-			leftAt: number | null;
-			/** Hold-then-swipe already opened the chats list. */
-			holdSwiped: boolean;
-		} | null = null;
-		/** Single-finger hold on dead space (quick-switcher summon):
-		armed on touchstart, cancelled by lift, travel, or scroll. */
-		let emptyHoldTimer: ReturnType<typeof setTimeout> | null = null;
-		function clearEmptyHoldTimer(): void {
-			if (emptyHoldTimer) {
-				clearTimeout(emptyHoldTimer);
-				emptyHoldTimer = null;
-			}
-		}
-		const emptyTaps = createEmptySpaceTaps();
-		function flickZoneOf(target: EventTarget | null): FlickZone {
-			// Priority lives in flickZoneOfTarget (pinned in
-			// events.test.ts); the page only injects its article
-			// test here.
-			return flickZoneOfTarget(
-				target,
-				(el) => annotateMode.articleOf(el) !== null
-			);
-		}
-		// Desktop twin of the tap-out rule below: a press starting
-		// outside the composer cancels an in-prompt note edit.
-		// Composer presses (typing, send arrow) keep it; the review
-		// itself lives inside .prompt, so its buttons never cancel.
-		window.addEventListener(
-			"mousedown",
-			(event) => {
-				// Badge presses never tap out: the capture-phase press
-				// opens (or toggles) the edit before this bubble check
-				// runs, so without the carve-out every marker tap would
-				// open its edit and cancel it in the same gesture.
-				const target = event.target instanceof Element ? event.target : null;
-				if (
-					promptAnnEdit &&
-					!target?.closest(".prompt") &&
-					!target?.closest("[data-ann-badge]")
-				) {
-					cancelPromptAnnEdit();
-				}
+		const touchPress = createThreadTouch(
+			{
+				get scrollTop() {
+					return scrollBox?.scrollTop ?? 0;
+				},
+				get phone() {
+					return androidUI;
+				},
+				get switcher() {
+					return chatSwitcherOpen;
+				},
+				get blocked() {
+					return shortcutsOpen || readerOpen || inspector.char !== null;
+				},
+				get foldOnSwipe() {
+					return settings.foldOnSwipe;
+				},
+				articleOf: (el) => annotateMode.articleOf(el),
+
+				messageAt: (index) => viewChat.messages[index]?.id,
+				canAnnotate: (id) =>
+					!annotateMode.selMenu &&
+					!annPop &&
+					!annotateMode.answerPop &&
+					!languageMenu.open &&
+					!settingsOpen &&
+					settings.sidebarCollapsed &&
+					!foldedIds.has(id)
 			},
-			{ signal }
+			openChatSwitcher
 		);
+		const emptyTaps = createEmptySpaceTaps();
+		// A badge replaces the current edit directly. Both badge and composer
+		// presses need to reach their own buttons before any outside dismissal.
+		function cancelOutsideEdit(event: Event) {
+			if (
+				promptAnnEdit &&
+				!closestFromTarget(event.target, ".prompt, [data-ann-badge]")
+			)
+				cancelPromptAnnEdit();
+		}
+		window.addEventListener("mousedown", cancelOutsideEdit, { signal });
 		window.addEventListener(
 			"touchstart",
 			(event) => {
 				messageTaps.cancelPending();
-				// Mobile in-prompt note edit: a stroke starting outside
-				// the composer cancels it (tapping out drops the draft).
-				// Composer taps keep it; the send arrow commits instead
-				// (see doSend). Runs before every gesture below.
-				// Badges never tap out either (see the mousedown twin):
-				// re-press toggles through openBadge, and switching
-				// markers opens the next edit directly.
-				const tapTarget = event.target instanceof Element ? event.target : null;
-				if (
-					promptAnnEdit &&
-					!tapTarget?.closest(".prompt") &&
-					!tapTarget?.closest("[data-ann-badge]")
-				) {
-					cancelPromptAnnEdit();
-				}
-				if (event.touches.length > 1) {
-					edgeTouch = null;
-					clearEmptyHoldTimer();
-					return;
-				}
-				const touch = event.touches[0];
-				if (!touch) return;
-				// Mid-screen swipes must never steal text entry: a swipe
-				// starting in the composer or a field is cursor/scroll work.
-				const target = event.target;
-				const clean =
-					!(target instanceof Element) ||
-					target.closest(
-						"input, textarea, select, [contenteditable='true']"
-					) === null;
-				// Message the stroke starts on (for swipe-to-fold). The
-				// article id carries the viewChat index (see msg-{i}).
-				const art =
-					target instanceof Element ? annotateMode.articleOf(target) : null;
-				const msgIndex = art ? Number(art.id.slice(4)) : NaN;
-				const msgId = Number.isInteger(msgIndex)
-					? (viewChat.messages[msgIndex]?.id ?? null)
-					: null;
-				// A stroke starting on the action row is the row's own
-				// scroll: scrolling an overflowing row must never fold
-				// the message or summon a sidebar.
-				const rowSwipe =
-					target instanceof Element && target.closest(".actions") !== null;
-				// Same for sideways pans inside code and latex blocks: the
-				// inner scroller owns the stroke, so it folds neither the
-				// block nor the message around it.
-				const codeSwipe =
-					target instanceof Element &&
-					target.closest(".ccez-code, .ccez-math") !== null;
-				// Same for the news region-chip rail: it scrolls
-				// horizontally, so a sideways stroke there scrolls
-				// the flags — never summons a sidebar.
-				const chipSwipe = isNewsChipsTarget(target);
-				// Strokes inside the chat switcher belong to the switcher
-				// card (cycle on swipe): the window paths below stay out.
-				const inSwitcher =
-					target instanceof Element &&
-					target.closest(".chat-switcher") !== null;
-				// Snapshot before the tap blurs anything: a tap-away that
-				// dismisses the keyboard must not re-arm focus below.
-				const promptHadFocus =
-					document.activeElement instanceof Element &&
-					document.activeElement.closest(".prompt") !== null;
-				edgeTouch = {
-					id: touch.identifier,
-					x: touch.clientX,
-					y: touch.clientY,
-					at: Date.now(),
-					scrollTop: scrollBox?.scrollTop ?? 0,
-					clean,
-					rowSwipe,
-					codeSwipe,
-					chipSwipe,
-					msgId,
-					zone: flickZoneOf(target),
-					inSwitcher,
-					promptHadFocus,
-					canAnnotate:
-						androidUI &&
-						!!tapTarget?.closest(".messages .rendered") &&
-						!codeSwipe &&
-						!tapTarget.closest("code, [role=button], [data-ann-badge]") &&
-						!annotateMode.selMenu &&
-						!annPop &&
-						!annotateMode.answerPop &&
-						!languageMenu.open &&
-						!settingsOpen &&
-						settings.sidebarCollapsed &&
-						window.getSelection()?.isCollapsed !== false &&
-						!!msgId &&
-						!foldedIds.has(msgId),
-					leftAt: null,
-					holdSwiped: false
-				};
-				// Single-finger hold on dead space summons the quick
-				// switcher too (not just the double-tap): a still
-				// half-second press, cancelled by lift, travel, scroll,
-				// or a second finger. Text keeps its native long-press
-				// (only the "empty" zone arms here).
-				clearEmptyHoldTimer();
-				if (
-					androidUI &&
-					!chatSwitcherOpen &&
-					edgeTouch.zone === "empty" &&
-					(window.getSelection()?.isCollapsed ?? true)
-				) {
-					const heldId = touch.identifier;
-					const heldTop = scrollBox?.scrollTop ?? 0;
-					emptyHoldTimer = setTimeout(() => {
-						emptyHoldTimer = null;
-						if (edgeTouch?.id !== heldId) return;
-						if ((scrollBox?.scrollTop ?? 0) !== heldTop) return;
-						openChatSwitcher();
-					}, 500);
-				}
+				cancelOutsideEdit(event);
+				touchPress.begin(event);
 			},
 			{ passive: true, signal }
 		);
-		// A travelling finger is a scroll or swipe, never a hold. A
-		// finger that rested first and then drags right opens the
-		// chats list while still down (hold-then-swipe).
 		window.addEventListener(
 			"touchmove",
 			(event) => {
-				if (!edgeTouch || event.touches.length !== 1) return;
-				const touch = event.touches[0];
-				if (!touch) return;
-				if (
-					edgeTouch.leftAt === null &&
-					Math.hypot(touch.clientX - edgeTouch.x, touch.clientY - edgeTouch.y) >
-						12
-				) {
-					edgeTouch.leftAt = Date.now();
-					clearEmptyHoldTimer();
-				}
-				if (
-					!androidUI ||
-					edgeTouch.holdSwiped ||
-					!edgeTouch.clean ||
-					edgeTouch.rowSwipe ||
-					edgeTouch.codeSwipe ||
-					edgeTouch.chipSwipe ||
-					edgeTouch.inSwitcher ||
-					shortcutsOpen ||
-					readerOpen ||
-					inspector.char ||
-					!holdSwipeOpensChats(
-						edgeTouch,
-						edgeTouch.leftAt,
-						touch.clientX,
-						touch.clientY
-					)
-				)
-					return;
-				edgeTouch.holdSwiped = true;
+				if (!touchPress.opensChats(event)) return;
 				// The rest may have started a native word pick: the
 				// stroke was a summon, not a selection.
 				window.getSelection()?.removeAllRanges();
@@ -7816,55 +7646,18 @@
 		window.addEventListener(
 			"touchend",
 			(event) => {
-				const start = edgeTouch;
-				edgeTouch = null;
-				clearEmptyHoldTimer();
-				// Hold-then-swipe already did its work mid-stroke.
-				if (!start || start.holdSwiped) return;
-				let ended: {
-					identifier: number;
-					clientX: number;
-					clientY: number;
-				} | null = null;
-				for (let i = 0; i < event.changedTouches.length; i++) {
-					const candidate = event.changedTouches[i];
-					if (candidate && candidate.identifier === start.id) ended = candidate;
-				}
-				if (!ended) return;
-				// Strokes on the switcher veil cycle chats anywhere on
-				// screen (taps still close via click): every other
-				// window gesture stays out.
-				if (start.inSwitcher) {
-					const step = switcherVeilStep(
-						start.x,
-						start.y,
-						ended.clientX,
-						ended.clientY
-					);
-					if (step !== null) stepSwitcher(step);
+				const finished = touchPress.end(event);
+				if (!finished) return;
+				if (finished.kind === "switcher") {
+					if (finished.step !== null) stepSwitcher(finished.step);
 					return;
 				}
-				// Phone: a stroke starting on a message folds it either
-				// way while fold on swipe is on — a rightward message
-				// stroke folds instead of summoning the chats list (off
-				// messages and with the toggle off, rightward summons
-				// via the stroke below as before). An active text
-				// selection wins — folding mid-select would eat the
-				// highlight.
-				if (
-					androidUI &&
-					settings.foldOnSwipe &&
-					start.msgId &&
-					!start.rowSwipe &&
-					!start.codeSwipe &&
-					messageFoldSwipe(start.x, start.y, ended.clientX, ended.clientY) &&
-					window.getSelection()?.isCollapsed !== false
-				) {
-					// Haptic lives inside toggleFold (every fold path
-					// shares it — swipe, alt-click, action button).
-					toggleFold(start.msgId);
+				if (finished.kind === "fold") {
+					toggleFold(finished.id);
 					return;
 				}
+				const { start, ended } = finished;
+
 				if (androidUI && !iosUI) {
 					const tap = emptyTaps.release(start, ended, {
 						now: Date.now(),
@@ -7897,9 +7690,8 @@
 		window.addEventListener(
 			"touchcancel",
 			() => {
-				edgeTouch = null;
+				touchPress.cancel();
 				messageTaps.reset();
-				clearEmptyHoldTimer();
 			},
 			{ passive: true, signal }
 		);
@@ -7947,7 +7739,7 @@
 		signal.addEventListener(
 			"abort",
 			() => {
-				clearEmptyHoldTimer();
+				touchPress.cancel();
 				messageTaps.reset();
 				stopMultiTouch();
 			},
