@@ -1,13 +1,10 @@
 /**
- * Weak spots in replies (owner, 2026-11-13: "it finds what I suck at from
- * other apps and then repeats what I suck at"). In a chat in a language
- * he's learning, the model is asked to use two or three of his due
- * Learning items in that language: the ones he has missed most first
- * (lapses on their review cards, from taps while watching, Again on
- * screen words), then the overdue, then the never reviewed. The cards and
- * statuses are the word list's (wordList.svelte.ts), shared with every
- * app through ccez-words. Grammar targets come from the user's writing
- * across their devices (grammarHistory.ts).
+ * Use the learner’s review history to choose practice words for replies
+ * in the current language. Prioritize words with the most lapses, then
+ * overdue reviews, then words the learner has never reviewed.
+ *
+ * The shared word list supplies vocabulary and review dates. Grammar
+ * targets come from the learner’s writing in `grammarHistory.ts`.
  */
 
 import { LANGUAGE_MENUS } from "./languages";

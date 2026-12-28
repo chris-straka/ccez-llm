@@ -348,16 +348,13 @@ export function ensureGameChat(state: ChatState, store?: KeyValueStore): Chat {
 export const HOME_ASK_PREFIX = "home-";
 
 /**
- * Exchanges asked from the phone's home screen (ccez-launcher's Ask,
- * through AskService on Android, owner 2026-11-18), as the service saved
- * them in `home-asks.json`: `{chats: [{id, createdAt, messages: [{role,
- * content, cited?}]}]}`. Each thread lands as a chat of its own (id
- * `home-<id>`, the id the launcher's "Carry on" link opens), titled with
- * its first question. The service writes the whole thread each time, so
- * a thread already here takes the newer list, unless the chat has grown
- * past it here (carried on in this app). Bad entries are skipped, never
- * thrown. Returns the chats it added or changed. The Mac's quick Ask
- * files its threads the same way under its own `prefix`.
+ * Merge launcher conversations from `home-asks.json`. Android’s
+ * AskService writes the full thread after each reply. The launcher’s
+ * “Carry on” link uses the same stable `home-<id>` as the imported chat.
+ * Preserve a longer local thread if the user continued it here.
+ *
+ * Skip malformed entries and return the chats added or changed.
+ * Quick Ask on macOS uses the same merge with a separate ID prefix.
  */
 export function importHomeAsks(
 	state: ChatState,
@@ -1907,17 +1904,14 @@ export function replyPhase(facts: {
 	return null;
 }
 
-/** Persisted shape owner (chats array only — runtime flags never touch disk). */
 /** Messages each chat keeps when Settings → Chat → "Last 5 msgs only" is on. */
 export const KEEP_RECENT = 5;
 
 /**
- * Delete every chat's messages older than its newest `keep` (owner,
- * 2026-11-11). Video drills, music and the game chat keep everything:
- * their messages are the material, not a conversation; a chat whose
- * reply is still coming waits until it lands. Returns the
- * deleted message ids per chat (their notes go too); saves only when
- * something went.
+ * Keep the newest `keep` messages in each ordinary conversation.
+ * Skip active sends until the reply arrives. Drills, music and game
+ * sessions use their messages as source material and keep them all.
+ * Return removed IDs by chat so the caller can delete related notes.
  */
 export function trimToRecent(
 	state: ChatState,
@@ -1927,7 +1921,7 @@ export function trimToRecent(
 	const removed = new Map<ChatId, Set<ChatMsgId>>();
 	for (const chat of state.chats) {
 		if (chat.game || chat.listen || chat.music) continue;
-		// A reply in flight finds its message by position: wait for it.
+		// Preserve the full request and reply until the turn settles.
 		if (state.sendingChatIds.includes(chat.id)) continue;
 		const extra = chat.messages.length - keep;
 		if (extra <= 0) continue;

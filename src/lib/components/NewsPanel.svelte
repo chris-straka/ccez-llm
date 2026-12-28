@@ -640,7 +640,7 @@ it. -->
 	.news-chip.translated {
 		border-style: dashed;
 	}
-	/* A bare ✕, no ring (owner, 2026-11-05): a soft square under the pointer. */
+	/* Show the button background only on hover. */
 	.news-x {
 		flex: 0 0 auto;
 		border: none;

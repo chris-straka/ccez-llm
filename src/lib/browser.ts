@@ -21,9 +21,8 @@ const LOCAL_HOST_RE =
 	/^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[[0-9a-f:]+\]|[^/:]+\.local)(:\d{1,5})?([/?#].*)?$/i;
 
 /**
- * DuckDuckGo's region for a reply language (its `kl`): a search from the
- * address bar comes back in the language the chat is in (owner,
- * 2026-11-06). Languages DuckDuckGo has no region for search as usual.
+ * Use the chat’s reply language to choose DuckDuckGo’s region (`kl`).
+ * Omit the parameter for languages without a matching region.
  */
 const SEARCH_REGIONS: Record<string, string> = {
 	fr: "fr-fr",

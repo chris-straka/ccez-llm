@@ -1,11 +1,8 @@
 /**
- * The Mac's quick Ask (owner, 2026-11-19: "click and ask a quick question
- * and then have it answer back to me in a notification"), on ⌃⌥Space
- * (`quick_ask.rs`). The small window (`/quick-ask`) shows the thread; the
- * main window answers, the way the game line leaves model calls to it:
- * the chosen provider and key, the reply streamed back over events, the
- * thread filed as chat `quick-<id>`. An answer the owner isn't looking at
- * comes as a notification.
+ * Quick Ask opens on macOS with ⌃⌥Space. The small window displays the
+ * thread. The main window calls the selected provider, streams the
+ * reply back and saves the thread as chat `quick-<id>`. A notification
+ * signals a reply that arrives while Quick Ask is hidden.
  *
  * Events: the window sends `quick-ask` `{id, chat, messages}` (the whole
  * thread, the new question last) and `quick-ask-open` `{chat}`; the main

@@ -208,10 +208,8 @@ bookkeeping reads it). -->
 			border-color 0.22s ease,
 			scrollbar-color 0.12s ease;
 	}
-	/* Desktop: a window centered over the chat (owner, 2026-10-24),
-	sized to the screen with the same interface-size caps as the
-	drawer; the groups list on the left (SettingsPanel). Closed, it
-	fades out in place. */
+	/* Keep desktop settings centered as the interface scale changes.
+	The closed panel fades in place. */
 	.settings-panel.windowed {
 		box-sizing: border-box;
 		inset: 0;

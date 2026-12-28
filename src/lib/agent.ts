@@ -1,10 +1,8 @@
 /**
- * The agent API, window side (`src-tauri/src/agent.rs`, `scripts/llm.ts`):
- * a command from the owner's agents arrives as an `agent-request` event;
- * the answer streams back line by line through `agent_reply`, ending with
- * one that carries `done`. Off the record: `ask` and `annotate` touch no
- * chat (`lookup` reads the dictionary as a card would). Pure except `serveAgent` (the shell wiring), so the commands test
- * without a window.
+ * Handle local CLI commands delivered through the `agent-request`
+ * event. Stream results through `agent_reply` until `done` is true.
+ * Questions and annotations leave the chat history unchanged. Only
+ * `serveAgent` needs a Tauri window, so tests can call handlers directly.
  */
 import type { AnnotationQuestion, AnnotationReply } from "./reading";
 import type { ChatProvider } from "./providers/types";

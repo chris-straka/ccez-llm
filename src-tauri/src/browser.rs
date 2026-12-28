@@ -134,11 +134,9 @@ fn webview(app: &tauri::AppHandle, id: &str) -> Result<tauri::Webview, String> {
         .ok_or_else(|| "no such tab".to_string())
 }
 
-/// Runs `f` on tab view `view`'s WKWebView (on the main thread), then
-/// lets go of what Tauri handed over: each `with_webview` passes the
-/// view, its manager and its window retained (tauri-runtime-wry's
-/// `into_raw`) and nothing releases them, so a closed tab's page lived on,
-/// sound and all (owner's review, 2026-11-06).
+/// Run `f` on the main thread and balance the retains from
+/// tauri-runtime-wry's `into_raw`. Leaking the view, manager or window
+/// can leave a closed tab's page alive and playing audio.
 #[cfg(target_os = "macos")]
 fn with_view<F>(view: &tauri::Webview, f: F) -> Result<(), String>
 where
@@ -233,10 +231,8 @@ pub fn browser_open(
                         },
                     );
                 })
-                // Web pages load; mail and phone links go to the system's
-                // apps. Nothing else leaves the page: a page (or a hidden
-                // frame in it, with no click) could otherwise open local
-                // files and any app's links (owner's review, 2026-11-06).
+                // Limit external launches to mail and phone links. Even a
+                // hidden frame can request navigation without a user click.
                 .on_navigation(move |to| match navigation(to) {
                     Go::Load => true,
                     Go::System => {

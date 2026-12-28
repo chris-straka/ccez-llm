@@ -1,14 +1,10 @@
 /**
- * News on the website (owner, 2026-11-05): the app fetches feeds and
- * articles through its Rust shell (`fetch_page`, `news_decode_url`);
- * the plain web build has no shell, and CORS keeps a browser page from
- * Google and the outlets. llm.ccez.uk answers the same two calls from
- * its own Pages Functions (`functions/api/`), which import the pure
- * pieces below; the page reaches them through `webFetch*`.
+ * Browsers cannot read many news feeds and articles directly because
+ * of cross-origin restrictions. The web build calls Pages Functions in
+ * `functions/api/` for the shell’s `fetch_page` and `news_decode_url` work.
  *
- * The pure helpers mirror `src-tauri/src/fetch.rs` (the URL gate) and
- * `src-tauri/src/news.rs` (Google's signed-redirect decode), whose
- * tests pin the same bytes.
+ * The URL checks and Google redirect decoding mirror `fetch.rs` and
+ * `news.rs`. The tests use the same inputs on both platforms.
  */
 
 /** Longest URL taken (the shell's MAX_URL_CHARS). */

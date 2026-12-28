@@ -136,11 +136,14 @@ bun run build
 ```
 
 For a focused browser run, stop any running Vite dev server first.
-Playwright starts its own. The selection test also runs in WebKit.
+Playwright starts its own. The selection and public demo tests run in
+Chromium and WebKit. The [demo test](../e2e/public-demo.e2e.ts) checks
+that a visitor can inspect words and send follow-ups without calling a
+provider or changing previously stored chats and credentials.
 
 ```sh
 bunx playwright install chromium webkit
-bun run test:e2e e2e/streaming-integrity.e2e.ts e2e/word-card.e2e.ts e2e/sel-menu.e2e.ts
+bun run test:e2e e2e/public-demo.e2e.ts e2e/streaming-integrity.e2e.ts e2e/word-card.e2e.ts e2e/sel-menu.e2e.ts
 ```
 
 With Rust and the platform build dependencies installed, run

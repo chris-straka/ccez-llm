@@ -7,10 +7,9 @@ import {
 import type { VoiceEngine } from "./settings";
 
 /**
- * Voice mode (Stage 6): sentence-chunked speech queue with skip-midway,
- * per-sentence progress for live display, and guarded mic dictation.
- * Web Speech engine only; every function no-ops cleanly where the API
- * is missing (SSR, tests, unsupported browsers).
+ * Split speech into sentences so playback can skip ahead and report
+ * progress. The browser uses Web Speech. Native engines share the
+ * sentence helpers and `SpeakCallbacks` contract.
  */
 
 /**

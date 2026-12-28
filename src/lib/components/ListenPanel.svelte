@@ -259,12 +259,8 @@ channel or start a video. State lives in `ListenMode`. -->
 
 <style>
 	.listen-panel {
-		/* Controls grow half as fast as the text (--u; owner, 2026-11-10:
-		fixed controls beside giant rows read as a mess), as in the News
-		panel and the chips above. Reading text (titles, meta, channel
-		names) rides --t (scaled with --font-scale), and a row's own icons
-		and thumbnail grow with it. Big text wraps and stacks instead of
-		cutting names short, and widens the panel up to the column. */
+		/* Text follows the full reading scale. Controls grow at half
+		that rate to preserve room for titles on narrow screens. */
 		--u: calc(1rem * max(1, 0.5 + 0.5 * var(--font-scale, 1)));
 		--t: calc(1rem * var(--font-scale, 1));
 		font-size: var(--u);

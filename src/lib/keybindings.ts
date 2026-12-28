@@ -910,12 +910,9 @@ export function chromeChord(facts: ChromeChordFacts): ChromeChord | null {
 			if (facts.key === "ArrowDown") return "step-chat-newer";
 			if (facts.key === "ArrowUp") return "step-chat-older";
 		}
-		// ⌘D is for notes, never a bookmark (owner, 2026-11-05), on the
-		// website too: over a badge its note goes, over a message every
-		// note on it (Shift+Delete's path); messages themselves keep
-		// ⌘Delete and Shift+D. Anywhere else it does nothing, rather
-		// than let the browser bookmark the tab. Ctrl+D stays out: the
-		// prompt keeps it for editing and scroll mode fast-scrolls on it.
+		// Capture ⌘D even outside a note to suppress the browser bookmark.
+		// Over a badge it clears one note. Over a message it clears all
+		// its notes. Leave Ctrl+D available for editing and scrolling.
 		if (
 			facts.metaKey &&
 			!facts.ctrlKey &&

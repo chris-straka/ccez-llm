@@ -315,17 +315,10 @@ export function isThreeFingerTap(
 }
 
 /**
- * Provider ids visible under the platform caps. `local-mlkit` is the
- * on-device entry: it lists only on Android (nowhere else has
- * its bridge), and it is the ONLY entry when Android is offline —
- * cloud models can't answer without a connection. `deepseek-login`
- * (DeepSeek through llm.ccez.uk's login) lists only on the website:
- * an app has no login there to send. `apple` (Apple's on-device model,
- * served from a Mac) never lists on Android (owner, 2026-12-10: no
- * iPhone things on the Android app). Desktop and online phones see
- * everything else. Pure so the contract unit-tests without a device;
- * call sites feed `navigator.onLine` plus online/offline events
- * (settings radios track while open, the cycle reads live).
+ * Filter providers for the current runtime and connection. Only the
+ * website can use its login session. Android excludes the Apple provider
+ * and needs local model support to offer ML Kit. When offline, Android
+ * can offer only that local model.
  */
 export function visibleProviderIds<T extends string>(
 	all: T[],

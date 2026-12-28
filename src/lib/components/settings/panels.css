@@ -983,12 +983,6 @@ pushes the steppers down. */
 	width: 1.75rem;
 	height: 1.75rem;
 }
-/* Rows (owner, 2026-10-24): every group is a titled card of rows,
-on the phone sheet and in the desktop window alike. A row is a
-SettingRow (its name, then its control on the same line, or under
-it when stacked or when the sheet is too narrow), a lone checkbox,
-a field, or a note. Controls ride the raised ground, so they read
-as set into the card in either theme. */
 /* A row: the name takes what's left, the control sits at the end and
 wraps under the name when the two don't fit side by side. */
 .settings-inner .setting {
@@ -1166,10 +1160,7 @@ line under the name, and a thumb-sized hit row. */
 	padding-inline: 0.55rem;
 }
 
-/* Whitespace, not boxes (owner, 2026-11-04: "rely on whitespace more").
-A section is its heading and its rows on the page itself: no card, no
-lines between rows; room between rows and more between sections does
-the grouping. */
+/* Separate sections with more space than individual rows. */
 .settings-inner {
 	--set-card: color-mix(in srgb, var(--ink) 5%, transparent);
 	--set-radius: 12px;
@@ -1200,9 +1191,8 @@ the grouping. */
 	gap: 0.7rem 1rem;
 }
 
-/* Choices keep to one line (owner, 2026-11-04: Max and OpenCode Zen
-dropped to a second row): a row that scrolls sideways, its ends
-fading where more waits. */
+/* Scroll long option lists horizontally. The faded edges signal
+that more choices are available. */
 .settings-inner .segmented:not(.swatches) {
 	flex-wrap: nowrap;
 	gap: 0.2rem;
@@ -1232,8 +1222,7 @@ when they can't all fit does the row scroll. */
 	flex: none;
 }
 
-/* Gestures, Updates, Licenses: rows like the rest, the whole row the
-button, a chevron at its end; no boxed buttons (owner, 2026-11-04). */
+/* The whole row opens the destination, including its chevron. */
 .settings-inner .keys-updates {
 	margin-top: 2.2rem;
 }

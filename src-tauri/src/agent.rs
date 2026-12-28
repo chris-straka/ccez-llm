@@ -1,15 +1,10 @@
-//! The agent API (owner, 2026-11-10: "it should have an API for you to
-//! interface with"): `scripts/llm.ts` asks the running app to answer a
-//! question or annotate a word and prints what comes back, so an agent can
-//! check the real engine without clicking around its window.
+//! Local automation for `scripts/llm.ts`. The running app can answer a
+//! question or annotate a word without adding a chat to its history.
 //!
-//! A Unix socket in the app's data folder, `agent.sock`, open to the
-//! owner's account only (mode 0600): the same reach as the data files
-//! themselves, unlike a TCP port any local program could knock on. Each
-//! connection sends one JSON line `{"cmd", "args"}`; the window hears it as
-//! an `agent-request` event, does the work (no chat is touched: `ask` and
-//! `annotate` answer off the record), and streams JSON lines back through
-//! `agent_reply` until one carries `"done": true`.
+//! The Unix socket `agent.sock` in the app data directory is restricted
+//! to the current user (mode 0600). Each connection sends a single JSON
+//! line with `cmd` and `args`. The window receives an `agent-request` event
+//! and streams JSON lines through `agent_reply` until `done` is true.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};

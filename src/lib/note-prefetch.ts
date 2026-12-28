@@ -1,10 +1,8 @@
 /**
- * Cards asked for before the note (owner, 2026-11-11: hovering a word
- * should start its card): a hovered word's answer runs in the background
- * and pressing A takes it over mid-flight, replaying what has already
- * landed (the dictionary card, the quick line) and following the rest.
- * Keyed by language, word and its paragraph, so A on the same word in the
- * same place finds it. Few at a time; old ones are given up.
+ * Hovering over a word starts its lookup. Pressing A reuses the request,
+ * replays any dictionary result or quick meaning and follows the rest
+ * of the response. The key includes the language and paragraph so the
+ * same word can have different meanings in different contexts.
  */
 import type { AnnotationQuestion, AnnotationReply } from "./reading";
 import type { ReplyForm } from "./wordList.svelte";

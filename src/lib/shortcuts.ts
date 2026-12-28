@@ -190,7 +190,7 @@ export function desktopShortcuts(
 		{ group: hover, name: "Branch from here", keys: "Shift+C" },
 		{ group: hover, name: "Trim above here", keys: "T" },
 		{ group: hover, name: "Jump to its start / end", keys: "z / Z" },
-		// ⌘D clears notes instead (owner, 2026-11-05); Shift+D works everywhere.
+		// Reserve ⌘D for notes. Shift+D deletes a message on every platform.
 		{
 			group: hover,
 			name: "Delete",

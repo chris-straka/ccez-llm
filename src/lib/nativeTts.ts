@@ -18,13 +18,10 @@ import {
 } from "./voice";
 
 /**
- * Native macOS voice engine (Stage 6 / A4): thin invoke wrapper over the
- * Rust `AVSpeechSynthesizer` bridge (`src-tauri/src/tts.rs`). Same callback
- * contract as web `speakText` — sentence progress is derived from native
- * word-boundary events — so callers just pick an engine.
- *
- * Every function fails cleanly outside the Tauri shell (plain `vite dev`,
- * Vitest): `invoke` rejects, support probes false, speech no-ops to onError.
+ * Translate native word-boundary events into the sentence progress
+ * callbacks used by the browser speech engine. The macOS implementation
+ * uses AVSpeechSynthesizer in `src-tauri/src/tts.rs`. Outside Tauri the
+ * support check returns false and a speech request reports an error.
  */
 
 /** One installed macOS system voice (mirrors the Rust `NativeVoice`). */

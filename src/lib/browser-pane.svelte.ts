@@ -226,10 +226,8 @@ export class BrowserPane {
 	}
 
 	/**
-	 * Closes the pane; its tabs stay for next time. Their pages go: a
-	 * hidden page kept playing its video's sound, and could open new
-	 * tabs, with nothing on screen (owner's review, 2026-11-06). They
-	 * load again from their addresses when the pane opens.
+	 * Keep tab addresses but destroy the webviews so hidden pages
+	 * cannot play audio or open new tabs. Recreate them on reopen.
 	 */
 	close(): void {
 		this.open = false;

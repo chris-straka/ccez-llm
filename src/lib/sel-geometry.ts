@@ -56,13 +56,9 @@ function defaultHanSegmenter(): HanSegmenter | null {
 }
 
 /**
- * A selection end cut between two Han characters of one word moves to
- * that word's edge: `side` "start" moves back to where the word
- * begins, "end" forward to where it ends (owner, 2026-11-08: "snap a
- * bit to the actual words so I don't select half words"). Words come
- * from the ICU word segmenter, the one a double-tap pick uses. An end
- * already on a word edge, or not between two Han characters, stays.
- * Pure given the segmenter.
+ * Expand a selection that cuts through a Han word. Move the start
+ * backward and the end forward to the boundaries used by double-tap
+ * selection. Preserve existing word boundaries and non-Han text.
  */
 export function hanWordEdge(
 	text: string,
@@ -90,10 +86,9 @@ export function hanWordEdge(
 }
 
 /**
- * Whether the gap before `text[i]` sits inside one word: word
- * characters on both sides, or a hyphen joining two (rendez-vous,
- * porte-parole are one word to a learner, though a double-click stops
- * at the hyphen and filed only "rendez": owner, 2026-11-03). Pure.
+ * Treat a hyphen between word characters as part of the word. This
+ * keeps a selection of “rendez-vous” or “porte-parole” together even
+ * when a browser’s double-click selection stops at the hyphen.
  */
 export function joinsWord(text: string, i: number): boolean {
 	const a = text[i - 1] ?? "";

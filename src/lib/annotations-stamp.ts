@@ -671,13 +671,10 @@ function runSettledStamps(): void {
 }
 
 /**
- * Touch selections (Android): a re-stamp replaces the text nodes a live
- * selection sits in, and the highlight put back from script loses the
- * system's drag handles (owner, 2026-11-08: deleting a note while a
- * word was selected left no handles). So while a selection is live in
- * `root`, its stamp waits: `run` goes once the selection leaves (the
- * newest `run` per root wins) and this returns true. Off touch, or with
- * no selection there, returns false and the caller stamps now.
+ * Restamping replaces text nodes. Restoring the selection afterward
+ * loses Android’s native drag handles, so defer changes until selection
+ * leaves `root`. Only the most recent callback per root runs. A false
+ * return lets the caller stamp immediately.
  */
 export function deferStampWhileSelected(
 	root: Element,

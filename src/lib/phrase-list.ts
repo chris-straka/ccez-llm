@@ -1,10 +1,8 @@
 /**
- * Phrases into the shared word list (ccez-words): a starred phrase
- * goes in as its dictionary form, the one a learner would look up
- * (owner, 2026-11-08: "s'est éloigné" is learned as "s'éloigner").
- * Single words already carry that form on their word card; a phrase's
- * answer is prose, so the model is asked once, on the first star.
- * Pure: the page sends the messages and keeps the form on the note.
+ * Save a starred phrase in its dictionary form. For example, a learner
+ * who stars “s’est éloigné” can review it under “s’éloigner”.
+ * Single words already have this information on their card. For phrases,
+ * the page requests the form once and caches it on the note.
  */
 import { isWordQuote } from "./word-card";
 

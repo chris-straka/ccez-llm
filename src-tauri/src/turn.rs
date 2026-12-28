@@ -1,20 +1,17 @@
-//! Native turn runner: the model's reply computed outside the WebView.
+//! Android runs eligible text requests in Rust so a suspended WebView
+//! does not interrupt a reply. The routing rules live in `src/lib/turns.ts`.
+//! Keep streaming, tool calls and retry behavior aligned with
+//! `src/lib/providers/openai-compat.ts`.
 //!
-//! Today every turn streams inside page JavaScript, so a backgrounded or
-//! killed app loses the reply with nothing to show for it. This module
-//! runs the same turn loop natively — chat POST, SSE read, `fetch_url`
-//! tool rounds (reusing [`crate::fetch::fetch_page`]), follow-ups, final
-//! answer — against a detached task the page's lifecycle cannot kill.
-//! Tokens stream back as `turn-token` window events while the page is
-//! alive; the finished turn always lands in a result file under the app
-//! data dir, so a returning (or relaunched) page renders it instantly.
-//! Nothing here touches UI state: the page owns placeholders, retries,
-//! and the Fetching chip; Rust owns bytes, backoff, and files.
+//! The WebView owns the chat and reserves a message ID before sending.
+//! While it is active it receives token events. On return it can use the
+//! turn file to reconcile the result with the original chat and message.
+//! The file contains the reply and its identifiers. Credentials stay in
+//! the request.
 //!
-//! Zero new crates: reqwest chunk reads, manual SSE split, backoff via
-//! blocking sleep, serde_json already in the tree. The JNI service half
-//! (keeping the process alive on Android) lives beside this module and
-//! only extends survival — every path here is already correct without it.
+//! The foreground service reduces the risk of process death. If Android
+//! kills the process, `native-turns.svelte.ts` checks for a live request
+//! before deciding whether to retry an unfinished turn.
 
 use std::{
     collections::HashMap,
@@ -487,8 +484,8 @@ fn history_message(message: &TurnWireMessage, deepseek: bool) -> serde_json::Val
     wire
 }
 
-/// A DeepSeek failure in the owner's words, keeping the status:
-/// mirrors `deepseekErrorCopy` in providers/deepseek.ts.
+/// Match `deepseekErrorCopy` in providers/deepseek.ts so foreground
+/// and background requests report the same error and HTTP status.
 fn deepseek_error_copy(status: u16, body: &str) -> Option<String> {
     let said: String = body.trim().chars().take(200).collect();
     if status == 401 && body.contains("needs-login") {
@@ -1331,8 +1328,7 @@ pub unsafe extern "C" fn Java_studio_ccez_app_MainActivity_nativeOnForeground(
 #[cfg(target_os = "android")]
 const REPLY_CHANNEL_ID: &str = "replies";
 
-/// The ping is title-only ("Reply ready"): no reply excerpt, no
-/// fallback sentence. Owner demand (Sep 2026).
+/// Keep reply text out of the notification, including on the lock screen.
 fn notify_ready(app: &AppHandle) {
     use tauri_plugin_notification::NotificationExt;
     #[cfg(target_os = "android")]
@@ -1607,15 +1603,9 @@ async fn finish_turn(
         },
     );
     turn_service_settle();
-    // Instant replace, never a blank gap: the settle above drops
-    // Reply coming and a backgrounded done turn pings in the same
-    // breath, so the shade swaps one row for the other (owner demand,
-    // Sep 2026). A raced ping must still never land in front of the
-    // user, so either witness of the user in the app — the Activity
-    // lifecycle flag or a focused window — vetoes outright. Both
-    // unknown reads as background: the ping is the safe side. A
-    // backgrounded user who returns onto the finished reply finds
-    // the ping already dismissed by the foreground return.
+    // Replace the progress notice as soon as the last turn settles.
+    // Either a foreground activity or a focused window is enough to
+    // suppress the notification if the user returns during completion.
     if should_ping(
         live.seen.load(Ordering::Relaxed),
         status == "done",
@@ -1736,16 +1726,9 @@ pub fn turn_dismiss(app: AppHandle, turn_id: String) -> Result<bool, String> {
     }
 }
 
-/// Android service claim: start on the first live turn, stop when the
-/// last settles. Best-effort everywhere — a service failure must never
-/// fail the turn itself, which already survives WebView suspension on
-/// process life alone.
-/// Owner demand (Sep 2026): never show the "Working on your reply"
-/// notice. Android mandates a notification for every foreground
-/// Android claim: the first live turn starts the foreground service
-/// (quiet "Reply coming…" notice, the least Android allows), the
-/// last settle stops it. Without this a backgrounded app is killed
-/// mid-turn; killed turns auto-resume with dots on return instead.
+/// The first live turn starts the Android foreground service. The last
+/// one to finish stops it. A failed service request leaves the turn
+/// running for as long as the process survives.
 #[cfg(target_os = "android")]
 pub(crate) fn turn_service_claim(chat_id: &str) {
     crate::turn_service::service_claim(chat_id);

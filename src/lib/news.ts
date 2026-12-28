@@ -1974,10 +1974,8 @@ export function mergeNewsStories(
 	return merged;
 }
 
-/** Headlines translated before the cards show: a phone sees about
- * three, a desktop grid six; the rest wait for their card to scroll
- * into view (owner, 2026-11-08: "I generally only look at the first
- * two"). */
+/** Translate the first screen of headlines up front. Defer the rest
+ * until their cards scroll into view to avoid unused requests. */
 export function newsTranslateBatch(phone: boolean): number {
 	return phone ? 3 : 6;
 }

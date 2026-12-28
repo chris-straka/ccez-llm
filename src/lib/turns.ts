@@ -86,10 +86,9 @@ export interface TurnDoneEvent {
 }
 
 /**
- * Route a send to the native runner: Android shell, network provider
- * (on-device stays TypeScript — Nano has no HTTP turn to own), and
- * text-only history (image parts stay on the multimodal TypeScript
- * path). Everything else keeps today's engine.
+ * Only Android shell requests with a network provider and text-only
+ * history can run in the background. The TypeScript path handles images,
+ * on-device inference, test providers and every other platform.
  */
 export function nativeTurnAvailable(opts: {
 	androidUI: boolean;

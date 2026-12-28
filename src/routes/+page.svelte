@@ -1,11 +1,14 @@
 <script lang="ts">
+	// The chat workspace connects UI events to storage and platform services.
+	// Follow a reply through chat.ts and native-turns.svelte.ts, or a word
+	// lookup through annotate-mode.svelte.ts and reading.ts. Both flows
+	// are documented with their tests in docs/architecture.md.
 	import { ui, followLanguage, uiLocale } from "$lib/ui.svelte";
 	import { flushSync, onMount, tick, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { autoFoldPlan } from "$lib/autoFold";
 
-	// Document theme tokens + print sheet: global CSS
-	// lives in src/app.css, imported here (single route).
+	// Shared theme tokens, document styles and print layout.
 	import "../app.css";
 	import {
 		createChatState,
@@ -1928,20 +1931,12 @@
 			if (y < current.y) annotateMode.selMenu = { ...current, y };
 		});
 	}
-	/** Dock the readings overlay centered on the highlight span
-	(pure math in readingPanelPlacement): above with headroom, else
-	below — on phones the menu rises above an above-panel instead
-	of owning the above slot (see liftSelMenuAboveReadings).
-	Centering rides CSS translateX so panel width — and font size —
-	never matters: the style left IS the highlight's center
-	(rect.left would park the panel half its width too far left).
-	A frame later the true width clamps it exactly into the
-	viewport. The above branch anchors on the highlight's top edge
-	the same way, so tall readings never need measuring. */
-	/** A readings panel's spot over its highlight. `index` names a
-	panel already showing (the flat panel is 0, furigana groups in
-	order): its measured width keeps a re-placed panel on screen, or a
-	highlight at the edge pushed half of it off (owner, 2026-11-08). */
+	/**
+	 * Center the readings panel on its highlight. CSS handles the first
+	 * placement before the width is known. On subsequent frames, use
+	 * the measured width to keep panels near either edge on screen.
+	 * Index 0 is the single panel or the first of the furigana groups.
+	 */
 	function panelXY(
 		rect: {
 			left: number;
@@ -2964,10 +2959,8 @@
 		);
 	}
 	/**
-	 * Star a phrase note: its dictionary form into the shared word list
-	 * (owner, 2026-11-08). The first star asks the model for the form
-	 * once and keeps it on the note; without a model, the phrase as
-	 * quoted goes in.
+	 * Ask for the dictionary form on the first star and reuse it on
+	 * later toggles. Without a model, save the quoted phrase itself.
 	 */
 	async function togglePhraseStar(
 		ann: Annotation,
@@ -4973,9 +4966,8 @@
 				announce: (version, path) => {
 					readyApk.version = version;
 					readyApk.path = path;
-					// Straight to the system installer once it's down (owner,
-					// 2026-11-04); Android still asks its one confirm. The
-					// toast stays as the way back if that's dismissed.
+					// Android handles confirmation. Keep a retry action available
+					// in case the user dismisses the installer.
 					void install(path);
 					flashToast(
 						`Version ${version.replace(/^v/, "")} is ready · tap to install`,
@@ -8226,9 +8218,9 @@
 	}
 
 	/**
-	 * The agent API (`scripts/llm.ts`, `agent.ts`): the owner's agents ask
-	 * this window questions and annotations off the record, through a
-	 * socket only the owner's account can open. Desktop shell only.
+	 * Desktop requests share the main window’s provider. Quick Ask
+	 * saves a chat. CLI requests through the local socket leave the
+	 * conversation history unchanged.
 	 */
 	function wireAgent(): void {
 		// The Mac's quick Ask (⌃⌥Space): answered here, filed as a chat of its own.
@@ -10254,10 +10246,9 @@
 	}
 
 	/**
-	 * Windows has no menu bar (lib.rs), so the browser's menu keys are the
-	 * app's own there, Ctrl for ⌘ (owner's review, 2026-11-06). While a
-	 * page has the keyboard they're the page's, as there's no menu to
-	 * catch them first.
+	 * Windows has no native menu to intercept browser shortcuts. Handle
+	 * Ctrl equivalents here when the app has focus. A focused web page
+	 * receives its own key events.
 	 */
 	function windowsBrowserKey(event: KeyboardEvent): boolean {
 		if (!browser.available || !currentPlatform().isWindows) return false;
@@ -10291,10 +10282,9 @@
 	}
 
 	/**
-	 * Annotates what's selected in the browser's page, in the chat beside
-	 * it (owner, 2026-11-06): the sentence it's in lands as a message,
-	 * with the page's link, and the selection in it is annotated as A
-	 * does in the chat (filed and asked at once, the answer in its badge).
+	 * Import the sentence containing the browser selection and its source
+	 * link into the chat. Annotate the selection using the same flow as
+	 * pressing A on a word in a message.
 	 */
 	let annotatingPage = false;
 	async function annotateFromPage(): Promise<void> {
@@ -11672,10 +11662,8 @@
 						openLangMenu === null &&
 						settings.sidebarCollapsed
 					) {
-						// At once, inside the tap (owner, 2026-11-04: waiting out
-						// the double-tap window, then focusing from a timer, left
-						// the keyboard slow to come up). The timer only marks the
-						// window in which a second tap takes it back.
+						// Focus during the tap so the keyboard opens immediately.
+						// The timer lets a second tap reverse that action.
 						editor?.focus();
 						if (emptyTapTimer) clearTimeout(emptyTapTimer);
 						emptyTapTimer = setTimeout(() => {
@@ -11944,16 +11932,11 @@
 		document.addEventListener("selectionchange", () => {
 			if (!annotateMode.selMenu) return;
 			if (Date.now() - menuPressAt < 1000) return;
-			// A hover transition's engine collapse (no press at all):
-			// put the stored range back while the hover change is
-			// fresh. Any other clear falls through to the dismiss
-			// below — plain clicks always press first, so they never
-			// land here.
-			// Phones have no hover, and a range put back from script
-			// loses the touch handles: a handle drag that empties the
-			// selection for a moment (bidi edges in Arabic) must never
-			// be "rescued" (owner, 2026-11-08). Both puts below are
-			// desktop-only.
+			// A hover transition can clear the desktop selection without
+			// a press. Restore it only while that transition is recent.
+			// On touch, dragging across a bidirectional text boundary can
+			// briefly collapse a range. A scripted restore would remove
+			// the system selection handles.
 			if (!androidUI && Date.now() - lastHoverChangeAt < 500) {
 				const liveKeep = window.getSelection();
 				if (
@@ -16291,7 +16274,7 @@
 					listenMode.close();
 					startMusicChat(chatState, chat.id);
 				},
-				// No music on Android (owner, 2026-11-04): no button there.
+				// A null source hides the music controls on Android.
 				source: androidUI ? null : listenBackend(),
 				pick: (song: Song) => {
 					setMusicSong(chatState, chat.id, song);
@@ -17112,7 +17095,7 @@
 		font-size: calc(0.85rem * var(--font-scale, 1));
 		font-variant-numeric: tabular-nums;
 		pointer-events: none;
-		/* Snaps in and out: a fade read as lag (owner, 2026-10-24). */
+		/* Show the count immediately during rapid chat switches. */
 		visibility: hidden;
 	}
 	.chat-counter.shown {

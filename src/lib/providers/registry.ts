@@ -3,7 +3,7 @@ import { ZEN_BASE_URL, zenFreeModel, zenModelList } from "./zen";
 import { tauriBackendAvailable } from "../secrets";
 import { DEEPSEEK_MODEL } from "./deepseek";
 
-/** ccez-words on z: DeepSeek with the owner's key added there. */
+/** Private DeepSeek gateway. The Mac supplies credentials for connected devices. */
 export const DEEPSEEK_MAC_URL = "https://z.tailfe37c2.ts.net:8448/ai/deepseek";
 
 /** `models.rs` `list_models`: the shell's CORS-free `/models` read. */
@@ -80,10 +80,8 @@ export const PROVIDERS: ProviderDef[] = [
 		keyHint: "Starts with sk-"
 	},
 	{
-		// DeepSeek through llm.ccez.uk with the owner's key kept on the
-		// server (functions/api/ai/deepseek, the Pages secret
-		// DEEPSEEK_API_KEY): a browser he's logged in on needs no key.
-		// The web build only; its login is Cloudflare Access.
+		// Web only. The Pages function verifies Cloudflare Access and
+		// attaches the server-side DEEPSEEK_API_KEY.
 		id: builtin("deepseek-login"),
 		label: "DeepSeek (logged in)",
 		defaultBaseUrl: "/api/ai/deepseek",
@@ -92,9 +90,7 @@ export const PROVIDERS: ProviderDef[] = [
 		keyless: true
 	},
 	{
-		// DeepSeek through ccez-words on the owner's Mac (z), which adds
-		// the key it keeps in z's keychain: any device on the tailnet
-		// needs no key of its own.
+		// The gateway reads its key from the Mac’s keychain.
 		id: builtin("deepseek-mac"),
 		label: "DeepSeek (Mac)",
 		defaultBaseUrl: DEEPSEEK_MAC_URL,

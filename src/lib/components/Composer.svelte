@@ -502,8 +502,7 @@ stop, so both rules below stay suppressed. -->
 		>
 			{#if altHeld}{ui(
 					"Add +"
-				)}{:else if replyLang}{replyLang.badge}{:else}<!-- Drawn, not "↑": each browser's font drew the
-				character its own way (owner, 2026-11-05: thin in Brave). --><svg
+				)}{:else if replyLang}{replyLang.badge}{:else}<!-- SVG keeps arrow weight consistent across system fonts. --><svg
 					class="send-arrow"
 					viewBox="0 0 16 16"
 					aria-hidden="true"><path d="M8 13V3.5M3.5 7.5 8 3l4.5 4.5" /></svg

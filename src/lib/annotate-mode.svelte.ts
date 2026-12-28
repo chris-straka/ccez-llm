@@ -167,12 +167,9 @@ export interface AnnotateModeDeps {
 }
 
 /**
- * Annotation orchestration (selection menu, create/commit, badge
- * cards, review jumps, quote helpers). Moved out of +page.svelte
- * verbatim (STAGE 1); the page wires the deps. Message CRUD, the
- * send pipeline, onKey dispatch, and the idle/gesture systems stay
- * paged and delegate in. Headline badges/stamping already live in
- * NewsPanel/annotations-stamp and stay there.
+ * Manage the selection menu, note creation, word cards and review
+ * navigation. The page supplies chat operations and dispatches keyboard
+ * and gesture events. NewsPanel owns the badges on article headlines.
  */
 export class AnnotateMode {
 	private readonly deps: AnnotateModeDeps;

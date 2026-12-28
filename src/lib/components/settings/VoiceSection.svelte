@@ -97,9 +97,8 @@ ear); speed steps in 0.05× rungs. -->
 		resetTitle={ui("Reset to full volume")}
 		onChange={(v: number) => (settings.listenVolume = v)}
 	/>
-	<!-- A checkbox like every other on/off (owner, 2026-12-11); how it
-	reads shows only once it's on (owner, 2026-11-04: Off beside the two
-	ways looked like three ways). Back on, the way it had. -->
+	<!-- Keep the on/off switch separate from the reading modes.
+	Enabling it again restores the last mode. -->
 	<div class="reader-setting">
 		<label class="check">
 			<input

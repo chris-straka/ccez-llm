@@ -1,10 +1,7 @@
 /**
- * DeepSeek (api-docs.deepseek.com): the one cloud model this app ships,
- * reached three ways (registry.ts): with a key, through llm.ccez.uk's
- * login (functions/api/ai/deepseek), and keyless through ccez-words on
- * the owner's Mac. All three speak the same API, so what is specific to
- * it lives here: its server-side web tools and its errors in words.
- * `turn.rs` mirrors both for Android's background turns.
+ * Direct API access, the authenticated web proxy and the private Mac
+ * gateway share the same DeepSeek tools and errors. Keep the Android
+ * background implementation in `turn.rs` in sync with these definitions.
  */
 
 /** Built-in ids that reach DeepSeek's API (see registry.ts). */
@@ -33,10 +30,8 @@ export const DEEPSEEK_WEB_TOOLS: ReadonlyArray<{ type: string }> = [
 ];
 
 /**
- * A DeepSeek failure in the owner's words, keeping the status for a
- * bug report. Null when the status needs no special wording (the
- * caller keeps the server's own text). `body` is the server's reply:
- * llm.ccez.uk's own answers (no login, no key there yet) read from it.
+ * Translate known API and proxy errors into actionable messages while
+ * preserving the HTTP status. Return null to keep the server’s own text.
  */
 export function deepseekErrorCopy(status: number, body: string): string | null {
 	const said = body.trim().slice(0, 200);

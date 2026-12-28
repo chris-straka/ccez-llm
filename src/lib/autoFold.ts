@@ -1,14 +1,8 @@
 /**
- * Auto-fold rule (settings: fold older messages): a message folds once
- * a newer message of the same role exists, per role switched on. Pure
- * so the page effect stays a thin applier: it hands in what it already
- * handled and gets back what to fold and what to give back.
- *
- * A message reopened by hand stays open only until the next send: each
- * new message of mine starts a round, and a round folds every older
- * message again (owner, 2026-11-08: sending left reopened ones open).
- * The exception is a message with a note still waiting on its answer,
- * so the answer doesn't land somewhere folded away.
+ * For each enabled role, fold older messages when a newer one arrives.
+ * A message reopened by hand stays open until the next send. Leave
+ * messages with unanswered notes visible so the learner sees the result.
+ * The caller tracks applied changes and restores folds when needed.
  */
 export interface AutoFoldMessage {
 	id: string;

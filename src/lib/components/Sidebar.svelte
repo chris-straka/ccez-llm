@@ -1,17 +1,7 @@
-<!-- Chat list: on desktop a window centered over the dimmed chat
-(owner, 2026-10-24) with the rows grouped by day on the left and the
-hovered chat's last messages on the right; on phones the slide-in
-drawer. Search, rows (pick/export/delete), new-chat, and the phone
-settings entry. The page owns chat state, selection,
-the search filter text, collapse persistence, and all behaviors;
-this component owns the drawer markup and its surfaces (Svelte
-scoping binds the CSS to this markup). The search box binds to the
-page filter (keyboard nav reads the same list), so typing here
-filters the rows the shortcuts operate on. Row hover previews,
-keyboard row focus, and document row queries keep working on the
-rendered DOM (see focusSideChat). The settings panel is a separate
-aside with self-sufficient rules; bare `aside` selectors below match
-only this drawer through scoping. -->
+<!-- Desktop shows chats grouped by day with a preview of the hovered
+thread. Phones use a slide-in drawer. Search binds to the page’s filter
+so keyboard navigation follows the same rows as the visible list.
+The settings drawer has its own scoped styles. -->
 <script lang="ts">
 	import { ui, uiLocale } from "$lib/ui.svelte";
 	import type { Chat, ChatId } from "$lib/chat";
@@ -865,8 +855,7 @@ only this drawer through scoping. -->
 		min-height: 0;
 		overflow-y: auto;
 	}
-	/* Settings sits under + at the same height (owner, 2026-12-11; it
-	was double height since September). Desktop keeps its inline row. */
+	/* Match the height of the new chat button above Settings. */
 	:global(.app[data-android]) aside:not(.settings-panel) .side-settings {
 		min-height: 2.75rem;
 		font-size: 1.15rem;

@@ -339,11 +339,9 @@ export interface AndroidOneTapDeps {
 }
 
 /**
- * Settings' one tap on Android (owner, 2026-11-04): check, download,
- * then straight to the system installer, which still asks its own
- * confirm. Resolves the downloaded path (null when there was nothing
- * to install or a step failed), so a later tap installs without
- * fetching again.
+ * Check for an Android update and hand the APK to the system installer
+ * for confirmation. Return the downloaded path so another tap can reuse
+ * it. Return null if there is no update or any step fails.
  */
 export async function runAndroidOneTap(
 	deps: AndroidOneTapDeps

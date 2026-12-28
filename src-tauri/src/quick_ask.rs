@@ -1,19 +1,13 @@
-//! The Mac's quick Ask (owner, 2026-11-19: "click and ask a quick question
-//! and then have it answer back to me in a notification"). It was asked
-//! as a menu bar item; the owner then kept ccez-sketch's icon as the only
-//! one up there, so it opens on a hotkey instead: ⌃⌥Space anywhere drops a
-//! small Spotlight-style field near the top of the screen the pointer is
-//! on (`/quick-ask`). The question goes to the main window, which answers
-//! with the chosen provider and files the thread as a chat
-//! (`src/lib/quickAsk.ts`). An answer that lands while the field is down
-//! comes as a notification; ⌃⌥Space (or the Dock icon) shows it.
+//! Quick Ask opens a small macOS window on the screen under the pointer.
+//! The main window owns provider access and saves the conversation
+//! (`src/lib/quickAsk.ts`). If the reply arrives while Quick Ask is
+//! hidden, a notification lets the user reopen it with the shortcut
+//! or the Dock icon.
 
 /// Webview label (and route) of the Ask window.
 pub const QUICK_ASK_LABEL: &str = "quick-ask";
 
-/// The chord, anywhere on the Mac.
-/// Not ⌥Space: ChatGPT opens its mini window there (and Siri and ChatGPT
-/// both take a double ⌘); nothing on the owner's Mac uses this one.
+/// Global shortcut so the user can ask a question from another app.
 pub const QUICK_ASK_SHORTCUT: &str = "Control+Alt+Space";
 
 /// Pure: where the window goes on a screen (x, y, width, height), as

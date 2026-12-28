@@ -33,6 +33,15 @@ connect it to native speech, text recognition, and background services.
 | When should a correction count toward practice?  | [Match the proposed edit to its clause](docs/design/grammar-practice.md) and track examples separately from the learner’s own writing. |
 | How does the interface adapt to the reader?      | [Load one of 51 translations](src/lib/ui.svelte.ts) as chats change and [test layouts at 2,000% text size](e2e/giant-text.e2e.ts).     |
 
+## Testing
+
+The [browser tests](e2e/streaming-integrity.e2e.ts) switch chats while a
+reply streams and check that the new chat keeps its draft and scroll position.
+The [recovery tests](src/lib/native-turns.test.ts) simulate an interrupted
+Android reply and check that a late completion prevents a duplicate request.
+[Run the checks locally](docs/architecture.md#running-the-checks) or
+[see the latest CI results](https://github.com/chris-straka/ccez-llm/actions/workflows/check.yml).
+
 ## Use your own model
 
 Open the [web app](https://llm.ccez.uk/) or run `bun run dev` at
@@ -66,4 +75,4 @@ bun run demo
 The [local server](scripts/mock-llm.ts) supplies the replies and four word cards.
 The app handles streaming, selection, and saving the conversation. Stop it with **Ctrl+C**.
 
-[Development and testing](docs/architecture.md#running-the-checks) · [CI runs](https://github.com/chris-straka/ccez-llm/actions/workflows/check.yml) · [MIT license](LICENSE)
+[Development and testing](docs/architecture.md#running-the-checks) · [MIT license](LICENSE)

@@ -962,10 +962,8 @@ const GRAMMAR_SHORT: Array<[RegExp, string]> = [
 ];
 
 /**
- * A grammar label in short (owner, 2026-10-24): persons as 1st, 2nd,
- * 3rd; singular 👤, plural 👨‍👨‍👧‍👦; present ▶, past ⏪, future ⏩,
- * continuous 🔁. For grammar labels only: a stem's label is its base
- * word and stays as written. Pure.
+ * Shorten grammatical labels to fit beneath a word’s pieces. Callers
+ * leave stem labels intact because they contain the actual base word.
  */
 export function shortGrammar(label: string): string {
 	let out = label;

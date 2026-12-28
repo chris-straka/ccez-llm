@@ -1,20 +1,9 @@
-<!-- Annotation answer popover: a filed note's reply, read beside its
-highlighted word. The page owns open state, the quote anchor (kept in
-step with scrolls) and the fade-out timing; this component measures
-itself and places itself against the anchor (placeAnswerPopover):
-below the word, flipped above when only the top has room, height
-capped with an inner scroll when neither side does, and a tail
-pointing back at the word. The quote itself never renders here (the
-highlighted word upstream is the title) — answer text renders as plain
-text, never HTML, so model output can't inject markup. Lines render
-as their own paragraphs; a short first line (the expression and its
-meaning) reads as the note's headline. No close button and no tools
-in the card: clicking off closes it (Esc too); rewording is the E key,
-prompt approval the badge's plus/minus. Two buttons hang outside the
-card on the side away from the word: the star (the word into the
-shared word list) and Reply (opens the field to argue with the answer). The body's
-scroll position is remembered per note, so a long argument reopens
-where it was left. -->
+<!-- Display a note next to its highlighted word. The parent tracks
+the word’s viewport position and controls dismissal. This component
+measures the card, chooses a side and limits its height when neither
+side has enough space. Each note remembers its own scroll position.
+Answers render as plain text. The parent can enable starring and replies
+independently, so the public demo can offer a session-only word list. -->
 <script module lang="ts">
 	/** Body scroll per note (badge id), for this session. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered.
@@ -102,17 +91,11 @@ where it was left. -->
 		replyButton = false
 	}: Props = $props();
 
-	/** The split row shows when there is a split, or a base form for
-	a word with none. */
-	/** The word row without repeats (cardWordRow): pieces, the ghost
-	article, and the facts left for pills. */
+	/** Keep only the pieces and grammar details the quoted word needs. */
 	const row = $derived(wordCard ? cardWordRow(wordCard, quote) : null);
 
-	/**
-	 * The word's pieces on one row (owner, 2026-11-04: a long compound
-	 * sent its last piece to a second line): drawn smaller, down to two
-	 * thirds, until they fit the card; only a word longer than that wraps.
-	 */
+	/** Shrink long compounds down to two thirds of the normal size
+	 * before wrapping so the stem and its endings stay together. */
 	// The key (the pieces' text) only tells Svelte when to fit again.
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars
 	function fitRow(el: HTMLElement, _key: string) {
@@ -299,9 +282,8 @@ where it was left. -->
 		void replying;
 		readFloor();
 	});
-	// Replying on a phone: the chat's own prompt steps out of the way
-	// (owner, 2026-11-10: it showed behind the note and squeezed it),
-	// so the note has the room down to the keyboard.
+	// Hide the main composer while replying on a phone. The card
+	// needs the remaining space above the keyboard.
 	$effect(() => {
 		if (!replying || !replyButton) return;
 		document.documentElement.classList.add("ann-replying");
@@ -385,9 +367,8 @@ where it was left. -->
 				})
 			: null
 	);
-	/** A phone reply whose word (or card) the keyboard pushed off
-	screen sits on the keyboard instead, so the field stays in sight
-	while typing (owner, 2026-12-10). */
+	/** Dock a reply above the phone keyboard when the anchored
+	card or its highlighted word would be obscured. */
 	const docked = $derived(
 		replying &&
 			replyButton &&
@@ -555,8 +536,6 @@ where it was left. -->
 	<div class="ann-answer-body" bind:this={body} onscroll={rememberScroll}>
 		{#if wordCard}
 			<div class="wc">
-				<!-- What kind of word, a small tag top right (as ccez-tube's
-				card: owner, 2026-11-04). -->
 				<div class="wc-head">
 					<p class="ann-answer-text ann-answer-head" dir="auto">
 						{wordCard.meaning}

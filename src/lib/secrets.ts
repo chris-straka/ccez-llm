@@ -3,21 +3,18 @@ import type { AppSettings } from "./settings";
 import { KEY_SAVE_FAILURE_COPY, reportSaveFailure } from "./save-failure";
 
 /**
- * Secret storage (Stage 7). Inside the Tauri shell, API keys live in the
- * macOS Keychain behind three Rust commands; everywhere else (web build,
- * browser preview, tests) the same interface falls back to an
- * AES-GCM-encrypted localStorage entry so the UI never branches.
+ * Keep credentials separate from settings. The Tauri shell delegates
+ * storage to Rust, which selects the platform backend. Browser builds
+ * and tests use the same interface with a localStorage fallback.
  *
- * Web at-rest scheme: each value is AES-GCM-256 ciphertext
- * (`gcm1:` + JSON envelope with base64 iv/data) under the same
- * namespaced key. The data-encryption key is non-extractable and
- * persisted in IndexedDB (`ccez-keychain` / `keys` / `web-kek`), so a
- * casual disk/backup read of localStorage yields ciphertext, not keys.
- * Where IndexedDB is unavailable the key is an in-memory ephemeral
- * (ciphertext still avoids plaintext, but only decrypts this session).
- * Where WebCrypto itself is missing, values stay plaintext for
- * compatibility. Legacy plaintext entries (pre-encryption) keep reading
- * as-is and are re-encrypted on the next write.
+ * With Web Crypto, each encrypted entry uses AES-GCM and a `gcm1:`
+ * envelope containing the IV and ciphertext. IndexedDB stores the
+ * non-extractable encryption key separately from the entries. If the
+ * key exists only in memory, those entries are readable for this session
+ * only. If encryption fails or is unavailable, storage can fall back
+ * to plaintext.
+ * Legacy plaintext entries remain readable and are encrypted on the
+ * next write when Web Crypto is available.
  */
 
 const FALLBACK_PREFIX = "ccez-keychain:";

@@ -51,9 +51,8 @@ pub const PANE_ITEMS: &[&str] = &[
     "browser-prev-tab",
 ];
 
-/// ⌘W closes a tab only while the browser has the keyboard (its page,
-/// or its own tab strip and address bar): typing in the chat, it's the
-/// chat's (owner's review, 2026-11-06).
+/// Route ⌘W to the active tab only while the page, tab strip, or address
+/// bar has focus. Otherwise the chat handles the shortcut.
 pub const FOCUS_ITEMS: &[&str] = &["browser-close-tab"];
 /// The app's own items that step aside while a page has the keyboard,
 /// so the page gets the key (⌘B is bold in a mail or a document).

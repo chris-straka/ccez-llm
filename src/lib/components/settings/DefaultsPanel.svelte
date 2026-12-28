@@ -88,8 +88,7 @@
 			</div>
 		</SettingRow>
 	{/if}
-	<!-- On by default (owner, 2026-11-11): each chat keeps its newest
-	five messages; older ones and their notes are deleted. -->
+	<!-- The retention limit also applies to notes on older messages. -->
 	<SettingRow name={ui("Chat history")}>
 		<label class="check">
 			<input type="checkbox" bind:checked={settings.keepRecentOnly} />

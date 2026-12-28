@@ -226,8 +226,8 @@ export interface AppSettings {
 	hoverAssistantActions: boolean;
 	/** Message action buttons grow with the text-size setting. Off = fixed size. */
 	scaleActionsWithFont: boolean;
-	/** Every chat keeps only its newest messages (`KEEP_RECENT`); older
-	ones, and the notes on them, are deleted (owner, 2026-11-11). */
+	/** Trim each chat to `KEEP_RECENT` messages and delete notes attached
+	to the discarded messages. */
 	keepRecentOnly: boolean;
 	/**
 	 * Message action rows render at all, desktop and mobile alike.
@@ -239,9 +239,7 @@ export interface AppSettings {
 	/** Gap between messages in rem (the Gap size slider); pair
 	 * separation rides 0.1rem above whatever it holds. */
 	messageGap: number;
-	/** Message line spacing (the Line spacing slider): a unitless
-	 * line-height on message text. Manual on purpose: it never eases
-	 * with type size, so the owner picks what reads best. */
+	/** Unitless line height, adjustable independently of text size. */
 	lineHeight: number;
 	/**
 	 * Big-word reader (reader.ts): "off" reads aloud as before;
@@ -338,9 +336,8 @@ export interface AppSettings {
 	/** What an empty chat in a language opens: news or listening. */
 	emptyChatMode: "news" | "listen";
 	/**
-	 * Turn Correct on when a chat picks up a reply language (⌘1…, the
-	 * flag menus). On by default (owner, 2026-10-25); the chat's own
-	 * toggle still turns it off.
+	 * Enable corrections by default when the user selects a reply
+	 * language. Each chat can still override this choice.
 	 */
 	correctByDefault: boolean;
 	/**
@@ -408,12 +405,9 @@ export const PROMPT_WIDTH_BASE_REM = 36;
 export const HYPHENATE_FONT_SCALE = 3;
 
 /**
- * Effective chat column width (rem) for the --chat-width var. The
- * knobs move independently: desktop rides the slider alone, and
- * scaling the type never widens the column (owner call, twice: the
- * old auto-widen was removed in `146cb47`, and a ~20-character floor
- * was tried and reverted 2026-10-01). Phones go full-bleed once huge
- * type needs the room, and never narrower than the touch floor. Pure.
+ * On desktop, the width slider and text scale are independent.
+ * On phones, enforce a minimum touch width and use the full screen
+ * once the text reaches `FULLBLEED_FONT_SCALE`.
  */
 export function effectiveChatWidth(
 	androidUI: boolean,
@@ -555,8 +549,7 @@ export function systemLocale(): string {
 	return "en-US";
 }
 
-/** Built-in providers that no longer exist (owner, 2026-11-15): saves
- * that name them move to the platform's default provider. */
+/** Saved references to these providers migrate to the platform default. */
 export const RETIRED_PROVIDER_IDS = ["muse", "muse-login"] as const;
 
 export function defaultSettings(): AppSettings {
