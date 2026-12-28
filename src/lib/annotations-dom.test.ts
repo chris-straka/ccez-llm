@@ -151,6 +151,16 @@ describe("draft annotation persistence", () => {
 		expect(loadDraftAnnotations("c2")).toEqual([]);
 	});
 
+	it("keeps notes on a chat created by another tab", () => {
+		localStorage.setItem(
+			"ccez-llm-chats-v1",
+			JSON.stringify([{ id: "foreign", messages: [] }])
+		);
+		saveDraftAnnotations("foreign", [ann()], ["foreign"]);
+		saveDraftAnnotations("local", [], ["local"]);
+		expect(loadDraftAnnotations("foreign")).toHaveLength(1);
+	});
+
 	it("clearing a chat drops its entry, orphans prune on save", () => {
 		saveDraftAnnotations("c1", [ann()], ["c1", "c2"]);
 		saveDraftAnnotations(

@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { toggleSidebar } from "./helpers";
 
 const SETTINGS_KEY = "ccez-llm-settings-v1";
 
@@ -62,4 +63,55 @@ test("a settings change saves as the page hides", async ({ page }) => {
 		);
 	}, SETTINGS_KEY);
 	expect(saved).toBe("dark");
+});
+
+test("two tabs can save a new chat and rename the original without losing either", async ({
+	page,
+	context,
+	pageErrors
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem("ccez-mock-provider", "1");
+		if (!localStorage.getItem("ccez-llm-chats-v1"))
+			localStorage.setItem(
+				"ccez-llm-chats-v1",
+				JSON.stringify([{ id: "original", title: "Shared", messages: [] }])
+			);
+	});
+	await page.goto("/");
+	await expect(page.locator(".hero")).toBeVisible();
+	const other = await context.newPage();
+	other.on("pageerror", (err) => pageErrors.push(err.message));
+	await other.goto("/");
+	await expect(other.locator(".hero")).toBeVisible();
+	await toggleSidebar(page);
+	await page.getByRole("button", { name: "New chat", exact: true }).click();
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					JSON.parse(
+						localStorage.getItem("ccez-llm-chats-v1") ?? "[]"
+					) as unknown[]
+			)
+		)
+		.toHaveLength(2);
+	await toggleSidebar(other);
+	const row = other.locator("aside ul li").first();
+	await row.hover();
+	await row.getByRole("button", { name: "Rename chat" }).click();
+	const field = other.getByLabel("Chat name");
+	await field.fill("Renamed");
+	await field.press("Enter");
+	await expect
+		.poll(() => other.evaluate(() => localStorage.getItem("ccez-llm-chats-v1")))
+		.toContain("Renamed");
+	await other.close();
+	await page.reload();
+	await expect(page.locator(".hero")).toBeVisible();
+	await toggleSidebar(page);
+	await expect(page.locator("button.side-chat")).toHaveCount(2);
+	await expect(page.locator("button.side-chat").first()).toContainText(
+		"Renamed"
+	);
 });

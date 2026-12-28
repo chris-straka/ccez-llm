@@ -100,12 +100,12 @@ export function createChatSession(state: ChatState, host: SessionHost) {
 		if (active) {
 			scroll.save();
 			previewId = null;
-			drafts.discardChat(
-				id,
-				state.chats.filter((c) => c.id !== id).map((c) => c.id)
-			);
 			drafts.clearForNewChat();
 		}
+		drafts.discardChat(
+			id,
+			state.chats.filter((c) => c.id !== id).map((c) => c.id)
+		);
 		host.stopTurn(id);
 		deleteChat(state, id);
 		scroll.forget(id);
@@ -117,9 +117,6 @@ export function createChatSession(state: ChatState, host: SessionHost) {
 			drafts.restoreChat(next);
 			scroll.restore(next);
 		} else {
-			// Saving against the surviving ids prunes the deleted notes
-			// without replacing anything the user is currently typing.
-			drafts.fileChat(state.activeChatId);
 			if (previewId === id) endPreview();
 		}
 	}

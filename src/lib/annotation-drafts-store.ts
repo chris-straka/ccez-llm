@@ -8,6 +8,7 @@ import type {
 	StoryAnchor
 } from "./annotations";
 import { cleanWordCard } from "./word-card";
+import { readArchive } from "./chat-archive";
 import { reportSaveFailure } from "./save-failure";
 
 /**
@@ -143,8 +144,20 @@ export function saveDraftAnnotations(
 		}
 		if (list.length === 0) delete record[chatId];
 		else record[chatId] = list;
-		for (const key of Object.keys(record))
-			if (!knownIds.includes(key)) delete record[key];
+		// Another tab can have saved notes on chats this tab has never seen.
+		// Check the shared archive before pruning an apparent orphan.
+		const unknown = Object.keys(record).filter(
+			(key) => !knownIds.includes(key)
+		);
+		if (unknown.length) {
+			const archive: unknown = JSON.parse(readArchive(localStorage) ?? "[]");
+			if (Array.isArray(archive)) {
+				const stored = new Set(
+					(archive as { id?: string }[]).map((row) => row?.id)
+				);
+				for (const key of unknown) if (!stored.has(key)) delete record[key];
+			}
+		}
 		localStorage.setItem(DRAFT_KEY, JSON.stringify(record));
 	} catch {
 		// Storage full or blocked: drafts stay memory-only.

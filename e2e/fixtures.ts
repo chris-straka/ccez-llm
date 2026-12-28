@@ -22,7 +22,8 @@ export const test = base.extend<{ pageErrors: string[] }>({
 			// every spec aloud, and headless Chromium on Linux has none
 			// and fails each utterance at once. The specs assume a
 			// silent accept (a reading stays "playing" until stopped).
-			await page.addInitScript(() => {
+			// A second tab in the same context needs the same audio guards.
+			await page.context().addInitScript(() => {
 				// Songs and clips play muted: WebKit has no --mute-audio,
 				// and the music specs played aloud (owner, 2026-11-04).
 				// The app sets volume, never muted, so specs see its own.

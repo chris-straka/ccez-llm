@@ -15,6 +15,7 @@ import { memoryStore } from "./settings";
 import { replyLanguageFor } from "./languages";
 import { practiceForHistory, type PracticeSelection } from "./weakSpots";
 import { reportSaveFailure } from "./save-failure";
+import { createChatSaver, readArchive } from "./chat-archive";
 import { applyToolEvent, lookupLabel, storedToolCalls } from "./web-sources";
 
 /**
@@ -147,6 +148,7 @@ export interface Chat {
  * always notify. All logic is UI-agnostic and unit-tested.
  */
 export interface ChatState {
+	readonly saveArchive: ReturnType<typeof createChatSaver>;
 	chats: Chat[];
 	activeChatId: ChatId;
 	/** Any reply streaming anywhere (kept for global readers: ticker, edit gates). */
@@ -242,10 +244,6 @@ export function setLookupLabel(
 	state.lookupLabels = next;
 }
 
-const STORAGE_KEY = "ccez-llm-chats-v1";
-/** Pre-rename key (ccez-studio era): read once, then saves move to STORAGE_KEY. */
-const LEGACY_STORAGE_KEY = "ccez-studio-chats-v1";
-
 export function newChatId(): ChatId {
 	return crypto.randomUUID() as ChatId;
 }
@@ -276,32 +274,28 @@ function browserStore(): KeyValueStore | null {
 }
 
 export function createChatState(store?: KeyValueStore): ChatState {
+	let raw: string | null = null;
+	let chats: Chat[] = [];
+	try {
+		raw = readArchive(store ?? browserStore() ?? memoryStore);
+		if (raw) chats = decodeChats(raw);
+	} catch {
+		// Unavailable or corrupt storage starts fresh.
+	}
 	const state: ChatState = {
-		chats: [],
-		activeChatId: "" as ChatId,
+		saveArchive: createChatSaver(chats, raw, decodeChats),
+		chats,
+		activeChatId: chats[0]?.id ?? ("" as ChatId),
 		sending: false,
 		sendingChatIds: [],
 		replyStartedChatIds: [],
 		fetchActiveChatIds: [],
 		lookupLabels: {}
 	};
-	loadChats(state, store ?? browserStore() ?? memoryStore);
-	if (state.chats.length === 0) {
+	if (!state.chats.length) {
 		const chat = blankChat();
 		state.chats = [chat];
 		state.activeChatId = chat.id;
-	}
-	if (!state.chats.some((c) => c.id === state.activeChatId)) {
-		// Land on the newest chat (last), as before — only the order
-		// flipped, not the destination.
-		const last = state.chats[state.chats.length - 1];
-		if (!last) {
-			const chat = blankChat();
-			state.chats = [chat];
-			state.activeChatId = chat.id;
-		} else {
-			state.activeChatId = last.id;
-		}
 	}
 	return state;
 }
@@ -1938,10 +1932,13 @@ export function trimToRecent(
 
 export function persistChats(state: ChatState, store?: KeyValueStore): void {
 	try {
-		(store ?? browserStore() ?? memoryStore).setItem(
-			STORAGE_KEY,
-			JSON.stringify(state.chats)
-		);
+		const backend = store ?? browserStore() ?? memoryStore;
+		const web =
+			!store &&
+			typeof window !== "undefined" &&
+			!window.__TAURI_INTERNALS__ &&
+			!window.__TAURI__;
+		state.saveArchive(state.chats, backend, web);
 	} catch {
 		// Storage full or unavailable — chat still works in memory,
 		// and the page warns that it won't outlive a relaunch.
@@ -1949,18 +1946,11 @@ export function persistChats(state: ChatState, store?: KeyValueStore): void {
 	}
 }
 
-function loadChats(state: ChatState, store: KeyValueStore): void {
-	let raw: string | null;
-	try {
-		raw = store.getItem(STORAGE_KEY) ?? store.getItem(LEGACY_STORAGE_KEY);
-	} catch {
-		return;
-	}
-	if (!raw) return;
-	try {
-		const parsed = JSON.parse(raw) as Array<Chat & { pins?: unknown }>;
-		if (Array.isArray(parsed)) {
-			state.chats = parsed
+function decodeChats(raw: string): Chat[] {
+	const parsed = JSON.parse(raw) as Array<Chat & { pins?: unknown }>;
+	if (Array.isArray(parsed)) {
+		return (
+			parsed
 				// One damaged chat is skipped, never the reason every
 				// chat loads empty (the next save would write that).
 				.filter(
@@ -2011,15 +2001,10 @@ function loadChats(state: ChatState, store: KeyValueStore): void {
 						c.createdAt = Date.now();
 					}
 					return c;
-				});
-			if (state.chats.length > 0) {
-				const first = state.chats[0];
-				if (first) state.activeChatId = first.id;
-			}
-		}
-	} catch {
-		// Corrupt storage starts fresh.
+				})
+		);
 	}
+	return [];
 }
 
 /** Chat-step decision: where a sidebar-closed step lands. */
