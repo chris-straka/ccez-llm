@@ -17,7 +17,7 @@ Applications. The app uses a self-signed certificate and has no Apple
 notarization. If macOS blocks the first launch, check
 [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 for the specific warning. The [web app](https://llm.ccez.uk/) and
-[local demo](../../README.md#try-the-local-demo) are available without
+[interactive demo](https://llm.ccez.uk/demo) are available without
 installing a desktop bundle.
 
 ## Using the Mac app

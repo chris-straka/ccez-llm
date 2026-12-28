@@ -7,6 +7,15 @@ The browser checks for the Tauri bridge at runtime. Cloudflare Pages
 serves the static files and runs [functions](../../functions/api/) for
 news, page fetching, and the private login provider.
 
+## Public demo
+
+The [demo](https://llm.ccez.uk/demo) is a separate [SvelteKit route](../../src/routes/demo/+page.svelte).
+It renders the app’s [word cards](../../src/lib/components/AnnAnswer.svelte)
+from the [café script](../../src/lib/demo-replies.ts). It keeps turns and
+starred words in memory and never calls a model or the practice service.
+The [browser tests](../../e2e/public-demo.e2e.ts) cover direct visits,
+navigation from the app, and isolation from stored chats and credentials.
+
 ## Build
 
 ```sh
@@ -34,7 +43,9 @@ use the [scripted demo](../../README.md#try-the-local-demo).
 
 1. Connect the repository to Pages using the SvelteKit preset.
 2. Set the build command to `bun run build:web` and the output directory to `build`.
-3. Verify that `/`, `/manifest.webmanifest`, and the `index.html` fallback load.
+3. Open `/` and `/manifest.webmanifest`, then load `/demo` directly in a
+   fresh browser. Select **voudrais** and check that its card opens.
+   A successful HTTP status alone only confirms the SPA fallback loaded.
 
 Users can [connect their own provider](../README.md#connect-a-model).
 **DeepSeek (logged in)** depends on the project’s private Cloudflare

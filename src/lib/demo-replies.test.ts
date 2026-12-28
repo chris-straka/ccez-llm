@@ -1,12 +1,9 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-import {
-	annotationAnswer,
-	buildQuickMeaningMessages
-} from "../src/lib/reading";
-import { watchGrammar } from "../src/lib/grammarHistory";
-import { WordList } from "../src/lib/wordList.svelte";
-import { demoReply } from "./demo-replies";
+import { annotationAnswer, buildQuickMeaningMessages } from "./reading";
+import { watchGrammar } from "./grammarHistory";
+import { WordList } from "./wordList.svelte";
+import { demoCard, demoReply, followUps, order } from "./demo-replies";
 
 it("opens the café demo's word card through the app's annotation flow", async () => {
 	const context = demoReply(
@@ -38,6 +35,24 @@ it("opens the café demo's word card through the app's annotation flow", async (
 	expect(demoReply([{ content: "And a croissant?" }], true)).toContain(
 		"un café et un croissant"
 	);
+});
+
+it("offers the same questions and definitions in the browser and local app", () => {
+	for (const turn of [order, ...followUps]) {
+		const answer = demoReply([{ content: turn.question }], true);
+		expect(answer).toContain(turn.french);
+	}
+	for (const word of ["voudrais", "café", "croissant", "addition"]) {
+		const card = demoCard(word);
+		expect(card?.meaning).toBeTruthy();
+		expect(demoReply([{ content: "Quote: " + word }], false)).toBe(
+			card?.meaning
+		);
+		expect(demoReply([{ content: `Highlighted: "${word}"` }], false)).toBe(
+			JSON.stringify(card)
+		);
+	}
+	expect(demoCard("un")).toBeUndefined();
 });
 
 it("keeps demo vocabulary and grammar off the shared service", async () => {

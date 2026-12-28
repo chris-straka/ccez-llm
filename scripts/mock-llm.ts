@@ -5,7 +5,7 @@
 //   bun scripts/mock-llm.ts [port]   (default 8787)
 //   bun run demo                    (web build and scripted word card)
 
-import { demoReply } from "./demo-replies";
+import { demoReply } from "../src/lib/demo-replies";
 
 const REPLY =
 	"Bonjour ! « Je voudrais un café » is the polite way to order: " +

@@ -5,34 +5,20 @@ Select a word in a reply to see how it’s formed and what it means in
 that sentence. Ask a follow-up on the word card without losing the
 message you were writing.
 
-[Demo without a key](#try-the-local-demo) · [Web app](https://llm.ccez.uk/) · [Downloads](https://github.com/chris-straka/ccez-llm/releases/latest) · [Architecture](docs/architecture.md) · [User guide](docs/README.md)
+**[Try the demo](https://llm.ccez.uk/demo)** · [Web app](https://llm.ccez.uk/) · [Downloads](https://github.com/chris-straka/ccez-llm/releases/latest) · [Architecture](docs/architecture.md) · [User guide](docs/README.md)
+
+Open the [French café conversation](https://llm.ccez.uk/demo), choose
+**voudrais** to see why it means “would like,” then ask for a croissant.
+The scripted demo runs in your browser without a download, login, or API key.
 
 <p align="center">
+  <a href="https://llm.ccez.uk/demo">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/cafe-dark.png">
     <img src="docs/images/cafe-light.png" width="680" alt="A French café conversation. The card for voudrais shows the stem voudr, the conditional ending ais, and the phrase je voudrais un café. A follow-up about a croissant is still in the composer.">
   </picture>
+  </a>
 </p>
-
-## Try the local demo
-
-With **Node.js 24** and **Bun** installed, run the web app with a scripted
-conversation. No API key, model download, or Rust toolchain is needed.
-
-```sh
-git clone https://github.com/chris-straka/ccez-llm.git
-cd ccez-llm
-bun install --frozen-lockfile
-bun run demo
-```
-
-1. Open [the demo](http://127.0.0.1:1422/) and send **How do I order a coffee politely in French?**
-2. Select **voudrais** in the reply, press **A**, then click the numbered badge to open the card.
-3. Press **Esc** to close the card and **I** to bring back the prompt. Ask **What if I’d like a croissant too?**
-4. Reload the page and click the badge again. The card is still attached to the original sentence.
-
-The [local server](scripts/mock-llm.ts) supplies two replies and one word card.
-The app handles streaming, selection, and saving the conversation. Stop it with **Ctrl+C**.
 
 ## How it works
 
@@ -58,5 +44,26 @@ The app stores chats locally and keeps the last five messages per chat
 by default. Remote providers receive the prompt and relevant context.
 Word lookups and background grammar checks can also use API credit.
 See [setup and data handling](docs/README.md#connect-a-model).
+
+## Try the local demo
+
+To try text selection, keyboard shortcuts, and saved chats with the same
+[café script](src/lib/demo-replies.ts), run the full app locally with
+**Node.js 24** and **Bun**. No API key or Rust toolchain is needed.
+
+```sh
+git clone https://github.com/chris-straka/ccez-llm.git
+cd ccez-llm
+bun install --frozen-lockfile
+bun run demo
+```
+
+1. Open [the demo](http://127.0.0.1:1422/) and send **How do I order a coffee politely in French?**
+2. Select **voudrais** in the reply, press **A**, then click the numbered badge to open the card.
+3. Press **Esc** to close the card and **I** to bring back the prompt. Ask **What if I’d like a croissant too?**
+4. Reload the page and click the badge again. The card is still attached to the original sentence.
+
+The [local server](scripts/mock-llm.ts) supplies the replies and four word cards.
+The app handles streaming, selection, and saving the conversation. Stop it with **Ctrl+C**.
 
 [Development and testing](docs/architecture.md#running-the-checks) · [CI runs](https://github.com/chris-straka/ccez-llm/actions/workflows/check.yml) · [MIT license](LICENSE)

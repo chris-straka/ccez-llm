@@ -5,6 +5,8 @@ move to the top of the thread when News or Listen opens. -->
 	import type { Snippet } from "svelte";
 	import { fade } from "svelte/transition";
 	import { music } from "$lib/music.svelte";
+	import { resolve } from "$app/paths";
+	import { tauriBackendAvailable } from "$lib/secrets";
 
 	interface Props {
 		mock: boolean;
@@ -72,6 +74,11 @@ move to the top of the thread when News or Listen opens. -->
 		<p class="mock-note"><strong>{ui("Mock provider active.")}</strong></p>
 	{/if}
 	{@render children()}
+	{#if !newsMode && !mock && import.meta.env.MODE !== "demo" && !tauriBackendAvailable()}
+		<a class="demo-link" href={resolve("/demo")} data-sveltekit-reload>
+			Try the demo without an API key
+		</a>
+	{/if}
 </div>
 
 <style>
@@ -130,6 +137,15 @@ move to the top of the thread when News or Listen opens. -->
 		user-select: none;
 		-webkit-user-select: none;
 		cursor: default;
+	}
+	.demo-link {
+		font-size: 0.9rem;
+		color: var(--muted);
+		text-underline-offset: 0.2em;
+	}
+	.demo-link:hover,
+	.demo-link:focus-visible {
+		color: var(--ink);
 	}
 	.mock-note {
 		margin: 0;
