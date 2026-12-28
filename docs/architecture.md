@@ -142,43 +142,71 @@ composer, and overlays. Each stateful controller belongs to one page
 instance. Getters let an event handler read the current chat or DOM
 element even after the user switches threads.
 
-A useful case to trace is opening a note on the second occurrence of a
-Japanese word. The editor takes focus, the browser can drop its selection,
-and the reading may still be loading. The reading controller keeps the
-message ID and occurrence for a pinned note. When the reading arrives,
-it can find the same text again. A temporary selection that has moved
-on discards the late result.
+To follow an interaction, start with the event in the table. A plain
+TypeScript module can decide what a key or gesture means from the facts
+at that instant. A Svelte controller keeps state that must survive
+several events, such as a partially typed note. The page coordinates
+actions that cross boundaries, such as filing a draft before changing chats.
 
-| Interaction                          | Where to start                                                                                                                                                                                                 | Regression test                                                            |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Select text                          | [Pointer lookup](../src/lib/word-at-point.ts), [multi-tap selection](../src/lib/tap-selection.ts) and [drag boundaries](../src/lib/message-drag.ts) resolve the range. The page preserves browser event order. | [Dragging across messages](../src/lib/message-drag.test.ts)                |
-| Tap a word                           | [Message taps](../src/lib/message-taps.ts) wait briefly for a second tap. A scroll, a new selection or a change to the tapped text can cancel the pending note.                                                | [Interrupted taps and repeated words](../src/lib/message-taps.test.ts)     |
-| Keep a selection open                | [Selection events](../src/lib/selection-events.ts) preserve the quote while the user presses a menu button or a streamed reply replaces the selected text.                                                     | [Lost highlights and touch handles](../src/lib/selection-events.test.ts)   |
-| Display pronunciation                | [Reading panels](../src/lib/reading-panels.svelte.ts) own the pending reading and text tint. [Layout](../src/lib/reading-panel-layout.ts) locates each word in the rendered message.                           | [Repeated words and delayed readings](../src/lib/reading-panels.test.ts)   |
-| Show or hide the composer            | [Prompt visibility](../src/lib/prompt-visibility.svelte.ts) tracks activity and focus. [Composer layout](../src/lib/composer-layout.ts) reserves space for the draft.                                          | [Focus and idle timers](../src/lib/prompt-visibility.test.ts)              |
-| Paste an image                       | The composer and inline editor each have their own [attachment list](../src/lib/editor-attachments.svelte.ts). A file read belongs to the draft that started it.                                               | [Tag removal and late file reads](../src/lib/editor-attachments.test.ts)   |
-| Keep the composer above the keyboard | [Keyboard viewport](../src/lib/keyboard-viewport.ts) measures the visual viewport and applies a height limit when the WebView leaves the layout at full height.                                                | [Keyboard opening and closing](../e2e/keyboard-pin.e2e.ts)                 |
-| Focus the composer on a phone        | [Mobile layout](../src/lib/mobile-layout.ts) records the thread position before focus. It restores the position only if the keyboard leaves the field fully visible.                                           | [Focus during a resize or another press](../src/lib/mobile-layout.test.ts) |
-| Keep a reading position              | [Thread scroll](../src/lib/thread-scroll.svelte.ts) restores a saved message offset or follows a reply at the bottom.                                                                                          | [Resizing, previews and streaming](../src/lib/thread-scroll.test.ts)       |
-| Jump to a quote                      | [Quote navigation](../src/lib/quote-navigation.ts) checks the space above the composer and starts the highlight once the destination is visible or scrolling settles.                                          | [Overlapping jumps](../src/lib/quote-navigation.test.ts)                   |
-| Scroll with the keyboard             | [Scroll shortcuts](../src/lib/scroll-shortcuts.ts) choose which panel receives a key. [Motion](../src/lib/scroll-motion.ts) handles taps and held keys.                                                        | [Overlays, focus and key sequences](../src/lib/scroll-shortcuts.test.ts)   |
-| Close a panel                        | [Escape](../src/lib/escape-key.ts) and [Android Back](../src/lib/androidBack.ts) choose from the same set of open panels. The page carries out the choice.                                                     | [Competing panels](../src/lib/escape-key.test.ts)                          |
-| Read a phrase aloud                  | In follow mode, the [reader session](../src/lib/reader-session.svelte.ts) ignores speech callbacks from earlier phrases.                                                                                       | [Pausing and switching phrases](../src/lib/reader-session.test.ts)         |
-| Inspect a character                  | The [inspector](../src/lib/character-inspector.svelte.ts) keeps the component history and discards stroke paths that arrive for an earlier view.                                                               | [Back navigation and held arrows](../src/lib/character-inspector.test.ts)  |
-| Open a link in the browser pane      | The [browser host](../src/lib/browser-host.svelte.ts) coordinates focus, menus and overlays with the native webview.                                                                                           | [Opening tabs and closing the page](../src/lib/browser-host.test.ts)       |
-| Drag with the middle button          | [Middle-button handling](../src/lib/middle-button.ts) distinguishes a click from a drag that folds a message or switches chats.                                                                                | [Drag and release](../src/lib/middle-button.test.ts)                       |
-| Open the chat list                   | [Drawer gestures](../src/lib/drawer-gestures.ts) distinguish a swipe from scrolling code or dragging a text selection.                                                                                         | [Swipes and empty-chat taps](../src/lib/drawer-gestures.test.ts)           |
-| Use several fingers                  | [Multi-touch handling](../src/lib/multi-touch.ts) tracks the fingers through lifts, movement and cancellation.                                                                                                 | [Pinches, holds and partial lifts](../src/lib/multi-touch.test.ts)         |
-| Remove an annotation                 | A [badge hold](../src/lib/badge-hold.ts) checks the scroll position and the note again before deleting.                                                                                                        | [Interrupted holds](../src/lib/badge-hold.test.ts)                         |
+| Interaction                          | Where to start                                                                                                                                                                                                              | Regression test                                                             |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Select text                          | [Pointer selection](../src/lib/pointer-selection.ts) coordinates click counts and [drag boundaries](../src/lib/message-drag.ts). The [selection menu](../src/lib/selection-menu.svelte.ts) handles placement and dismissal. | [Dragging and menu timing](../src/lib/selection-menu.test.ts)               |
+| Swipe or hold a message              | [Single-touch handling](../src/lib/thread-touch.ts) remembers the original row and finger. A second finger cancels the hold and hands the gesture to multi-touch.                                                           | [Interrupted holds and code scrolling](../src/lib/thread-touch.test.ts)     |
+| Tap a word                           | [Message taps](../src/lib/message-taps.ts) wait briefly for a second tap. A scroll, a new selection or a change to the tapped text can cancel the pending note.                                                             | [Interrupted taps and repeated words](../src/lib/message-taps.test.ts)      |
+| Keep a selection open                | [Selection events](../src/lib/selection-events.ts) preserve the quote while the user presses a menu button or a streamed reply replaces the selected text.                                                                  | [Lost highlights and touch handles](../src/lib/selection-events.test.ts)    |
+| Display pronunciation                | [Reading panels](../src/lib/reading-panels.svelte.ts) own the pending reading and text tint. [Layout](../src/lib/reading-panel-layout.ts) locates each word in the rendered message.                                        | [Repeated words and delayed readings](../src/lib/reading-panels.test.ts)    |
+| Show or hide the composer            | [Prompt visibility](../src/lib/prompt-visibility.svelte.ts) tracks activity and focus. [Composer layout](../src/lib/composer-layout.ts) reserves space for the draft.                                                       | [Focus and idle timers](../src/lib/prompt-visibility.test.ts)               |
+| Paste an image                       | The composer and inline editor each have their own [attachment list](../src/lib/editor-attachments.svelte.ts). A file read belongs to the draft that started it.                                                            | [Tag removal and late file reads](../src/lib/editor-attachments.test.ts)    |
+| Keep the composer above the keyboard | [Keyboard viewport](../src/lib/keyboard-viewport.ts) measures the visual viewport and applies a height limit when the WebView leaves the layout at full height.                                                             | [Keyboard opening and closing](../e2e/keyboard-pin.e2e.ts)                  |
+| Focus the composer on a phone        | [Mobile layout](../src/lib/mobile-layout.ts) records the thread position before focus. It restores the position only if the keyboard leaves the field fully visible.                                                        | [Focus during a resize or another press](../src/lib/mobile-layout.test.ts)  |
+| Keep a reading position              | [Thread scroll](../src/lib/thread-scroll.svelte.ts) restores a saved message offset or follows a reply at the bottom.                                                                                                       | [Resizing, previews and streaming](../src/lib/thread-scroll.test.ts)        |
+| Jump to a quote                      | [Quote navigation](../src/lib/quote-navigation.ts) checks the space above the composer and starts the highlight once the destination is visible or scrolling settles.                                                       | [Overlapping jumps](../src/lib/quote-navigation.test.ts)                    |
+| Filter the chat list                 | The [sidebar](../src/lib/sidebar-list.svelte.ts) keeps the keyboard cursor in the filtered rows and preserves the target of a rename.                                                                                       | [Focus, search and rename](../src/lib/sidebar-list.test.ts)                 |
+| Change type size                     | [Text sizing](../src/lib/text-sizing.ts) separates font scale from composer and message widths.                                                                                                                             | [Width and scale shortcuts](../src/lib/text-sizing.test.ts)                 |
+| Scroll with the keyboard             | [Scroll shortcuts](../src/lib/scroll-shortcuts.ts) choose which panel receives a key. [Motion](../src/lib/scroll-motion.ts) handles taps and held keys.                                                                     | [Overlays, focus and key sequences](../src/lib/scroll-shortcuts.test.ts)    |
+| Close a panel                        | [Escape](../src/lib/escape-key.ts) and [Android Back](../src/lib/androidBack.ts) choose from the same set of open panels. The page carries out the choice.                                                                  | [Competing panels](../src/lib/escape-key.test.ts)                           |
+| Right-click a word                   | [Pointer speech](../src/lib/pointer-speech.ts) checks for a foldable block, an intentional selection or a word under the pointer. A phone long press opens a menu without speech.                                           | [Selection expansion and card languages](../src/lib/pointer-speech.test.ts) |
+| Read a phrase aloud                  | In follow mode, the [reader session](../src/lib/reader-session.svelte.ts) ignores speech callbacks from earlier phrases.                                                                                                    | [Pausing and switching phrases](../src/lib/reader-session.test.ts)          |
+| Inspect a character                  | The [inspector](../src/lib/character-inspector.svelte.ts) keeps the component history and discards stroke paths that arrive for an earlier view.                                                                            | [Back navigation and held arrows](../src/lib/character-inspector.test.ts)   |
+| Open a link in the browser pane      | The [browser host](../src/lib/browser-host.svelte.ts) coordinates focus, menus and overlays with the native webview.                                                                                                        | [Opening tabs and closing the page](../src/lib/browser-host.test.ts)        |
+| Drag with the middle button          | [Middle-button handling](../src/lib/middle-button.ts) distinguishes a click from a drag that folds a message or switches chats.                                                                                             | [Drag and release](../src/lib/middle-button.test.ts)                        |
+| Open the chat list                   | [Drawer gestures](../src/lib/drawer-gestures.ts) distinguish a swipe from scrolling code or dragging a text selection.                                                                                                      | [Swipes and empty-chat taps](../src/lib/drawer-gestures.test.ts)            |
+| Use several fingers                  | [Multi-touch handling](../src/lib/multi-touch.ts) tracks the fingers through lifts, movement and cancellation.                                                                                                              | [Pinches, holds and partial lifts](../src/lib/multi-touch.test.ts)          |
+| Remove an annotation                 | A [badge hold](../src/lib/badge-hold.ts) checks the scroll position and the note again before deleting.                                                                                                                     | [Interrupted holds](../src/lib/badge-hold.test.ts)                          |
+
+### Following a note through focus changes
+
+Select the second occurrence of a Japanese word and start a note. The
+browser may clear the selection as soon as the textbox takes focus.
+The [reading panels](../src/lib/reading-panels.svelte.ts) keep the message
+ID and occurrence so a delayed reading can still find that exact word.
+
+The [note editor](../src/lib/note-editor.svelte.ts) keeps a typed question
+open when scrolling hides the phone keyboard. A tap elsewhere saves it.
+On desktop, Enter files the note and returns focus to the composer. A
+short guard prevents that same Enter from sending the chat draft. A fresh
+pointer press ends the guard immediately.
+
+The [editor tests](../src/lib/note-editor.test.ts) cover these transitions,
+including opening a second note while the first fades. The
+[browser tests](../e2e/annotation-repeats.e2e.ts) verify the highlight
+against the rendered text.
 
 ### How a shortcut reaches the right target
 
 Pressing **A** during a listening drill can reveal a clip, annotate selected text
 or just type a letter. Three steps decide who gets the key.
 
-1. [Keyboard capture](../src/lib/shortcut-keys.svelte.ts) checks for browser pane shortcuts first and leaves text composition to the input method. The page checks open language menus and the reader next.
+1. [Keyboard capture](../src/lib/shortcut-keys.svelte.ts) checks for browser pane shortcuts first and leaves text composition to the input method. The [language menu](../src/lib/language-menu.svelte.ts) and reader get the next opportunity to handle the key.
 2. [Listening shortcuts](../src/lib/listen-shortcuts.ts) pass focus, hover and selection to the [drill rules](../src/lib/listen.ts). A hovered clip can show its transcript. Selected text takes priority over that clip, and a focused composer keeps the letter.
 3. [Message shortcuts](../src/lib/message-shortcuts.ts) prefer the selected range. Without a selection, the annotation shortcut can look up the word under the pointer. The [annotation controller](../src/lib/annotate-mode.svelte.ts) opens or files the note.
+
+The order is visible in `onKey` in the [chat page](../src/routes/+page.svelte).
+[Prompt shortcuts](../src/lib/prompt-shortcuts.ts) keep text entry in the
+focused field. [Chat commands](../src/lib/chat-commands.ts) distinguish
+leaving the browser default intact from consuming a key. For example,
+the [command tests](../src/lib/chat-commands.test.ts) check that a delete
+shortcut targets the right item.
 
 The [drill tests](../src/lib/listen.test.ts) cover competing actions. The
 [browser tests](../e2e/listen.e2e.ts) exercise the same keys in a running drill.
@@ -194,6 +222,26 @@ Ordering matters on startup too. [External input](../src/lib/external-input.ts)
 registers the Android share listener before asking the shell to forward a
 waiting selection. The [lifecycle tests](../src/lib/shell-events.test.ts)
 close the page during registration and check that the selection stays queued.
+
+A [background update](../src/lib/background-updates.ts) can finish after
+its window closes. The [update tests](../src/lib/background-updates.test.ts)
+cover late downloads and check that a restart waits while a draft or a
+reply is in progress.
+
+### From pixels to editable text
+
+[Image input](../src/lib/image-input.svelte.ts) sends attachments and
+screen captures through the same [recognizer](../src/lib/image-recognition.ts).
+It tries the native engine when the language is supported. If a second
+pass fails, the first result remains available.
+
+An attachment inserts text at the cursor. A screen capture files text
+directly into the thread without asking the chat model for a reply.
+[Low-confidence captures](../src/lib/image-input.test.ts) wait for the
+user to review the text first. With Game line enabled, a separate
+[overlay session](../src/lib/game-line-session.ts) translates the latest
+line. Its [concurrency tests](../src/lib/game-line-session.test.ts) finish
+two translations and two annotation requests in reverse order.
 
 ### Following a hands-free turn
 
@@ -214,6 +262,7 @@ The [search tests](../src/lib/search-palette.test.ts) complete requests out of o
 | Data                 | Where it goes                                                                                                                                                                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chats and notes      | [Chat history](../src/lib/chat.ts) and [annotations](../src/lib/annotation-drafts-store.ts) use local storage. A [search index](../src/lib/chatSearchStore.ts) uses IndexedDB and a worker when available.                                                |
+| Settings             | [Settings persistence](../src/lib/settings-persistence.svelte.ts) waits for credential loading and flushes on page hide. The [save tests](../src/lib/settings-persistence.test.ts) cover redacted file copies and temporary offline provider changes.     |
 | Provider credentials | [Native releases](../src-tauri/src/lib.rs) use Keychain, Windows Credential Manager, Linux Secret Service, or Android Keystore. Desktop debug builds can cache credentials in a gitignored file.                                                          |
 | Browser credentials  | [Web storage](../src/lib/secrets.ts) normally encrypts keys with Web Crypto and stores the encryption key in IndexedDB. If encryption or durable key storage fails, the fallback can retain plaintext.                                                    |
 | Model requests       | The selected endpoint receives the request context. The hosted login option uses a [Pages function](../functions/api/ai/deepseek/[[path]].ts) with a server-side key. The [provider registry](../src/lib/providers/registry.ts) defines the other routes. |

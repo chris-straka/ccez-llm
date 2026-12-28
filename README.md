@@ -26,12 +26,13 @@ The web app and the macOS, Windows, Linux, and Android builds share a
 **Svelte 5, SvelteKit, and TypeScript** interface. **Tauri 2 and Rust**
 connect it to native speech, text recognition, and background services.
 
-| Design question                                  | Implementation                                                                                                                         |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| What if the user switches chats mid-reply?       | [Track each stream by chat and message ID](docs/architecture.md#following-a-reply) and recover Android replies from disk.              |
-| Which meaning fits a word with several readings? | [Combine dictionary entries with sentence context](docs/architecture.md#looking-up-a-word) and withhold ambiguous previews.            |
-| When should a correction count toward practice?  | [Match the proposed edit to its clause](docs/design/grammar-practice.md) and track examples separately from the learner’s own writing. |
-| How does the interface adapt to the reader?      | [Load one of 51 translations](src/lib/ui.svelte.ts) as chats change and [test layouts at 2,000% text size](e2e/giant-text.e2e.ts).     |
+| Design question                                  | Implementation                                                                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| What if the user switches chats mid-reply?       | [Track each stream by chat and message ID](docs/architecture.md#following-a-reply) and recover Android replies from disk.                                    |
+| Which meaning fits a word with several readings? | [Combine dictionary entries with sentence context](docs/architecture.md#looking-up-a-word) and withhold ambiguous previews.                                  |
+| How does a note survive a change of focus?       | [Keep the question anchored to the selected word](docs/architecture.md#following-a-note-through-focus-changes) while a reading loads or the keyboard closes. |
+| When should a correction count toward practice?  | [Match the proposed edit to its clause](docs/design/grammar-practice.md) and track examples separately from the learner’s own writing.                       |
+| How does the interface adapt to the reader?      | [Load one of 51 translations](src/lib/ui.svelte.ts) as chats change and [test layouts at 2,000% text size](e2e/giant-text.e2e.ts).                           |
 
 ## Testing
 
