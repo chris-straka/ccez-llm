@@ -42,3 +42,17 @@ test("long lists scroll inside the sheet", async ({ page }) => {
 	expect(overflowing).toBe(true);
 	await expect(menu.locator('button[role="menuitem"]')).toHaveCount(15);
 });
+
+test("choosing a question closes the sheet and updates the current waypoint", async ({
+	page
+}) => {
+	const trigger = page.locator(".wp-jump");
+	await trigger.tap();
+	await expect(trigger).toHaveAttribute("aria-expanded", "true");
+	const first = page.locator('.wp-menu [role="menuitem"]').first();
+	await first.tap();
+	await expect(trigger).toHaveAttribute("aria-expanded", "false");
+	await expect(page.locator(".wp-menu")).toBeHidden();
+	await expect(page.locator("#msg-0")).toBeInViewport();
+	await expect(first).toHaveAttribute("aria-current", "true");
+});

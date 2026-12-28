@@ -1,49 +1,50 @@
-<!-- Waypoint jump menu: a hamburger floating at the viewport's
-middle-right, revealing the message list on hover, focus, or pinned
-click (touch uses the composer's jump trigger opening a bottom
-sheet instead). The page owns the open flag (shared with the
-composer trigger and keyboard nav), the wrap node (keyboard nav and
-nearness read it), the points, and jump; this component owns the
-nav markup and its surfaces. -->
+<!-- The desktop rail and touch sheet share a pinned state. Hover and
+keyboard focus can also reveal the rail without pinning it. -->
 <script lang="ts">
-	import { ui } from "$lib/ui.svelte";
-	import ActionIcon from "./ActionIcon.svelte";
 	import { fade } from "svelte/transition";
-	import { waypointLabel, type ChatMsg } from "$lib/chat";
-
-	/** Page-owned waypoint behaviors. */
-	export interface WaypointsActions {
-		toggle: () => void;
-		close: () => void;
-		jump: (index: number, event: MouseEvent) => void;
-	}
+	import { ui } from "$lib/ui.svelte";
+	import { waypointLabel } from "$lib/chat";
+	import { showMiddleWaypoint, watchWaypointHover } from "$lib/waypoint-hover";
+	import type { WaypointMenu } from "$lib/waypoint-menu.svelte";
+	import ActionIcon from "./ActionIcon.svelte";
 
 	interface Props {
-		points: number[];
-		messages: ChatMsg[];
-		pos: number;
+		menu: WaypointMenu;
 		settingsOpen: boolean;
 		previewing: boolean;
-		/** Open flag (shared with the composer trigger). */
-		open?: boolean;
-		/** Wrap node (page keyboard nav and nearness read it). */
-		wrapEl?: HTMLElement | undefined;
-		actions: WaypointsActions;
 	}
 
-	let {
-		points,
-		messages,
-		pos,
-		settingsOpen,
-		previewing,
-		open = $bindable(false),
-		wrapEl = $bindable(),
-		actions
-	}: Props = $props();
-
-	/** Touch pull-down start (sheet swipe-to-close, this gesture only). */
+	let { menu, settingsOpen, previewing }: Props = $props();
+	let list: HTMLElement | undefined = $state();
+	const open = $derived(menu.open);
+	const points = $derived(menu.points);
 	let touchY: number | null = null;
+
+	$effect(() => {
+		if (settingsOpen) menu.close();
+	});
+
+	$effect(() => {
+		if (!open) return;
+		if (list) showMiddleWaypoint(list, "pin");
+		function outside(event: PointerEvent) {
+			if (
+				!(event.target instanceof Element) ||
+				!event.target.closest(".wp-wrap")
+			)
+				menu.close();
+		}
+		window.addEventListener("pointerdown", outside);
+		return () => window.removeEventListener("pointerdown", outside);
+	});
+
+	function jump(index: number, event: MouseEvent) {
+		menu.jump(index);
+		// Keyboard activation keeps the item focused for Tab. A mouse
+		// click releases it so moving outside can hide the menu.
+		if (event.detail > 0 && event.currentTarget instanceof HTMLElement)
+			event.currentTarget.blur();
+	}
 </script>
 
 {#if points.length > 3 && !settingsOpen && !previewing}
@@ -57,29 +58,19 @@ nav markup and its surfaces. -->
 				tabindex={-1}
 				aria-label={ui("Close message list")}
 				transition:fade={{ duration: 150 }}
-				onclick={actions.close}
+				onclick={menu.close}
 			></button>
 		{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
 			class="wp-wrap"
 			class:open
-			bind:this={wrapEl}
+			{@attach watchWaypointHover}
 			onkeydown={(e) => {
-				if (e.key === "Escape") actions.close();
+				if (e.key === "Escape") menu.close();
 			}}
 			onmouseleave={() => {
-				// Hovering outside closes the menu after a jump.
-				// Focus on a menu *item* keeps it (tabbing users
-				// don't lose their place to a mouse jiggle), but
-				// focus lingering on the toggle after a mouse click
-				// must not pin it open.
-				const menu = wrapEl?.querySelector(".wp-menu");
-				const deep =
-					menu != null &&
-					document.activeElement instanceof Element &&
-					menu.contains(document.activeElement);
-				if (open && !deep) actions.close();
+				if (open && !list?.contains(document.activeElement)) menu.close();
 			}}
 		>
 			<button
@@ -90,7 +81,7 @@ nav markup and its surfaces. -->
 				aria-label={ui("Jump to a message")}
 				aria-haspopup="true"
 				aria-expanded={open}
-				onclick={actions.toggle}
+				onclick={menu.toggle}
 			>
 				{#each points as index (index)}
 					<span class="wp-tick" aria-hidden="true"></span>
@@ -98,6 +89,7 @@ nav markup and its surfaces. -->
 			</button>
 			<div
 				class="wp-menu"
+				bind:this={list}
 				role="menu"
 				tabindex={-1}
 				aria-label={ui("Waypoints")}
@@ -108,13 +100,13 @@ nav markup and its surfaces. -->
 					touchY = null;
 					const end = e.changedTouches[0]?.clientY;
 					if (start == null || end == null) return;
-					const menu = e.currentTarget;
+					const sheet = e.currentTarget;
 					if (
-						menu instanceof HTMLElement &&
-						menu.scrollTop <= 0 &&
+						sheet instanceof HTMLElement &&
+						sheet.scrollTop <= 0 &&
 						end - start > 56
 					)
-						actions.close();
+						menu.close();
 				}}
 			>
 				<div class="wp-sheet-head">
@@ -122,17 +114,17 @@ nav markup and its surfaces. -->
 					<button
 						type="button"
 						aria-label={ui("Close message list")}
-						onclick={actions.close}><ActionIcon kind="close" /></button
+						onclick={menu.close}><ActionIcon kind="close" /></button
 					>
 				</div>
 				{#each points as index, n (index)}
-					{@const target = messages[index]}
+					{@const target = menu.messages[index]}
 					<button
 						type="button"
 						role="menuitem"
-						aria-current={n === pos - 1}
+						aria-current={n === menu.position - 1}
 						title={waypointLabel(target?.content ?? "", 200)}
-						onclick={(e) => actions.jump(index, e)}
+						onclick={(e) => jump(index, e)}
 					>
 						<span
 							class="wp-dot"

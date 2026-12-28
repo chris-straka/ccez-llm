@@ -110,9 +110,6 @@
 		dismissFailedAssistant,
 		truncateToMessage,
 		editMessageContent,
-		waypoints,
-		waypointIndexAt,
-		waypointOffsets,
 		fileAssistantMessage,
 		setPasteFold,
 		isSending,
@@ -180,6 +177,7 @@
 	import { createTextareaEditor } from "$lib/textarea-editor";
 	import { errorMessage } from "$lib/errors";
 	import { createThreadCursor } from "$lib/thread-cursor.svelte";
+	import { createWaypointMenu } from "$lib/waypoint-menu.svelte";
 	import {
 		hydrateSecrets,
 		migrateLegacySecret,
@@ -470,7 +468,7 @@
 				};
 			}
 		}
-		threadScroll.onScroll(updateWpPos);
+		threadScroll.onScroll(waypointMenu.refresh);
 	}
 	const cursor = createThreadCursor({
 		get box() {
@@ -748,131 +746,17 @@
 	/** Pill node for the composer's pillEl bind (the staged pill is
 	 * gone — pin-only now — but the bind stays for focus geometry). */
 	let annPill: HTMLButtonElement | null = $state(null);
-	/** Waypoint menu pinned open (hover/focus reveal it without pinning). */
-	let wpOpen = $state(false);
-	let wpWrap: HTMLElement | undefined = $state();
-	/** 1-based position of the nearest waypoint at/above the viewport top
-	(feeds the touch pill and the sheet's current-item highlight). */
-	let wpPos = $state(1);
-	function updateWpPos(): void {
-		const box = scrollBox;
-		if (!box || points.length === 0) {
-			wpPos = 1;
-			return;
-		}
-		// Offsets in message order (trimmed rows count as passed);
-		// the position math lives in chat (pure, tested).
-		const offsets = waypointOffsets(
-			points,
-			trimPointIndex(activeChat(chatState)),
-			(p) => box.querySelector<HTMLElement>(`#msg-${p}`)?.offsetTop ?? null
-		);
-		wpPos = waypointIndexAt(offsets, box.scrollTop);
-	}
-	/** Pinned menu dismisses on outside press: the trigger hides while
-	the panel is up, so there is nothing left to toggle it shut. */
-	$effect(() => {
-		if (!wpOpen) return;
-		const onDown = (e: PointerEvent) => {
-			if (!(e.target instanceof Element) || !e.target.closest(".wp-wrap")) {
-				wpOpen = false;
-			}
-		};
-		window.addEventListener("pointerdown", onDown);
-		return () => window.removeEventListener("pointerdown", onDown);
+	const waypointMenu = createWaypointMenu(chatState, {
+		get box() {
+			return scrollBox;
+		},
+		get previewing() {
+			return previewing;
+		},
+		jump: (index) => cursor.move({ index, pulse: true }),
+		tap: buzzTap
 	});
-	// The settings panel owns the pointer while open: unmounting the
-	// rail above drops hover, and this closes a pinned menu with it.
-	$effect(() => {
-		if (settingsOpen) wpOpen = false;
-	});
-	// The menu opens at the middle option, not the top: it scrolls
-	// into view without stealing focus (keyboard users tab in from
-	// the top as before; a focus move would also pin the menu
-	// against hover-outside dismissal).
-	$effect(() => {
-		if (!wpOpen) return;
-		void tick().then(() => {
-			if (!wpOpen) return;
-			const items = wpWrap?.querySelectorAll(
-				'.wp-menu button[role="menuitem"]'
-			);
-			const mid = items?.item(Math.floor(((items.length ?? 1) - 1) / 2));
-			if (!(mid instanceof HTMLElement)) return;
-			mid.scrollIntoView({ block: "nearest" });
-		});
-	});
-	// The pill's position tracks the chat itself (new messages, chat
-	// switches), not just scrolls: the synchronous reads subscribe the
-	// effect, and the DOM re-read settles after paint, when article
-	// boxes are final.
-	$effect(() => {
-		const total = points.length + viewChat.messages.length;
-		requestAnimationFrame(() => {
-			if (total === 0) wpPos = 1;
-			else updateWpPos();
-		});
-	});
-	/**
-	 * Ticks stay invisible until the pointer comes near the stack (64px):
-	 * cheap window mousemove, rAF-throttled, class toggled outside
-	 * reactivity so chat never re-renders for pointer travel.
-	 */
-	$effect(() => {
-		const el = wpWrap;
-		if (!el || typeof window.matchMedia !== "function") return;
-		if (window.matchMedia("(hover: none)").matches) return;
-		const R = 64;
-		let raf = 0;
-		let near = false;
-		const set = (v: boolean) => {
-			if (v === near) return;
-			near = v;
-			el.classList.toggle("wp-near", v);
-		};
-		const onMove = (e: MouseEvent) => {
-			if (raf) return;
-			const x = e.clientX;
-			const y = e.clientY;
-			raf = window.requestAnimationFrame(() => {
-				raf = 0;
-				const r = el.getBoundingClientRect();
-				set(
-					x >= r.left - R &&
-						x <= r.right + R &&
-						y >= r.top - R &&
-						y <= r.bottom + R
-				);
-			});
-		};
-		const onLeave = () => {
-			if (raf) {
-				window.cancelAnimationFrame(raf);
-				raf = 0;
-			}
-			set(false);
-		};
-		// Hover-reveal also opens mid-list (the pinned-open effect only
-		// covers wpOpen): a fresh hover lands on the middle option, while
-		// a user-placed scroll and keyboard browsing are left alone.
-		const midOnEnter = () => {
-			const menuEl = el.querySelector(".wp-menu");
-			if (!(menuEl instanceof HTMLElement) || menuEl.scrollTop > 0) return;
-			if (menuEl.contains(document.activeElement)) return;
-			const items = menuEl.querySelectorAll('button[role="menuitem"]');
-			const mid = items.item(Math.floor((items.length - 1) / 2));
-			if (mid instanceof HTMLElement) mid.scrollIntoView({ block: "nearest" });
-		};
-		el.addEventListener("mouseenter", midOnEnter);
-		window.addEventListener("mousemove", onMove, { passive: true });
-		document.documentElement.addEventListener("mouseleave", onLeave);
-		return () => {
-			el.removeEventListener("mouseenter", midOnEnter);
-			window.removeEventListener("mousemove", onMove);
-			document.documentElement.removeEventListener("mouseleave", onLeave);
-			if (raf) window.cancelAnimationFrame(raf);
-		};
-	});
+	$effect(waypointMenu.watchPosition);
 	const sidebarList = createSidebarList(chatState, {
 		get open() {
 			return !settings.sidebarCollapsed;
@@ -2558,7 +2442,6 @@
 			!listenMode.open
 	);
 	const previewing = $derived(previewChat !== null);
-	const points = $derived(waypoints(chatState));
 	const sourcesWanted = $derived(
 		sourcesAsked(
 			chat.messages.filter((m) => m.role === "user").map((m) => m.content)
@@ -5812,36 +5695,7 @@
 			/>
 		{/if}
 
-		<Waypoints
-			{points}
-			messages={chat.messages}
-			pos={wpPos}
-			{settingsOpen}
-			{previewing}
-			bind:open={wpOpen}
-			bind:wrapEl={wpWrap}
-			actions={{
-				toggle: () => {
-					wpOpen = !wpOpen;
-					buzzTap();
-				},
-				close: () => {
-					wpOpen = false;
-				},
-				jump: (index: number, event: MouseEvent) => {
-					cursor.move({ index, pulse: true });
-					wpOpen = false;
-					buzzTap();
-					// Mouse jumps release focus so hover-outside can
-					// close: focus pinned on the item would hold the
-					// menu open under a stationary pointer. Keyboard
-					// (detail 0) keeps focus and the pin, so tabbing
-					// users don't lose their place.
-					if (event.detail > 0 && event.currentTarget instanceof HTMLElement)
-						event.currentTarget.blur();
-				}
-			}}
-		/>
+		<Waypoints menu={waypointMenu} {settingsOpen} {previewing} />
 
 		<ThreadView
 			messages={viewChat.messages}
@@ -6067,8 +5921,8 @@
 			{canSubmit}
 			hasAnnEdit={promptAnnEdit !== null}
 			banner={notices.banner.message}
-			waypointCount={points.length}
-			{wpOpen}
+			waypointCount={waypointMenu.points.length}
+			wpOpen={waypointMenu.open}
 			bind:promptEl
 			bind:sendBtnEl
 			actions={{
@@ -6083,10 +5937,7 @@
 				converse: conversation.toggle,
 				captureToggle: images.toggleMenu,
 				captureAction: images.choose,
-				wpToggle: () => {
-					wpOpen = !wpOpen;
-					buzzTap();
-				},
+				wpToggle: waypointMenu.toggle,
 				correctionToggle: () => toggleCorrection(),
 				submit: (alt: boolean) => {
 					if (sendHoldSwallowClick) {
