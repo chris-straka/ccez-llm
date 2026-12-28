@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createImageInput } from "$lib/image-input.svelte";
 	import { createSettingsPersistence } from "$lib/settings-persistence.svelte";
 	import { watchBackgroundUpdates } from "$lib/background-updates";
 	import { createNoteEditor } from "$lib/note-editor.svelte";
@@ -436,30 +437,6 @@
 		setStudyBadge,
 		vibrateTick
 	} from "$lib/studyMedia";
-	import {
-		recognizeImageText,
-		recognizeFallbackText,
-		detectFallbackScript,
-		ocrFallbackLangs,
-		ocrLangsKey,
-		keepBestRecognition,
-		ocrRetryHint,
-		visionSupports,
-		OCR_RETRY_BELOW,
-		friendlyOcrError,
-		friendlyFallbackError,
-		ocrSupported
-	} from "$lib/nativeOcr";
-	import {
-		captureSourceFor,
-		capturePixels,
-		friendlyCaptureError,
-		isScreenRecordingDenial,
-		openScreenRecordingSettings,
-		shouldStageCapture,
-		captureSupported,
-		type CaptureOneShot
-	} from "$lib/nativeCapture";
 	import CaptureOverlay from "$lib/components/CaptureOverlay.svelte";
 	import BrowserPaneView from "$lib/components/BrowserPane.svelte";
 	import { BrowserPane } from "$lib/browser-pane.svelte";
@@ -468,9 +445,6 @@
 	import { joinExternalDraft } from "$lib/externalText";
 	import {
 		listenDeepLinks,
-		watchCaptureShortcuts,
-		openAreaPicker,
-		showMainWindow,
 		isSummonHotkey,
 		studySheetMarkdown,
 		sheetTitle,
@@ -2943,139 +2917,39 @@
 		event.preventDefault();
 	}
 
-	/**
-	 * On-device OCR for one attached image (macOS Vision bridge): the
-	 * recognized text is inserted into the composer as selectable text,
-	 * so it flows into the existing pinyin/furigana pipeline when sent.
-	 * Outside the Mac shell the bridge rejects and the friendly error
-	 * lands in the notice queue's inline slot — never a throw into UI teardown.
-	 */
-	let ocrBusyId: string | null = $state(null);
-	/** Sticky toast while text recognition runs: the first run on a
-	machine installs the recognizer (seconds, once), and a silent wait
-	read as a frozen app. The outcome toast supersedes it; a miss or
-	failure clears it. Past a few seconds the copy says why. */
-	let ocrToastSeq: number | null = null;
-	function showOcrProgress(): void {
-		const seq = showNotice(notices, "toast", "Recognizing text…");
-		toastAction = null;
-		ocrToastSeq = seq;
-		setTimeout(() => {
-			if (ocrToastSeq !== seq || notices.toast.seq !== seq) return;
-			ocrToastSeq = showNotice(
-				notices,
-				"toast",
-				"Still recognizing — the first run sets up the recognizer"
-			);
-		}, 4000);
-	}
-	function clearOcrProgress(): void {
-		if (ocrToastSeq !== null && notices.toast.seq === ocrToastSeq)
-			clearNotice(notices, "toast");
-		ocrToastSeq = null;
-	}
-
-	async function recognizeAttachment(att: Attachment): Promise<void> {
-		if (ocrBusyId !== null || att.kind !== "image" || !att.dataUrl) return;
-		// Native first (macOS Vision, Windows WinRT, Linux system
-		// Tesseract); anywhere else the WASM fallback runs in-client
-		// (one download, cached offline after).
-		const native = await ocrSupported();
-		// Vision ships no model for some scripts (Devanagari, Hebrew,
-		// Greek, … — probe-verified on-device): those skip the doomed
-		// native pass and read through the WASM fallback's matching
-		// traineddata instead of English-shaped fragments.
-		const fallbackLangs =
-			!native || !visionSupports(activeReplyCode)
-				? ocrFallbackLangs(activeReplyCode)
-				: null;
-		ocrBusyId = att.id;
-		clearNotice(notices, "inline");
-		showOcrProgress();
-		try {
-			// No language hint: the backend's learner default covers
-			// English + CJK scripts. Passing the Latin TTS fallback
-			// here restricted Vision to English, so Chinese paragraphs
-			// missed entirely and surfaced as red errors. The WASM
-			// fallback takes the reply's traineddata instead.
-			let result = fallbackLangs
-				? await recognizeFallbackText(att.dataUrl, fallbackLangs)
-				: await recognizeImageText(att.dataUrl, null);
-			// A weak native pass may be the wrong script (Cyrillic under
-			// the CJK-led default comes back as fragments): one
-			// reply-led retry, keep the better pass. Retry errors
-			// never sink the first observation.
-			if (!fallbackLangs && result.confidence < OCR_RETRY_BELOW) {
-				try {
-					const retry = await recognizeImageText(
-						att.dataUrl,
-						ocrRetryHint(activeReplyCode)
+	const images = createImageInput({
+		get settings() {
+			return settings;
+		},
+		get language() {
+			return activeReplyCode;
+		},
+		get editor() {
+			return editor;
+		},
+		attachments: attachmentFeedback,
+		toast: flashToast,
+		error: flashErrorToast,
+		file: fileCaptureAsAssistant,
+		persist: persistSettings,
+		progress() {
+			// A newer toast owns the slot, even if this read finishes later.
+			let seq = showNotice(notices, "toast", "Recognizing text…");
+			toastAction = null;
+			const slow = setTimeout(() => {
+				if (notices.toast.seq === seq)
+					seq = showNotice(
+						notices,
+						"toast",
+						"Still recognizing — the first run sets up the recognizer"
 					);
-					result = keepBestRecognition(result, retry);
-				} catch {
-					// First pass stands.
-				}
-			}
-			// A weak fallback pass is usually the wrong script: the
-			// reply language picks the models, not the image, so an
-			// English-led pass on a Japanese paragraph scores low.
-			// Detect the image's own script and retry once with its
-			// traineddata; detection can never sink the first pass.
-			if (fallbackLangs && result.confidence < OCR_RETRY_BELOW) {
-				try {
-					const detected = await detectFallbackScript(att.dataUrl);
-					const retryLangs = detected?.langs;
-					if (
-						retryLangs &&
-						ocrLangsKey(retryLangs) !== ocrLangsKey(fallbackLangs)
-					) {
-						const retry = await recognizeFallbackText(att.dataUrl, retryLangs);
-						result = keepBestRecognition(result, retry);
-					}
-				} catch {
-					// First pass stands.
-				}
-			}
-			const text = result.text.trim();
-			if (!text) {
-				// A miss is routine feedback (wrong crop, handwriting),
-				// not a composer-blocking fault: toast, never the inline
-				// slot, so nothing red lingers over the next draft.
-				flashErrorToast("No text found in this image.");
-			} else {
-				// Same-line landing like the image tag: trailing space,
-				// never a newline — the caret stays beside the text so
-				// the next keystroke continues it instead of opening a
-				// fresh line below.
-				editor?.insertText(`${text} `);
-				flashToast("Recognized text inserted");
-			}
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			failAttach(
-				fallbackLangs
-					? friendlyFallbackError(message)
-					: friendlyOcrError(message)
-			);
-		} finally {
-			clearOcrProgress();
-			ocrBusyId = null;
+			}, 4000);
+			return () => {
+				clearTimeout(slow);
+				if (notices.toast.seq === seq) clearNotice(notices, "toast");
+			};
 		}
-	}
-
-	/** Source menu toggle (composer capture button): three static
-	 * actions, no listing — the OS picker runs after the pick. */
-	function toggleCaptureMenu(): void {
-		if (!settings.captureEnabled) return;
-		captureMenu = { open: !captureMenu.open };
-	}
-	/** Source-menu action: one-shot off the picked source (the
-	 * global chord keeps its own saved source). An interactive
-	 * cancel (Esc/right-click in the OS picker) stays silent. */
-	function runCaptureAction(source: CaptureOneShot): void {
-		captureMenu = { open: false };
-		void runCaptureFlow(source);
-	}
+	});
 	/** File a capture as an assistant message: no model call, no
 	 * send — the read lands in the thread ready to annotate and
 	 * question. Follows the send path's scroll contract (snapshot
@@ -3203,163 +3077,6 @@
 		);
 		flashToast("Filed to Game chat.");
 	}
-	/** Overlay confirm: the checked text files as an assistant
-	 * message (never a model call). */
-	function confirmCaptureStaged(text: string): void {
-		const staged = captureStaged;
-		captureStaged = null;
-		if (!staged || text.trim().length === 0) return;
-		fileCaptureAsAssistant(text);
-	}
-	/** Overlay dismiss: back to the composer, caret ready. */
-	function dismissCaptureStaged(): void {
-		captureStaged = null;
-		editor?.focus();
-	}
-	/** Re-entrant guard: the chord can double-fire (repeat, both
-	 * chords at once) — one capture at a time. Plain let, no UI
-	 * binds it. */
-	let captureBusy = false;
-	/** Window capture available (backend probe, cached on success):
-	the composer button rides it plus the settings kill-switch. */
-	let canCapture = $state(false);
-	/** Source-menu state (closed by default; opened by the composer
-	button). */
-	let captureMenu = $state<{ open: boolean }>({ open: false });
-	/** Low-confidence read awaiting a check (overlay card owns it;
-	null sends straight through). */
-	let captureStaged = $state<{ text: string; confidence: number } | null>(null);
-	/** Capture-any-window OCR: screenshot the source, recognize it
-	 * like an attachment, and file the read as an assistant message
-	 * — no model call, no send, ready to annotate and question. A
-	 * one-shot runs the composer's picked action (fullscreen or the
-	 * OS window/area picker); without one the saved square wins
-	 * silently behind the game, else the window comes forward and
-	 * the flow screenshots the saved source (or the frontmost
-	 * window) for the global chord. Weak reads stage in the overlay
-	 * card for a check; misses and backend failures toast, never
-	 * throw — except an interactive cancel (Esc/right-click), which
-	 * stays silent. The settings checkbox gates both chords.
-	 */
-	/** Open the screen-capture privacy row (macOS System Settings →
-	Privacy & Security → Screen Recording): the denial toast's tap
-	action. The command declines off-macOS, so the fallback prints
-	the in-pane path the deep link can't open. */
-	async function openCaptureSettings(): Promise<void> {
-		if (!tauriBackendAvailable()) return;
-		try {
-			await openScreenRecordingSettings();
-			// The deep link gives no landing confirmation and
-			// sub-anchors can be swallowed: always print the
-			// in-pane row alongside (voice-settings convention).
-			flashToast(
-				"Screen Recording row: Privacy & Security → Screen Recording."
-			);
-		} catch {
-			flashToast(
-				"Screen Recording lives in System Settings → Privacy & Security."
-			);
-		}
-	}
-	/** Set-area overlay (global ⇧⌘U or the in-app chord): opens the
-	 * plain transparent overlay on the desktop Space — no photo,
-	 * no capture flash, no focus yank. The square is global screen
-	 * points with no window affinity, so drawing it on the
-	 * desktop is enough wherever the game shares the resolution; a
-	 * mismatch toasts truthfully instead of blaming permissions.
-	 * The settings checkbox gates both chords.
-	 */
-	async function openAreaOverlay(): Promise<void> {
-		if (!tauriBackendAvailable()) {
-			flashErrorToast("Area picking needs the desktop app.");
-			return;
-		}
-		if (!settings.captureEnabled) return;
-		const opened = await openAreaPicker();
-		if (!opened) flashErrorToast("Area picking needs the desktop app.");
-	}
-	async function runCaptureFlow(oneShot?: CaptureOneShot): Promise<void> {
-		if (captureBusy || !settings.captureEnabled) return;
-		captureBusy = true;
-		try {
-			let pixels: string | null;
-			try {
-				const source = captureSourceFor(oneShot, settings.captureArea, {
-					windowId: null,
-					savedWindowId: settings.captureSourceId,
-					fullscreen: settings.captureFullscreen
-				});
-				// No saved square: the chord path needs the window
-				// visible (legacy show-first); the square path stays
-				// silent behind the game.
-				if (source.kind === "window" && !oneShot) await showMainWindow();
-				pixels = await capturePixels(source);
-				// The OS picker died silent: Esc or right-click.
-				if (pixels === null) return;
-			} catch (error) {
-				const raw = error instanceof Error ? error.message : String(error);
-				// A denial tap opens the privacy row; every other
-				// failure keeps the copy-on-tap error toast.
-				if (isScreenRecordingDenial(raw))
-					flashErrorToast(
-						friendlyCaptureError(raw),
-						() => void openCaptureSettings()
-					);
-				else flashErrorToast(friendlyCaptureError(raw));
-				return;
-			}
-			const dataUrl = `data:image/png;base64,${pixels}`;
-			// Same routing as attachments: native first, WASM
-			// fallback where Vision has no model, one reply-led
-			// retry under the floor, keep the better pass.
-			const native = await ocrSupported();
-			const fallbackLangs =
-				!native || !visionSupports(activeReplyCode)
-					? ocrFallbackLangs(activeReplyCode)
-					: null;
-			showOcrProgress();
-			try {
-				let result = fallbackLangs
-					? await recognizeFallbackText(dataUrl, fallbackLangs)
-					: await recognizeImageText(dataUrl, null);
-				if (!fallbackLangs && result.confidence < OCR_RETRY_BELOW) {
-					try {
-						const retry = await recognizeImageText(
-							dataUrl,
-							ocrRetryHint(activeReplyCode)
-						);
-						result = keepBestRecognition(result, retry);
-					} catch {
-						// First pass stands.
-					}
-				}
-				const text = result.text.trim();
-				if (!text) {
-					flashErrorToast("No text found in this capture.");
-					return;
-				}
-				if (shouldStageCapture(text, result.confidence)) {
-					// The overlay card owns the check (autofocused
-					// input; Enter files, Esc dismisses + refocuses).
-					captureStaged = { text, confidence: result.confidence };
-					return;
-				}
-				fileCaptureAsAssistant(text);
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				flashErrorToast(
-					fallbackLangs
-						? friendlyFallbackError(message)
-						: friendlyOcrError(message)
-				);
-			} finally {
-				clearOcrProgress();
-			}
-		} finally {
-			captureBusy = false;
-		}
-	}
-
 	/** Delegated history-tag popup action: the inline card's
 	 * Copy/OCR buttons carry data attributes (raw `{@html}` holds no
 	 * Svelte handlers). Missing attachments stay silent — a card can
@@ -3370,7 +3087,7 @@
 			activeChat(chatState)?.messages.flatMap((m) => m.attachments ?? []) ?? [];
 		const att = stored.find((a) => a.id === id);
 		if (!att) return;
-		if (action === "ocr") void recognizeAttachment(att);
+		if (action === "ocr") void images.recognize(att);
 		else copyAttachment(att);
 	}
 
@@ -5897,8 +5614,8 @@
 		palette: palette.open,
 		find: find.open,
 		rename: sidebarList.renaming !== null,
-		capture: captureStaged !== null,
-		"capture-menu": captureMenu.open,
+		capture: images.staged !== null,
+		"capture-menu": images.menu.open,
 		answer: annotateMode.answerPop !== null,
 		note: annPop !== null,
 		"lang-menu": languageMenu.open !== null,
@@ -6004,10 +5721,10 @@
 				sidebarList.cancelRename();
 				return;
 			case "capture":
-				dismissCaptureStaged();
+				images.dismiss();
 				return;
 			case "capture-menu":
-				captureMenu = { open: false };
+				images.closeMenu();
 				return;
 			case "answer":
 				annotateMode.closeAnswerPop();
@@ -6229,10 +5946,10 @@
 
 				break;
 			case "capture-window":
-				void runCaptureFlow();
+				void images.capture();
 				break;
 			case "set-capture-area":
-				void openAreaOverlay();
+				void images.pickArea();
 				break;
 			case "delete-chat": {
 				// Delete the conversation on screen, including a sidebar preview.
@@ -7256,23 +6973,9 @@
 			isAndroidUserAgent(navigator.userAgent),
 			isIOSUserAgent(navigator.userAgent)
 		);
-		// Window-capture availability arrives async (mac-only
-		// build): the composer button rides it plus the settings
-		// kill-switch, so phones and the preview never see it.
-		void captureSupported().then((ok) => {
-			canCapture = ok;
-		});
 		const stopWatchingVoices = playback.watchVoices();
 		window.addEventListener("focus", onWinFocus, { signal });
-		watchCaptureShortcuts(signal, {
-			capture: () => void runCaptureFlow(),
-			pick: () => void openAreaOverlay(),
-			change: (area) => {
-				settings.captureArea = area;
-				persistSettings();
-				flashToast(area ? "Capture area saved." : "Capture area cleared.");
-			}
-		});
+		images.watch(signal);
 		const stopKeyboardViewport = watchKeyboardViewport({
 			phoneRoot: () => (androidUI ? appEl : undefined),
 			onSettled: () => {
@@ -7610,7 +7313,7 @@
 			{aidPeek}
 			{shownActionsId}
 			{editingMsgId}
-			{ocrBusyId}
+			ocrBusyId={images.busyId}
 			android={androidUI}
 			showButtons={settings.showMessageButtons}
 			{refsEditing}
@@ -7750,7 +7453,7 @@
 				editAction: inlineEditor.mount,
 				toggleSentTag,
 				copyAttachment,
-				recognizeAttachment,
+				recognizeAttachment: images.recognize,
 				clearSentRefs,
 				refsQuoteClick,
 				copyAnnotation,
@@ -7835,9 +7538,9 @@
 			attachBusy={composerFiles.busy}
 			{canMic}
 			micEnabled={settings.micEnabled}
-			{canCapture}
+			canCapture={images.available}
 			captureEnabled={settings.captureEnabled}
-			{captureMenu}
+			captureMenu={images.menu}
 			dictating={microphone.active === "composer"}
 			voiceOn={voiceOn()}
 			speaking={speakingId !== null}
@@ -7864,8 +7567,8 @@
 				mic: toggleMic,
 				voice: toggleVoice,
 				converse: conversation.toggle,
-				captureToggle: () => toggleCaptureMenu(),
-				captureAction: (source: CaptureOneShot) => runCaptureAction(source),
+				captureToggle: images.toggleMenu,
+				captureAction: images.choose,
 				wpToggle: () => {
 					wpOpen = !wpOpen;
 					buzzTap();
@@ -7910,7 +7613,7 @@
 				<Attachments
 					{attachments}
 					dragging={stripDragging}
-					busyId={ocrBusyId}
+					busyId={images.busyId}
 					inlineError={notices.inline.message}
 					actions={{
 						dragStart: stripDragStart,
@@ -7918,24 +7621,20 @@
 						dragEnd: stripDragEnd,
 						clickGate: stripClickGate,
 						copy: copyAttachment,
-						recognize: (att: Attachment) => void recognizeAttachment(att),
+						recognize: (att: Attachment) => void images.recognize(att),
 						remove: composerFiles.remove
 					}}
 				/>
 			{/snippet}
 		</Composer>
 
-		{#if captureStaged}
-			<!-- Weak-capture overlay: the staged read waits for a
-			check (Enter files, Esc dismisses + refocuses). The page
-			keeps the staged text and both paths; the component owns
-			the card, the input, and their surfaces. -->
+		{#if images.staged}
 			<CaptureOverlay
-				text={captureStaged.text}
-				confidence={captureStaged.confidence}
+				text={images.staged.text}
+				confidence={images.staged.confidence}
 				actions={{
-					confirm: (text: string) => confirmCaptureStaged(text),
-					dismiss: () => dismissCaptureStaged()
+					confirm: images.confirm,
+					dismiss: images.dismiss
 				}}
 			/>
 		{/if}
