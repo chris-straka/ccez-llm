@@ -231,6 +231,13 @@ storage warnings.
 
 ### What happens when the page closes
 
+The [page mount](../src/routes/+page.svelte) connects platform services,
+incoming drafts and touch handling before attaching the composer.
+[Pointer listeners](../src/lib/thread-pointer.ts) handle badge presses before
+starting a drag, so clicking a second badge can finish the current note.
+The [pointer tests](../src/lib/thread-pointer.test.ts) verify that order and
+the release of listeners on teardown.
+
 Each page owns an abort signal. It removes DOM listeners and stops native
 subscriptions, including ones that finish registering after the page closes.
 [Shell event handling](../src/lib/shell-events.ts) checks the signal again

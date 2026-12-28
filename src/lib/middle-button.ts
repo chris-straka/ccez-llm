@@ -1,7 +1,7 @@
 import type { ChatMsgId } from "./chat";
 import { middleDragGesture } from "./events";
 
-interface MiddleActions {
+export interface MiddleActions {
 	messageAt(index: number): ChatMsgId | undefined;
 	fold(id: ChatMsgId): void;
 	step(direction: 1 | -1): void;

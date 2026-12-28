@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { watchThreadPointer } from "$lib/thread-pointer";
+	import {
+		watchControlHaptics,
+		watchFadingScrollbars
+	} from "$lib/control-feedback";
 	import { watchEditorFocus } from "$lib/editor-focus";
 	import { watchStudySession } from "$lib/study-session";
 	import {
@@ -35,7 +40,6 @@
 	} from "$lib/external-input";
 	import { watchDrive } from "$lib/drive";
 	import { listenOnPage } from "$lib/shell-events";
-	import { watchMiddleButton } from "$lib/middle-button";
 	import { createMessageTaps } from "$lib/message-taps";
 	import { messageShortcut, annotateShortcut } from "$lib/message-shortcuts";
 	import { createShortcutKeys } from "$lib/shortcut-keys.svelte";
@@ -336,12 +340,7 @@
 	} from "$lib/chatExport";
 	import { nativeSaveMarkdown } from "$lib/nativeExport";
 	import { createPromptGlide, type PromptGlide } from "$lib/promptGlide";
-	import {
-		AMBIENT_GAP_MS,
-		PRESS_SELECTOR,
-		STEP_GAP_MS,
-		beatAllowed
-	} from "$lib/uiHaptics";
+	import { beatAllowed } from "$lib/uiHaptics";
 	import { backLayer, type BackFacts, type BackLayer } from "$lib/androidBack";
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import { WordList } from "$lib/wordList.svelte";
@@ -5479,18 +5478,7 @@
 		handleThreadKey(event, inEditor);
 	}
 
-	onMount(() => {
-		const pageEvents = new AbortController();
-		languageMenu.watch(pageEvents.signal);
-		const { signal } = pageEvents;
-		const capture = { capture: true, signal };
-		watchKeyboardImages(signal, (files) => {
-			const at = document.activeElement;
-			if (editingMsgId && at instanceof Element && !at.closest(".prompt"))
-				inlineEditor.pasteImages(files);
-			else composerFiles.handlers.onImagesPasted(files);
-		});
-		// What other apps starred or knew since last time, and as they do.
+	function startPageServices(signal: AbortSignal) {
 		watchStudySession(signal, {
 			words: wordList,
 			chats: () => chatState.chats,
@@ -5517,6 +5505,22 @@
 		});
 		isMac = platform.isMac;
 		canMic = platform.canMic;
+
+		// Reconcile native turns immediately. Unanswered notes need credentials
+		// first, and their request must still belong to this page.
+		void nativeTurns.reconcile();
+		void providerKeys.ready.then(() => {
+			if (!signal.aborted) drafts.resumeUnanswered();
+		});
+	}
+
+	function watchIncomingDrafts(signal: AbortSignal) {
+		watchKeyboardImages(signal, (files) => {
+			const at = document.activeElement;
+			if (editingMsgId && at instanceof Element && !at.closest(".prompt"))
+				inlineEditor.pasteImages(files);
+			else composerFiles.handlers.onImagesPasted(files);
+		});
 		function appendDraft(text: string): void {
 			if (!chatState.activeChatId) newChat(chatState);
 			editor?.setText(joinExternalDraft(editor?.getText() ?? "", text));
@@ -5542,19 +5546,6 @@
 				else annotateMode.annotate();
 			}
 		);
-		// Native turns left behind: a killed process leaves streaming
-		// files (marked interrupted here, with Retry) and finished ones
-		// (rendered onto their placeholders). Chats load at module
-		// level, so the scan runs on hydrated state; live turns stream
-		// through the listeners below, which the scan skips.
-		void nativeTurns.reconcile();
-		// Filed annotation asks a restart took off the wire relaunch
-		// once the stored keys are in (answered drafts never refire,
-		// keyless boots stay silent) — blue badges turn orange on
-		// their own.
-		void providerKeys.ready.then(() => {
-			if (!signal.aborted) drafts.resumeUnanswered();
-		});
 		watchLaunchFiles(signal, {
 			append: appendDraft,
 			opened: (message) => {
@@ -5564,23 +5555,27 @@
 			attach: composerFiles.addFiles,
 			fail: failAttach
 		});
-		// Swiping toward one drawer first dismisses the opposite drawer.
-		// Another swipe in the same direction leaves an open drawer alone.
-		function applyDrawer(target: EdgePanel): void {
-			if (settingsOpen) {
-				if (target === "chats") settingsOpen = false;
-				return;
-			}
-			if (target === "settings" && settings.sidebarCollapsed) {
-				openSettingsPanel(true);
-				return;
-			}
-			const collapse = target === "settings";
-			if (settings.sidebarCollapsed !== collapse) {
-				settings.sidebarCollapsed = collapse;
-				persistSettings();
-			}
+	}
+
+	// Swiping toward one drawer first dismisses the opposite drawer.
+	// Another swipe in the same direction leaves an open drawer alone.
+	function applyDrawer(target: EdgePanel): void {
+		if (settingsOpen) {
+			if (target === "chats") settingsOpen = false;
+			return;
 		}
+		if (target === "settings" && settings.sidebarCollapsed) {
+			openSettingsPanel(true);
+			return;
+		}
+		const collapse = target === "settings";
+		if (settings.sidebarCollapsed !== collapse) {
+			settings.sidebarCollapsed = collapse;
+			persistSettings();
+		}
+	}
+
+	function watchThreadTouches(signal: AbortSignal) {
 		watchDrawerDrag(signal, () => androidUI, applyDrawer);
 		const touchPress = createThreadTouch(
 			{
@@ -5600,7 +5595,6 @@
 					return settings.foldOnSwipe;
 				},
 				articleOf: (el) => annotateMode.articleOf(el),
-
 				messageAt: (index) => viewChat.messages[index]?.id,
 				canAnnotate: (id) =>
 					!annotateMode.selMenu &&
@@ -5752,80 +5746,14 @@
 			},
 			{ once: true }
 		);
-		if (!promptEl) return () => pageEvents.abort();
-		// Plain-textarea composer: no measurement cache (no collapse)
-		// and no compositor layer games (no tap ghost).
-		editor = createTextareaEditor(promptEl, promptOptions());
-		promptGlide = createPromptGlide(promptEl);
-		// Ambient haptics: seen in the capture phase, so a control whose
-		// own handler stops the click (the note card's star) still ticks,
-		// and fired after the click's handlers, so a handler's own
-		// explicit beat lands first and the tick behind it stands down.
-		const onPressHaptic = (event: MouseEvent): void => {
-			const control =
-				event.target instanceof Element
-					? event.target.closest(PRESS_SELECTOR)
-					: null;
-			if (!control || control.matches(":disabled")) return;
-			setTimeout(() => ambientBeat("tap", AMBIENT_GAP_MS), 0);
-		};
-		const onStepHaptic = (event: Event): void => {
-			const el = event.target;
-			if (el instanceof HTMLInputElement && el.type === "range")
-				ambientBeat("step", STEP_GAP_MS);
-		};
-		document.addEventListener("click", onPressHaptic, capture);
-		document.addEventListener("input", onStepHaptic, { signal });
-		watchEditorFocus(signal, {
-			editor,
-			touch: androidUI,
-			get alwaysHidden() {
-				return settings.promptIdleSec === PROMPT_IDLE_ALWAYS;
-			},
-			get note() {
-				return annPop ? noteEditor.box : null;
-			}
-		});
 
-		// Badge press switches the edit box directly (A → B in one
-		// click). Mousedown with preventDefault runs before the open
-		// textarea's blur-save can fire, so the current pop saves and
-		// the next opens synchronously — no re-stamp race eats the
-		// press. The delegated click in MessageBody stays as the
-		// keyboard path (Enter). Desktop Chrome eats the click that
-		// trails a preventDefaulted mousedown, but iOS Safari fires
-		// it — without the press stamp below, every tap opens the
-		// menu on mousedown and toggles it straight shut on click.
-		const onBadgePress = (event: MouseEvent) => {
-			if (event.button !== 0) return;
-			const target = event.target instanceof Element ? event.target : null;
-			const badge = target?.closest<HTMLElement>("[data-ann-badge]");
-			if (!badge) return;
-			pointerSelection.badgePressed();
-			const id = (badge.dataset.annBadge ?? "") as AnnotationId;
-			if (justRemovedBadge(id)) return;
-			event.preventDefault();
-			// A re-press toggles closed (cancel): saving first would
-			// restart the fade the toggle is about to cancel.
-			if (annPop?.id !== id) noteEditor.finish();
-			// Same boundary as MessageBody's badge click: stamped ids.
-			// The press point anchors the desktop edit menu; phones
-			// edit in the composer and ignore it.
-			annotateMode.openBadge(id, { x: event.clientX, y: event.clientY });
-			annotateMode.lastBadgePress = { id, at: Date.now(), seq: mainPressSeq };
-		};
-		/**
-		 * Click-off closes the annotations review (desktop): a press
-		 * outside the pill/card unpins it. Presses inside .ann-wrap
-		 * (pill toggle, quote jumps, row buttons) keep their own
-		 * behavior; phones keep tap-driven flow and skip this.
-		 */
-		const dismissReview = (event: MouseEvent) => {
-			if (event.button !== 0 || androidUI || !reviewOpen) return;
-			const target = event.target instanceof Element ? event.target : null;
-			if (target?.closest(".ann-wrap")) return;
-			reviewOpen = false;
-		};
+		return { emptyTaps, justRemovedBadge };
+	}
+
+	function watchThreadMouse(
+		signal: AbortSignal,
+		touch: ReturnType<typeof watchThreadTouches>
+	) {
 		const pointerSelection = createPointerSelection(annotateMode, {
 			get phone() {
 				return androidUI;
@@ -5839,24 +5767,78 @@
 			dismissMenu(target) {
 				if (languageMenu.open && !target?.closest(".lang-menu")) {
 					languageMenu.close();
-					emptyTaps.cancelFocus();
+					touch.emptyTaps.cancelFocus();
 				}
 			}
 		});
-		/** Latest window pointer point (keyboard speech chords read
-		the word/sentence/paragraph under it): passive, one store per
-		move into the component-level cell below, never reactive. */
-		const noteHoverPoint = (event: MouseEvent): void => {
-			lastHoverClient = { x: event.clientX, y: event.clientY };
-		};
-		const onBlur = () => {
-			threadScroll.keys.stop();
-			// A drag released off-window never sees mouseup: drop the
-			// containment so prose stays selectable on return.
-			pointerSelection.reset();
-		};
-		const stopWatchingVoices = playback.watchVoices();
-		images.watch(signal);
+
+		watchThreadPointer(signal, pointerSelection, {
+			dismissReview() {
+				if (!androidUI && reviewOpen) reviewOpen = false;
+			},
+			removedBadge: touch.justRemovedBadge,
+			openBadge(id, point) {
+				if (annPop?.id !== id) noteEditor.finish();
+				annotateMode.openBadge(id, point);
+				// Safari may send a click after the press. Do not toggle twice.
+				annotateMode.lastBadgePress = { id, at: Date.now(), seq: mainPressSeq };
+			},
+			hover(point) {
+				lastHoverClient = point;
+			},
+			contextMenu: (event, downText) =>
+				pointerSpeech.contextMenu(event, downText),
+			middle: {
+				messageAt: (index) => chat.messages[index]?.id,
+				fold: toggleFold,
+				step: (direction) => stepChat(direction, false),
+				shortcuts: () => {
+					shortcutsOpen = !shortcutsOpen;
+					stopVoice();
+				}
+			}
+		});
+		watchNativeTextMenu(signal, () => [
+			promptEl,
+			settingsEl,
+			document.querySelector(".ann-answer")
+		]);
+	}
+
+	function mountComposer(signal: AbortSignal, root: HTMLElement) {
+		editor = createTextareaEditor(root, promptOptions());
+		promptGlide = createPromptGlide(root);
+		watchEditorFocus(signal, {
+			editor,
+			touch: androidUI,
+			get alwaysHidden() {
+				return settings.promptIdleSec === PROMPT_IDLE_ALWAYS;
+			},
+			get note() {
+				return annPop ? noteEditor.box : null;
+			}
+		});
+		watchComposerFocus(signal, {
+			touch: androidUI,
+			get thread() {
+				return scrollBox;
+			},
+			edit: () => {
+				focusMode = "edit";
+			}
+		});
+
+		signal.addEventListener(
+			"abort",
+			() => {
+				promptGlide?.detach();
+				promptGlide = null;
+			},
+			{ once: true }
+		);
+	}
+
+	function watchPageLayout(signal: AbortSignal) {
 		const stopKeyboardViewport = watchKeyboardViewport({
 			phoneRoot: () => (androidUI ? appEl : undefined),
 			onSettled: () => {
@@ -5869,91 +5851,10 @@
 				if (openEdit) noteEditor.refitAndroidCard(openEdit.id);
 			}
 		});
-		void listenMenuActions(signal);
-		void gameLine.watch(signal);
-		void wireDeepLinks(signal);
-		void settingsPersistence.watchFile(signal);
-		wireAgent(signal);
-		shortcutKeys.watch(signal, browserHost.keydown, onKey);
-		window.addEventListener("keyup", threadScroll.keys.release, { signal });
-		window.addEventListener("blur", onBlur, { signal });
-		watchComposerFocus(signal, {
-			touch: androidUI,
-			get thread() {
-				return scrollBox;
-			},
-			edit: () => {
-				focusMode = "edit";
-			}
-		});
-		window.addEventListener(
-			"mousedown",
-			pointerSelection.guardPopupSelection,
-			capture
-		);
-		window.addEventListener("mousedown", dismissReview, capture);
-		window.addEventListener("mousedown", onBadgePress, capture);
-		window.addEventListener(
-			"mousedown",
-			pointerSelection.preserveMessageHighlight,
-			capture
-		);
-		window.addEventListener(
-			"mousedown",
-			pointerSelection.snapSelection,
-			capture
-		);
-		window.addEventListener(
-			"mousedown",
-			pointerSelection.armMessageDrag,
-			capture
-		);
-		watchMiddleButton(signal, {
-			messageAt: (index) => chat.messages[index]?.id,
-			fold: toggleFold,
-			step: (direction) => stepChat(direction, false),
-			shortcuts: () => {
-				shortcutsOpen = !shortcutsOpen;
-				stopVoice();
-			}
-		});
-		window.addEventListener("mousemove", pointerSelection.move, {
-			passive: true,
-			signal
-		});
-		window.addEventListener("mousemove", noteHoverPoint, {
-			passive: true,
-			signal
-		});
-		document.addEventListener(
-			"selectionchange",
-			pointerSelection.trimMessageDrag,
-			{ signal }
-		);
-		watchNativeTextMenu(signal, () => [
-			promptEl,
-			settingsEl,
-			document.querySelector(".ann-answer")
-		]);
-		// Secondary scrollers share the main chat's fade: scroll events
-		// don't bubble, so catch them on the way down and toggle the
-		// same .scrolling class with the same short hold.
-		const fadeTimers = new WeakMap<Element, number>();
-		const onFadeScroll = (event: Event) => {
-			const box = closestFromTarget(event.target, "[data-fade-scroll]");
-			if (!box || box === scrollBox) return;
-			box.classList.add("scrolling");
-			const pending = fadeTimers.get(box);
-			if (pending !== undefined) window.clearTimeout(pending);
-			fadeTimers.set(
-				box,
-				window.setTimeout(() => {
-					box.classList.remove("scrolling");
-					fadeTimers.delete(box);
-				}, 120)
-			);
-		};
-		window.addEventListener("scroll", onFadeScroll, capture);
+
+		signal.addEventListener("abort", stopKeyboardViewport, { once: true });
+		watchFadingScrollbars(signal, () => scrollBox);
+		const capture = { capture: true, signal };
 		window.addEventListener("scroll", readingPanels.track, capture);
 		window.addEventListener("resize", readingPanels.track, { signal });
 		window.addEventListener("scroll", annotateMode.trackSelMenu, capture);
@@ -5961,26 +5862,46 @@
 			signal
 		});
 		window.addEventListener("resize", noteEditor.reanchorNote, { signal });
-		window.addEventListener("mouseup", pointerSelection.onMouseUp, { signal });
-		window.addEventListener("dblclick", pointerSelection.onDoubleClick, {
-			signal
-		});
-		window.addEventListener(
-			"contextmenu",
-			(event) => pointerSpeech.contextMenu(event, pointerSelection.downText),
-			capture
-		);
+	}
+
+	function watchShell(signal: AbortSignal) {
+		images.watch(signal);
+		void listenMenuActions(signal);
+		void gameLine.watch(signal);
+		void wireDeepLinks(signal);
+		void settingsPersistence.watchFile(signal);
+		wireAgent(signal);
+	}
+
+	function watchPageKeys(signal: AbortSignal) {
+		shortcutKeys.watch(signal, browserHost.keydown, onKey);
+		window.addEventListener("keyup", threadScroll.keys.release, { signal });
+		window.addEventListener("blur", () => threadScroll.keys.stop(), { signal });
+	}
+
+	onMount(() => {
+		const page = new AbortController();
+		const { signal } = page;
+		languageMenu.watch(signal);
+		startPageServices(signal);
+		watchIncomingDrafts(signal);
+		const touch = watchThreadTouches(signal);
+		let stopWatchingVoices: (() => void) | undefined;
+		if (promptEl) {
+			mountComposer(signal, promptEl);
+			watchControlHaptics(signal, ambientBeat);
+			stopWatchingVoices = playback.watchVoices();
+			watchPageLayout(signal);
+			watchShell(signal);
+			watchPageKeys(signal);
+			watchThreadMouse(signal, touch);
+		}
 		return () => {
-			pageEvents.abort();
-			promptGlide?.detach();
-			promptGlide = null;
-			stopKeyboardViewport();
-			pointerSelection.destroy();
+			page.abort();
 			aids.destroy();
 			refsCard.close();
 			noteEditor.close();
 			quoteNavigation.destroy();
-
 			threadScroll.destroy();
 			searchPalette.destroy();
 			inspector.close();
