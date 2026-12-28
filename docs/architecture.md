@@ -204,12 +204,14 @@ or just type a letter. Three steps decide who gets the key.
 2. [Listening shortcuts](../src/lib/listen-shortcuts.ts) pass focus, hover and selection to the [drill rules](../src/lib/listen.ts). A hovered clip can show its transcript. Selected text takes priority over that clip, and a focused composer keeps the letter.
 3. [Message shortcuts](../src/lib/message-shortcuts.ts) prefer the selected range. Without a selection, the annotation shortcut can look up the word under the pointer. The [annotation controller](../src/lib/annotate-mode.svelte.ts) opens or files the note.
 
-The order is visible in `onKey` in the [chat page](../src/routes/+page.svelte).
+The [chat page](../src/routes/+page.svelte) checks these handlers in order.
 [Prompt shortcuts](../src/lib/prompt-shortcuts.ts) keep text entry in the
-focused field. [Chat commands](../src/lib/chat-commands.ts) distinguish
-leaving the browser default intact from consuming a key. For example,
-the [command tests](../src/lib/chat-commands.test.ts) check that a delete
-shortcut targets the right item.
+focused field. [Workspace shortcuts](../src/lib/workspace-shortcuts.ts)
+share one snapshot of focus, hover and the open answer card. The
+[priority tests](../src/lib/workspace-shortcuts.test.ts) cover a few
+important distinctions. For example, an answer card can claim **E**
+before a hovered message, while a field keeps the letter. Undo reaches
+the browser if there is no deleted message to restore.
 
 The [drill tests](../src/lib/listen.test.ts) cover competing actions. The
 [browser tests](../e2e/listen.e2e.ts) exercise the same keys in a running drill.

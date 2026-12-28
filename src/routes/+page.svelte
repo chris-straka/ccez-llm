@@ -1,4 +1,9 @@
 <script lang="ts">
+	import {
+		workspaceShortcut,
+		type CommandAction,
+		type PanelAction
+	} from "$lib/workspace-shortcuts";
 	import { watchThreadPointer } from "$lib/thread-pointer";
 	import {
 		watchControlHaptics,
@@ -26,7 +31,6 @@
 	import { createThreadTouch } from "$lib/thread-touch";
 	import { createTextSizing } from "$lib/text-sizing";
 	import { idlePromptKey, promptKey, focusFilter } from "$lib/prompt-shortcuts";
-	import { chatCommand } from "$lib/chat-commands";
 	import { createSidebarList } from "$lib/sidebar-list.svelte";
 	import { createLanguageMenu } from "$lib/language-menu.svelte";
 	import {
@@ -150,7 +154,6 @@
 	import { createSleepClaim } from "$lib/sleep-claim";
 	import { cycleThinkingId } from "$lib/providers/thinking";
 	import {
-		QUICK_LANG_CODES,
 		langNameForTag,
 		quickKeyFor,
 		replyLanguageFor,
@@ -289,12 +292,7 @@
 		osConfirmsClipboard,
 		type EdgePanel
 	} from "$lib/platform";
-	import {
-		chromeChord,
-		keyFacts,
-		answerCardKeyAction,
-		quickLangIndex
-	} from "$lib/keybindings";
+	import { keyFacts } from "$lib/keybindings";
 	import {
 		closestFromTarget,
 		consumeEvent,
@@ -1643,36 +1641,7 @@
 		if (!settings.sidebarCollapsed) sidebarList.focusActive();
 	}
 
-	function handlePanelKey(event: KeyboardEvent, inEditor: boolean): boolean {
-		const action = chromeChord({
-			...keyFacts(event),
-			inEditor,
-			hovered: hoveredIdx >= 0,
-			inField: isFieldTarget(event.target),
-			inShell: tauriBackendAvailable(),
-			hoverBadgeId: annotateMode.hoverBadgeId
-		});
-		if (!action) return false;
-		// Bookmark and undo chords keep their special browser propagation rules.
-		if (action === "undo-delete") {
-			if (undoMessageDelete()) consumeEvent(event);
-			return true;
-		}
-		if (action === "swallow" || action === "delete-badge") {
-			event.preventDefault();
-			if (action === "delete-badge" && annotateMode.hoverBadgeId !== null)
-				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-			return true;
-		}
-		if (action === "quick-lang") {
-			const code = QUICK_LANG_CODES[quickLangIndex(event)];
-			if (!code) return false;
-			consumeEvent(event);
-			if (activeReplyCode === code) clearReplyLang();
-			else setReplyLang(code);
-			return true;
-		}
-		consumeEvent(event);
+	function runPanelAction(action: PanelAction, event: KeyboardEvent) {
 		switch (action) {
 			case "toggle-sidebar":
 				toggleSidebarFromKeyboard();
@@ -1714,7 +1683,6 @@
 			default:
 				return action satisfies never;
 		}
-		return true;
 	}
 	function toggleSidebar(): void {
 		settings.sidebarCollapsed = !settings.sidebarCollapsed;
@@ -5115,25 +5083,7 @@
 		void tick().then(() => enterEditMode());
 	}
 
-	function handleCommand(event: KeyboardEvent, inEditor: boolean): boolean {
-		const command = chatCommand({
-			...keyFacts(event),
-			inShell: tauriBackendAvailable(),
-			isMac,
-			altGraph: event.getModifierState("AltGraph"),
-			shortcutsOpen,
-			inEditor,
-			inEditable: isEditableTarget(event.target),
-			inField: isFieldTarget(event.target),
-			summon: isSummonHotkey(event),
-			hovered: hoveredIdx >= 0,
-			hoverBadgeId: annotateMode.hoverBadgeId
-		});
-		if (!command) return false;
-		if (command === "field-keeps") return true;
-		if (command === "delete-message" && !chat.messages[hoveredIdx])
-			return false;
-		consumeEvent(event);
+	function runCommand(command: CommandAction, inEditor: boolean) {
 		switch (command) {
 			case "focus-filter":
 				focusFilter(shortcutInputEl);
@@ -5163,8 +5113,6 @@
 				break;
 			case "toggle-pastes":
 				editor?.togglePastes();
-				break;
-			case "block-open":
 				break;
 			case "send":
 				onSubmit("send");
@@ -5208,33 +5156,66 @@
 				editor?.focus();
 				break;
 			}
-			case "delete-badge":
-				if (annotateMode.hoverBadgeId !== null)
-					annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-				break;
 			case "delete-message":
 				removeMessage(hoveredIdx);
 				break;
 			default:
 				return command satisfies never;
 		}
-		return true;
 	}
 
-	function handleCardKey(event: KeyboardEvent, inEditor: boolean): boolean {
-		const answer = annotateMode.answerPop;
-		if (!answer || annotateMode.answerClosing) return false;
-		const action = answerCardKeyAction({
+	function handleWorkspaceKey(
+		event: KeyboardEvent,
+		inEditor: boolean
+	): boolean {
+		const shortcut = workspaceShortcut({
 			...keyFacts(event),
-			cardOpen: true,
+			inShell: tauriBackendAvailable(),
+			isMac,
+			altGraph: event.getModifierState("AltGraph"),
+			shortcutsOpen,
 			inEditor,
 			inEditable: isEditableTarget(event.target),
-			inField: isFieldTarget(event.target)
+			inField: isFieldTarget(event.target),
+			summon: isSummonHotkey(event),
+			hovered: hoveredIdx >= 0,
+			hoverBadgeId: annotateMode.hoverBadgeId,
+			hasHoveredMessage: hoveredIdx >= 0 && !!chat.messages[hoveredIdx],
+			answerId: annotateMode.answerClosing
+				? null
+				: (annotateMode.answerPop?.id ?? null)
 		});
-		if (!action) return false;
-		event.preventDefault();
-		if (action === "edit-answer") editOrangeAnnotation(answer.id);
-		else answerReplyRequest++;
+		if (!shortcut) return false;
+		if (shortcut.event === "consume") consumeEvent(event);
+		else if (shortcut.event === "prevent") event.preventDefault();
+		switch (shortcut.kind) {
+			case "handled":
+				break;
+			case "undo":
+				if (undoMessageDelete()) consumeEvent(event);
+				break;
+			case "command":
+				runCommand(shortcut.action, inEditor);
+				break;
+			case "panel":
+				runPanelAction(shortcut.action, event);
+				break;
+			case "language":
+				if (activeReplyCode === shortcut.code) clearReplyLang();
+				else setReplyLang(shortcut.code);
+				break;
+			case "badge":
+				annotateMode.removeAnnotation(shortcut.id);
+				break;
+			case "edit-answer":
+				editOrangeAnnotation(shortcut.id);
+				break;
+			case "reply":
+				answerReplyRequest++;
+				break;
+			default:
+				return shortcut satisfies never;
+		}
 		return true;
 	}
 
@@ -5404,10 +5385,8 @@
 		}
 	}
 
-	/** Order matters. A focused editor, an answer card and a message can all
-	 * have bindings for the same key. A handler returns true only if it owns it. */
-	// Dispatch in priority order. A handler may leave the browser default
-	// intact while still keeping the key away from the next handler.
+	// Run handlers lazily. A field may keep its browser default while
+	// still blocking lower-priority message and scroll shortcuts.
 	function onKey(event: KeyboardEvent): void {
 		// An open language menu owns letters, arrows, and Enter.
 		if (languageMenu.handleKey(event)) {
@@ -5457,12 +5436,7 @@
 		shortcutKeys.noteEscape(event);
 
 		const inEditor = closestFromTarget(event.target, ".ta-input") !== null;
-		if (
-			handleCommand(event, inEditor) ||
-			handlePanelKey(event, inEditor) ||
-			handleCardKey(event, inEditor)
-		)
-			return;
+		if (handleWorkspaceKey(event, inEditor)) return;
 		// Shift+R over the open chat list reads a chat's title
 		// (hovered row, else the walked one) before message keys.
 		const speakChat = sidebarList.speakingRow(event, previewChatId);

@@ -8,7 +8,7 @@ import {
 	type CommandChordFacts
 } from "./keybindings";
 
-interface ChatKey extends CommandChordFacts {
+export interface ChatKey extends CommandChordFacts {
 	shortcutsOpen: boolean;
 	inEditor: boolean;
 	inEditable: boolean;
