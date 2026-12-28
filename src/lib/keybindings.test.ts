@@ -2,13 +2,12 @@ import { describe, it, expect } from "vitest";
 import {
 	chromeChord,
 	commandChord,
+	composerKeyAction,
 	deleteScope,
-	enterKeyAction,
 	messageKeyAction,
 	promptIdleKeyAction,
 	scrollEnterAction,
 	sendKeyAction,
-	spaceKeyAction,
 	type ChromeChordFacts,
 	type CommandChordFacts,
 	type DeleteKeyFacts,
@@ -16,7 +15,7 @@ import {
 	type PromptIdleFacts,
 	type ScrollEnterFacts,
 	type SendKeyFacts,
-	type SpaceKeyFacts
+	type ComposerKeyFacts
 } from "./keybindings";
 
 const msgBase: MessageKeyFacts = {
@@ -37,7 +36,7 @@ const msgBase: MessageKeyFacts = {
 	escDownAt: 0
 };
 
-const spaceBase: SpaceKeyFacts = {
+const composerBase: ComposerKeyFacts = {
 	key: " ",
 	metaKey: false,
 	ctrlKey: false,
@@ -143,34 +142,43 @@ describe("messageKeyAction", () => {
 	});
 });
 
-describe("spaceKeyAction", () => {
-	it("keeps Space as content while editing, attaching, or composing", () => {
-		expect(spaceKeyAction({ ...spaceBase, editing: true })).toBe(null);
-		expect(spaceKeyAction({ ...spaceBase, hasAttachments: true })).toBe(null);
-		expect(spaceKeyAction({ ...spaceBase, composerEmpty: false })).toBe(null);
-		expect(spaceKeyAction({ ...spaceBase, isComposing: true })).toBe(null);
-		expect(spaceKeyAction({ ...spaceBase, inPrompt: false })).toBe(null);
-		expect(
-			spaceKeyAction({ ...spaceBase, repeat: true, inPrompt: false })
-		).toBe(null);
-		expect(spaceKeyAction({ ...spaceBase, key: "Enter" })).toBe(null);
-	});
-});
+describe("composerKeyAction", () => {
+	it.each([" ", "\\", "Enter"])(
+		"dismisses on %j only for an empty draft",
+		(key) => {
+			const facts = { ...composerBase, key };
+			expect(composerKeyAction(facts)).toBe("dismiss-composer");
+			for (const guard of [
+				{ metaKey: true },
+				{ ctrlKey: true },
+				{ altKey: true },
+				{ editing: true },
+				{ hasAttachments: true },
+				{ composerEmpty: false },
+				{ isComposing: true },
+				{ inPrompt: false }
+			])
+				expect(composerKeyAction({ ...facts, ...guard })).toBeNull();
+		}
+	);
 
-describe("enterKeyAction", () => {
-	const enterBase = { ...spaceBase, key: "Enter" };
-
-	it("keeps Shift+Enter a newline and guards the rest like Space", () => {
-		expect(enterKeyAction({ ...enterBase, shiftKey: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, repeat: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, metaKey: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, ctrlKey: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, editing: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, hasAttachments: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, composerEmpty: false })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, isComposing: true })).toBe(null);
-		expect(enterKeyAction({ ...enterBase, inPrompt: false })).toBe(null);
-		expect(enterKeyAction({ ...spaceBase })).toBe(null);
+	it("keeps newlines and repeated Enter but swallows held Space and backslash in the prompt", () => {
+		const enter = { ...composerBase, key: "Enter" };
+		expect(composerKeyAction({ ...enter, shiftKey: true })).toBeNull();
+		expect(composerKeyAction({ ...enter, repeat: true })).toBeNull();
+		for (const key of [" ", "\\"]) {
+			const facts = { ...composerBase, key };
+			expect(composerKeyAction({ ...facts, shiftKey: true })).toBe(
+				"dismiss-composer"
+			);
+			expect(composerKeyAction({ ...facts, repeat: true })).toBe(
+				"swallow-repeat"
+			);
+			expect(
+				composerKeyAction({ ...facts, repeat: true, inPrompt: false })
+			).toBeNull();
+		}
+		expect(composerKeyAction({ ...composerBase, key: "x" })).toBeNull();
 	});
 });
 

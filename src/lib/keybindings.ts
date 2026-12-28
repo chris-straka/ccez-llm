@@ -360,19 +360,6 @@ export function messageKeyAction(
 	return null;
 }
 
-/** Facts the Space/backslash guards read. Backslash is Space-equivalent
- * here (summon + stow); note the dismiss has no shiftKey condition:
- * Shift+Space on an empty composer still dismisses. */
-export interface SpaceKeyFacts extends KeyModifiers {
-	key: string;
-	repeat: boolean;
-	isComposing: boolean;
-	editing: boolean;
-	hasAttachments: boolean;
-	composerEmpty: boolean;
-	inPrompt: boolean;
-}
-
 /** Facts for the open answer card's E key: rewording lives on the
 card's open state, never on hover or fields. */
 export interface AnswerCardKeyFacts extends KeyModifiers {
@@ -406,54 +393,37 @@ export function answerCardKeyAction(
 	return null;
 }
 
-export type SpaceKeyAction = "dismiss-composer" | "swallow-repeat";
-
-export type EnterKeyAction = "dismiss-composer";
-
-/** Bare Enter on an empty composer dismisses, exactly like Space —
- * except Shift+Enter, which stays a newline (Space has no such
- * second job, so its guard ignores shift and this one must not).
- * Text, modifiers, attachments, and message edits all fall through
- * to send/newline as before. */
-export function enterKeyAction(facts: SpaceKeyFacts): EnterKeyAction | null {
-	if (facts.key !== "Enter" || facts.shiftKey) return null;
-	if (
-		!facts.repeat &&
-		!facts.isComposing &&
-		!facts.metaKey &&
-		!facts.ctrlKey &&
-		!facts.altKey &&
-		!facts.editing &&
-		!facts.hasAttachments &&
-		facts.composerEmpty &&
-		facts.inPrompt
-	)
-		return "dismiss-composer";
-	return null;
+export interface ComposerKeyFacts extends KeyModifiers {
+	key: string;
+	repeat: boolean;
+	isComposing: boolean;
+	editing: boolean;
+	hasAttachments: boolean;
+	composerEmpty: boolean;
+	inPrompt: boolean;
 }
 
-/** Space or backslash on the composer: a first press on empty text
- * dismisses (no message starts with a space, so it is never content;
- * backslash rides along as the requested Space-equivalent, so a
- * message opening with a backslash now stows instead of typing it);
- * repeats are swallowed so a held key can't bounce the prompt back
- * open. */
-export function spaceKeyAction(facts: SpaceKeyFacts): SpaceKeyAction | null {
-	if (facts.key !== " " && facts.key !== "\\") return null;
+/** Enter, Space and backslash all dismiss an empty prompt. Shift+Enter
+ * keeps its newline. Holding Space or backslash must not reopen the
+ * prompt after dismissal. Read the draft only for a possible dismissal. */
+export function composerKeyAction(
+	facts: ComposerKeyFacts
+): "dismiss-composer" | "swallow-repeat" | null {
+	if (facts.key === "Enter") {
+		if (facts.shiftKey || facts.repeat) return null;
+	} else if (facts.key !== " " && facts.key !== "\\") return null;
+	if (!facts.inPrompt) return null;
+	if (facts.repeat) return "swallow-repeat";
 	if (
-		!facts.repeat &&
-		!facts.isComposing &&
-		!facts.metaKey &&
-		!facts.ctrlKey &&
-		!facts.altKey &&
-		!facts.editing &&
-		!facts.hasAttachments &&
-		facts.composerEmpty &&
-		facts.inPrompt
+		facts.isComposing ||
+		facts.metaKey ||
+		facts.ctrlKey ||
+		facts.altKey ||
+		facts.editing ||
+		facts.hasAttachments
 	)
-		return "dismiss-composer";
-	if (facts.repeat && facts.inPrompt) return "swallow-repeat";
-	return null;
+		return null;
+	return facts.composerEmpty ? "dismiss-composer" : null;
 }
 
 /**

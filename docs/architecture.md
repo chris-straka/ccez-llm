@@ -205,8 +205,13 @@ or just type a letter. Three steps decide who gets the key.
 3. [Message shortcuts](../src/lib/message-shortcuts.ts) prefer the selected range. Without a selection, the annotation shortcut can look up the word under the pointer. The [annotation controller](../src/lib/annotate-mode.svelte.ts) opens or files the note.
 
 The [chat page](../src/routes/+page.svelte) checks these handlers in order.
-[Prompt shortcuts](../src/lib/prompt-shortcuts.ts) keep text entry in the
-focused field. [Workspace shortcuts](../src/lib/workspace-shortcuts.ts)
+[Prompt shortcuts](../src/lib/prompt-shortcuts.ts) check the hidden prompt,
+character inspector and shortcuts filter before deciding whether to dismiss
+an empty draft. The [prompt tests](../src/lib/prompt-shortcuts.test.ts)
+distinguish blocking a chat shortcut from preventing a keystroke. For
+example, the shortcuts filter needs the browser to insert a space.
+
+[Workspace shortcuts](../src/lib/workspace-shortcuts.ts)
 share one snapshot of focus, hover and the open answer card. The
 [priority tests](../src/lib/workspace-shortcuts.test.ts) cover a few
 important distinctions. For example, an answer card can claim **E**

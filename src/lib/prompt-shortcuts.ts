@@ -1,9 +1,10 @@
+import { stageOwnedByOverlay, type StageOwnerFlags } from "./chrome";
 import {
+	composerKeyAction,
 	keyFacts,
 	promptIdleKeyAction,
 	shortcutsFilterBlocksKey,
-	spaceKeyAction,
-	enterKeyAction
+	type PromptIdleAction
 } from "./keybindings";
 import {
 	isFilterTarget,
@@ -11,14 +12,10 @@ import {
 	isPromptEditorTarget,
 	isPromptTarget
 } from "./events";
-import { stageOwnedByOverlay } from "./chrome";
-
-import type { StageOwnerFlags } from "./chrome";
-import type { PromptIdleAction, SpaceKeyAction } from "./keybindings";
 
 /** Restore runs before overlay shortcuts. A hidden editor can still have
  * focus while the transition is in progress, so inspect it synchronously. */
-export function idlePromptKey(
+function idlePromptKey(
 	event: KeyboardEvent,
 	overlays: StageOwnerFlags
 ): PromptIdleAction | null {
@@ -33,35 +30,58 @@ export function idlePromptKey(
 	});
 }
 
-/** The filter keeps ordinary text. Only the three dismissal keys need
- * to read the draft, which can be large after a paste. */
-export function promptKey(
+interface PromptContext {
+	idle: StageOwnerFlags | null;
+	inspect(event: KeyboardEvent): boolean;
+	editing: boolean;
+	hasAttachments: boolean;
+	text(): string;
+	restore(): void;
+	dismiss(): void;
+}
+
+/** The hidden prompt gets first refusal, then the character inspector.
+ * A true result ends chat dispatch. The shortcuts filter still needs
+ * the browser's default action to insert the character. */
+export function handlePromptShortcut(
 	event: KeyboardEvent,
-	context: {
-		editing: boolean;
-		hasAttachments: boolean;
-		text: () => string;
+	context: PromptContext
+): boolean {
+	if (context.idle) {
+		const idle = idlePromptKey(event, context.idle);
+		if (idle) {
+			event.preventDefault();
+			if (idle === "restore") context.restore();
+			return true;
+		}
 	}
-): SpaceKeyAction | "field-keeps" | null {
+	if (context.inspect(event)) return true;
+	const key = keyFacts(event);
 	if (
 		shortcutsFilterBlocksKey({
-			...keyFacts(event),
+			...key,
 			inFilter: isFilterTarget(event.target)
 		})
 	)
-		return "field-keeps";
-	if (event.key !== " " && event.key !== "Enter" && event.key !== "\\")
-		return null;
-	const facts = {
-		...keyFacts(event),
+		return true;
+
+	const action = composerKeyAction({
+		...key,
 		repeat: event.repeat,
 		isComposing: event.isComposing,
 		editing: context.editing,
 		hasAttachments: context.hasAttachments,
-		composerEmpty: context.text() === "",
-		inPrompt: isPromptEditorTarget(event.target)
-	};
-	return spaceKeyAction(facts) ?? enterKeyAction(facts);
+		get inPrompt() {
+			return isPromptEditorTarget(event.target);
+		},
+		get composerEmpty() {
+			return context.text() === "";
+		}
+	});
+	if (!action) return false;
+	event.preventDefault();
+	if (action === "dismiss-composer") context.dismiss();
+	return true;
 }
 
 export function focusFilter(input: HTMLInputElement | null | undefined): void {

@@ -32,7 +32,7 @@
 	import { createPointerSelection } from "$lib/pointer-selection";
 	import { createThreadTouch } from "$lib/thread-touch";
 	import { createTextSizing } from "$lib/text-sizing";
-	import { idlePromptKey, promptKey, focusFilter } from "$lib/prompt-shortcuts";
+	import { handlePromptShortcut, focusFilter } from "$lib/prompt-shortcuts";
 	import { createSidebarList } from "$lib/sidebar-list.svelte";
 	import { createLanguageMenu } from "$lib/language-menu.svelte";
 	import {
@@ -5329,6 +5329,17 @@
 		return true;
 	}
 
+	function keyboardOverlays() {
+		return {
+			shortcutsOpen,
+			searchOpen: palette.open,
+			inspectOpen: inspector.char !== null,
+			findOpen: find.open,
+			settingsOpen,
+			sidebarOpen: !settings.sidebarCollapsed
+		};
+	}
+
 	function handleThreadKey(event: KeyboardEvent, inEditor: boolean): void {
 		const destination = threadScroll.handleKey(event, {
 			inEditor,
@@ -5336,13 +5347,9 @@
 			inScrollMode: focusMode === "scroll",
 			scrollFromPrompt,
 			phone: androidUI,
-			shortcutsOpen,
+			...keyboardOverlays(),
 			sheetOpen: dictManager.open || licensesView.open,
-			settingsOpen,
 			settingsEl,
-			searchOpen: palette.open,
-			inspectOpen: inspector.char !== null,
-			findOpen: find.open,
 			selectedIndex: selectedIdx,
 			hoveredIndex: hoveredIdx,
 			visibleCount: viewChat.messages.length,
@@ -5380,32 +5387,18 @@
 			})
 		)
 			return;
-		if (promptVisibility.idle) {
-			const idle = idlePromptKey(event, {
-				shortcutsOpen,
-				searchOpen: palette.open,
-				inspectOpen: inspector.char !== null,
-				findOpen: find.open,
-				settingsOpen,
-				sidebarOpen: !settings.sidebarCollapsed
-			});
-			if (idle) {
-				event.preventDefault();
-				if (idle === "restore") restorePrompt();
-				return;
-			}
-		}
-		if (inspector.handleKey(event)) return;
-		const promptAction = promptKey(event, {
-			editing: editingMsgId !== null,
-			hasAttachments: attachments.length > 0,
-			text: composerText
-		});
-		if (promptAction) {
-			if (promptAction !== "field-keeps") event.preventDefault();
-			if (promptAction === "dismiss-composer") editor?.blur();
+		if (
+			handlePromptShortcut(event, {
+				idle: promptVisibility.idle ? keyboardOverlays() : null,
+				inspect: inspector.handleKey,
+				editing: editingMsgId !== null,
+				hasAttachments: attachments.length > 0,
+				text: composerText,
+				restore: restorePrompt,
+				dismiss: () => editor?.blur()
+			})
+		)
 			return;
-		}
 		shortcutKeys.noteEscape(event);
 
 		const inEditor = closestFromTarget(event.target, ".ta-input") !== null;
