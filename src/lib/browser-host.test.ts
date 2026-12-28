@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EventCallback } from "@tauri-apps/api/event";
 import { BrowserPane } from "./browser-pane.svelte";
 import { createBrowserHost } from "./browser-host.svelte";
 
 const bridge = vi.hoisted(() => ({
-	listen: vi.fn<() => Promise<() => void>>(),
+	listen:
+		vi.fn<
+			(name: string, handler: EventCallback<unknown>) => Promise<() => void>
+		>(),
 	invoke: vi.fn(),
 	available: vi.fn(() => true)
 }));
@@ -64,6 +68,27 @@ describe("browser host lifetime", () => {
 		await ready;
 		expect(late).toHaveBeenCalledOnce();
 		expect(vi.getTimerCount()).toBe(0);
+	});
+	it("ignores native events already in transit when the host closes", async () => {
+		const { pane, page } = setup();
+		const open = vi.spyOn(pane, "newTab").mockReturnValue("next");
+		await pane.start(page.signal);
+		const subscription = bridge.listen.mock.calls.find(
+			([name]) => name === "browser-new-tab"
+		);
+		if (!subscription) throw new Error("Missing browser-new-tab listener");
+		const send = () =>
+			subscription[1]({
+				event: "browser-new-tab",
+				id: 1,
+				payload: { id: "first", url: "https://example.com/" }
+			});
+		send();
+		page.abort();
+		send();
+		expect(open).toHaveBeenCalledExactlyOnceWith("https://example.com/", {
+			after: "first"
+		});
 	});
 	it("cleans up registered listeners when a sibling registration fails", async () => {
 		const { pane, page } = setup();

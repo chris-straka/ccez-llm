@@ -7,6 +7,7 @@
  * Desktop shell only: `available` is false everywhere else.
  */
 
+import { listenOnPage } from "./shell-events";
 import { releaseOnAbort } from "./release-on-abort";
 import {
 	BROWSER_KEY,
@@ -136,10 +137,7 @@ export class BrowserPane {
 	/** Hooks up the shell's page events; call once on mount. */
 	async start(signal: AbortSignal): Promise<void> {
 		if (!this.available || signal.aborted) return;
-		const [{ invoke }, { listen }] = await Promise.all([
-			import("@tauri-apps/api/core"),
-			import("@tauri-apps/api/event")
-		]);
+		const { invoke } = await import("@tauri-apps/api/core");
 		if (signal.aborted) return;
 		this.invoke = invoke;
 		releaseOnAbort(signal, () => {
@@ -150,7 +148,8 @@ export class BrowserPane {
 			this.still = null;
 		});
 		const subscriptions = [
-			listen<{ id: string; url: string; done: boolean }>(
+			listenOnPage<{ id: string; url: string; done: boolean }>(
+				signal,
 				"browser-load",
 				({ payload }) => {
 					this.patch(payload.id, {
@@ -168,34 +167,51 @@ export class BrowserPane {
 					}
 				}
 			),
-			listen<{ id: string; title: string }>("browser-title", ({ payload }) => {
-				this.patch(payload.id, { title: payload.title });
-			}),
-			listen<{ id: string; url: string }>("browser-new-tab", ({ payload }) => {
-				this.newTab(payload.url, { after: payload.id });
-			}),
-			listen<{ id: string; url: string }>("browser-external", ({ payload }) => {
-				// A mail, phone or text link: only from the page you're in
-				// (it has the keyboard: you clicked in it), and once in a
-				// while, since the engine can't say who started it.
-				const now = Date.now();
-				if (payload.id !== this.active || !this.focused) return;
-				if (now - this.lastExternal < EXTERNAL_GAP_MS) return;
-				if (!/^(mailto|tel|sms):/i.test(payload.url)) return;
-				this.lastExternal = now;
-				void this.call("plugin:opener|open_url", {
-					url: payload.url,
-					with: null
-				});
-			}),
-			listen<{ id: string }>("browser-download-start", ({ payload }) => {
-				// A download never becomes the page: the tab stays where it
-				// was, not loading (and never failed) for good.
-				this.since.delete(payload.id);
-				this.patch(payload.id, { loading: false, failed: false });
-				void this.refresh(payload.id);
-			}),
-			listen<{ id: string; name: string; ok: boolean }>(
+			listenOnPage<{ id: string; title: string }>(
+				signal,
+				"browser-title",
+				({ payload }) => {
+					this.patch(payload.id, { title: payload.title });
+				}
+			),
+			listenOnPage<{ id: string; url: string }>(
+				signal,
+				"browser-new-tab",
+				({ payload }) => {
+					this.newTab(payload.url, { after: payload.id });
+				}
+			),
+			listenOnPage<{ id: string; url: string }>(
+				signal,
+				"browser-external",
+				({ payload }) => {
+					// A mail, phone or text link: only from the page you're in
+					// (it has the keyboard: you clicked in it), and once in a
+					// while, since the engine can't say who started it.
+					const now = Date.now();
+					if (payload.id !== this.active || !this.focused) return;
+					if (now - this.lastExternal < EXTERNAL_GAP_MS) return;
+					if (!/^(mailto|tel|sms):/i.test(payload.url)) return;
+					this.lastExternal = now;
+					void this.call("plugin:opener|open_url", {
+						url: payload.url,
+						with: null
+					});
+				}
+			),
+			listenOnPage<{ id: string }>(
+				signal,
+				"browser-download-start",
+				({ payload }) => {
+					// A download never becomes the page: the tab stays where it
+					// was, not loading (and never failed) for good.
+					this.since.delete(payload.id);
+					this.patch(payload.id, { loading: false, failed: false });
+					void this.refresh(payload.id);
+				}
+			),
+			listenOnPage<{ id: string; name: string; ok: boolean }>(
+				signal,
 				"browser-download",
 				({ payload }) => {
 					this.deps.note(
@@ -206,13 +222,8 @@ export class BrowserPane {
 				}
 			)
 		];
-		// Track each handle separately. A rejected registration must not
-		// leave the other shell listeners running after navigation.
-		await Promise.all(
-			subscriptions.map(async (pending) => {
-				releaseOnAbort(signal, await pending);
-			})
-		);
+		// Each subscription owns its cleanup even if another one rejects.
+		await Promise.all(subscriptions);
 		if (signal.aborted) return;
 		this.open = this.wasOpen;
 		const poll = setInterval(() => {
