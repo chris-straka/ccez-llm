@@ -1950,7 +1950,7 @@ export function persistChats(state: ChatState, store?: KeyValueStore): void {
 	}
 }
 
-function decodeChats(raw: string, onDamage?: () => void): Chat[] {
+export function decodeChats(raw: string, onDamage?: () => void): Chat[] {
 	const parsed = JSON.parse(raw) as Array<Chat & { pins?: unknown }>;
 	if (Array.isArray(parsed)) {
 		const valid = parsed.filter(

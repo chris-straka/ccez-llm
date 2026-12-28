@@ -341,6 +341,23 @@ the other tab warns the reader to copy their edits before reloading.
 writes. A [two-tab test](../e2e/persistence-reload.e2e.ts) adds a chat
 while an older tab renames a different one.
 
+[Notes](../src/lib/annotation-drafts-store.ts) merge by annotation ID
+under the [same lock](../src/lib/history-storage.ts). A failed write
+leaves the previous snapshot intact. Before replacing unreadable data,
+the app saves and reads back a recovery copy. If that fails, the original
+stays in place.
+
+### Backup and recovery
+
+The [backup importer](../src/lib/history-backup.ts) checks a versioned
+file, assigns fresh IDs and reconnects notes and summary markers.
+It adds to the latest stored data while holding the history lock.
+It rolls back earlier writes if a later storage write fails, then updates
+the live chat list only on success. Local storage cannot guarantee an
+atomic multi-file write across a process crash. [Failure tests](../src/lib/history-backup.test.ts)
+cover each write and [browser tests](../e2e/history-backup.e2e.ts)
+exercise the actual file picker and download.
+
 ## Running the checks
 
 Use Node.js 24 and Bun. From the repository root, install with

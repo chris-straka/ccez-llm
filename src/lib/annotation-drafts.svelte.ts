@@ -576,6 +576,7 @@ export class AnnotationDrafts {
 	 */
 	resumeUnanswered(): void {
 		for (const ann of unansweredAnnotations(this.list)) {
+			if (ann.manualRetry) continue;
 			if (this.asking.has(ann.id)) continue;
 			if (this.failed.has(ann.id)) continue;
 			void this.ask(ann, { skipWhenKeyless: true });

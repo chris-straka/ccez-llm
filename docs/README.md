@@ -91,6 +91,24 @@ closes the active card, panel, or menu first.
 The full [shortcut and gesture list](../src/lib/shortcuts.ts) is available
 at the bottom of Settings.
 
+## Back up and restore chats
+
+In **Settings → Chat → Backup**, choose **Download**. The JSON file
+contains saved conversations, attachments, word notes and follow-ups,
+display and study preferences, and your system prompt. Keep it private.
+It is plain text. Provider keys and endpoint settings stay on the device.
+Anything you pasted into a message or prompt will be in the file.
+
+Choose **Restore…**, select a file you trust and check the counts.
+**Restore copies** adds separate conversations, even if the originals
+are still present. Restore preferences only if you also want the previous
+system prompt and appearance. Restoring chats turns off the five-message
+limit. Reconnect your provider separately on a new device.
+
+If the app cannot read a history file, download the damaged file from
+the same section before clearing any storage. This is a raw copy for
+manual recovery. The restore picker accepts a valid backup only.
+
 ## Data and API usage
 
 - **On this device.** The app stores chats and annotations locally.

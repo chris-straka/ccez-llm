@@ -146,10 +146,21 @@ export function createChatSaver(
 		pending = undefined;
 		write?.();
 	}
-	return (chats: Chat[], store: KeyValueStore, web: boolean) => {
+	const save = (chats: Chat[], store: KeyValueStore, web: boolean) => {
 		const next = JSON.stringify(chats);
 		if (!web) return commit(store, next);
 		pending = () => commit(store, next);
 		queueHistoryWrite(flush);
 	};
+	// The backup importer writes new chats under the same lock. Mark
+	// those rows as known so the first edit after restore is applied.
+	return Object.assign(save, {
+		includeImported(chats: Chat[]) {
+			previous = JSON.stringify([
+				...(JSON.parse(previous) as Chat[]),
+				...chats
+			]);
+			unchanged = undefined;
+		}
+	});
 }

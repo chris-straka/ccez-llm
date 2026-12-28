@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ChatState } from "$lib/chat";
 	import { ui } from "$lib/ui.svelte";
 	import { licensesView } from "$lib/overlays.svelte";
 	import { activeProviderSettings, type AppSettings } from "$lib/settings";
@@ -19,6 +20,7 @@
 	import "./settings/panels.css";
 
 	interface Props {
+		history?: ChatState | undefined;
 		settings: AppSettings;
 		/** Drawer open: an opening with no usable key lands on Model. */
 		open?: boolean;
@@ -51,6 +53,7 @@
 	}
 
 	let {
+		history,
 		settings = $bindable(),
 		open = false,
 		onClose,
@@ -302,7 +305,13 @@
 />
 <LayoutPanel bind:settings {androidUI} />
 <AppearancePanel bind:settings />
-<DefaultsPanel bind:settings {androidUI} gameLineToggle={onGameLineToggle} />
+<DefaultsPanel
+	{history}
+	{open}
+	bind:settings
+	{androidUI}
+	gameLineToggle={onGameLineToggle}
+/>
 <ProviderPanel bind:settings {onCommit} />
 <div class="keys-updates" id="settings-updates">
 	<section aria-labelledby="keys-heading">

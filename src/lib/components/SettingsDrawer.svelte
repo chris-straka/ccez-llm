@@ -7,6 +7,7 @@ double-click to close, inert while shut), the fixed-width inner, and
 their surfaces. The panel node crosses as $bindable (page focus
 bookkeeping reads it). -->
 <script lang="ts">
+	import type { ChatState } from "$lib/chat";
 	import { ui } from "$lib/ui.svelte";
 	import type { AppSettings } from "$lib/settings";
 	import type { VoiceLangFollow } from "$lib/voiceTiers";
@@ -25,6 +26,7 @@ bookkeeping reads it). -->
 	}
 
 	interface Props {
+		history?: ChatState | undefined;
 		open: boolean;
 		settings: AppSettings;
 		android: boolean;
@@ -39,6 +41,7 @@ bookkeeping reads it). -->
 	}
 
 	let {
+		history,
 		open,
 		settings = $bindable(),
 		android,
@@ -76,6 +79,7 @@ bookkeeping reads it). -->
 	<!-- Fixed-width inner: the panel clips instead of reflowing text mid-collapse. -->
 	<div class="settings-inner">
 		<SettingsPanel
+			{history}
 			bind:settings
 			{open}
 			{followVoice}

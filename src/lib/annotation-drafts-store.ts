@@ -21,7 +21,7 @@ import { reportSaveFailure } from "./save-failure";
  */
 export const DRAFT_KEY = "ccez-llm-annotations-v1";
 /** Pre-rename key (ccez-studio era): read once, then saves move to DRAFT_KEY. */
-const LEGACY_DRAFT_KEY = "ccez-studio-annotations-v1";
+export const LEGACY_DRAFT_KEY = "ccez-studio-annotations-v1";
 
 function validStoryAnchor(raw: unknown): StoryAnchor | undefined {
 	if (!raw || typeof raw !== "object") return undefined;
@@ -88,6 +88,7 @@ export function cleanDraftList(raw: unknown): Annotation[] {
 		if (typeof a.quote !== "string" || typeof a.comment !== "string") continue;
 		out.push({
 			id: a.id,
+			...(a.manualRetry === true ? { manualRetry: true } : {}),
 			...(typeof a.answeredAt === "number" ? { answeredAt: a.answeredAt } : {}),
 			...(messageId ? { messageId } : {}),
 			...(story ? { story } : {}),
@@ -195,7 +196,7 @@ export function saveDraftAnnotations(
 export function createDraftStore() {
 	const entries = new Map<
 		string,
-		{ base: Annotation[]; pending?: Annotation[] }
+		{ base: Annotation[]; pending?: Annotation[]; failed?: boolean }
 	>();
 	function read(id: string) {
 		const pending = entries.get(id)?.pending;
@@ -214,11 +215,13 @@ export function createDraftStore() {
 		const snapshot = cleanDraftList(JSON.parse(JSON.stringify(list)));
 		if (
 			!discard &&
+			!entry.failed &&
 			JSON.stringify(entry.pending ?? entry.base) === JSON.stringify(snapshot)
 		)
 			return;
 		entries.set(id, entry);
 		entry.pending = snapshot;
+		entry.failed = false;
 		queueHistoryWrite(() => {
 			if (entry.pending !== snapshot) return;
 			if (
@@ -231,7 +234,7 @@ export function createDraftStore() {
 			) {
 				entries.delete(id);
 				if (!discard) entries.set(id, { base: snapshot });
-			}
+			} else entry.failed = true;
 		});
 	}
 	return { read, save };

@@ -347,7 +347,7 @@ export interface AppSettings {
 	aiTitles: boolean;
 }
 
-const STORAGE_KEY = "ccez-llm-settings-v1";
+export const STORAGE_KEY = "ccez-llm-settings-v1";
 /** Pre-rename key (ccez-studio era): read once, then saves move to STORAGE_KEY. */
 const LEGACY_STORAGE_KEY = "ccez-studio-settings-v1";
 

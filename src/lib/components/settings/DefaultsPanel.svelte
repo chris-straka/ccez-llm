@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ChatState } from "$lib/chat";
 	import { ui } from "$lib/ui.svelte";
 	import { activeProviderSettings, type AppSettings } from "$lib/settings";
 	import { thinkingFor, resolveThinkingId } from "$lib/providers/thinking";
@@ -8,17 +9,26 @@
 	import DictionariesSection from "./DictionariesSection.svelte";
 	import GrammarHistory from "./GrammarHistory.svelte";
 	import { grammarReview } from "$lib/grammarReview.svelte";
+	import HistoryBackup from "./HistoryBackup.svelte";
 	import SettingRow from "./SettingRow.svelte";
 	import "./panels.css";
 
 	interface Props {
+		open?: boolean;
+		history?: ChatState | undefined;
 		settings: AppSettings;
 		androidUI: boolean;
 		/** Game-line toggle (page opens/closes the window). */
 		gameLineToggle: () => void;
 	}
 
-	let { settings = $bindable(), androidUI, gameLineToggle }: Props = $props();
+	let {
+		history,
+		open = false,
+		settings = $bindable(),
+		androidUI,
+		gameLineToggle
+	}: Props = $props();
 
 	// Desktop rows only where the feature exists: window capture (and
 	// the game line it feeds) is macOS-only, and Windows/Linux shells
@@ -95,6 +105,7 @@
 			<span>{ui("Keep only the last 5 messages")}</span>
 		</label>
 	</SettingRow>
+	{#if history}<HistoryBackup state={history} {settings} {open} />{/if}
 	{#if grammarReview.start}
 		<SettingRow name={ui("Grammar practice")} class="grammar-practice">
 			<button

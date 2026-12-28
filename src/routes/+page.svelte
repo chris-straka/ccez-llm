@@ -6019,6 +6019,7 @@
 	/>
 
 	<SettingsDrawer
+		history={chatState}
 		open={settingsOpen}
 		bind:settings
 		{followVoice}

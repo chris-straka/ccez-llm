@@ -56,6 +56,8 @@ export interface Annotation {
 	 * comment. Absent means unanswered — badges stay neutral.
 	 */
 	answer?: string;
+	/** Never start a paid request just because an imported note was opened. */
+	manualRetry?: true;
 	/**
 	 * Follow-ups argued in the answer card, in order: the learner's
 	 * reply and the model's answer (absent while it is on the wire).
