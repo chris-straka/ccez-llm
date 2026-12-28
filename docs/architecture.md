@@ -213,6 +213,12 @@ important distinctions. For example, an answer card can claim **E**
 before a hovered message, while a field keeps the letter. Undo reaches
 the browser if there is no deleted message to restore.
 
+The [row shortcuts](../src/lib/message-actions.ts) keep edits out of sidebar
+previews. [Cut](../src/lib/message-clipboard.ts) waits for a successful copy,
+then checks the original chat, message ID and text before deleting anything.
+A [browser test](../e2e/row-hide.e2e.ts) removes the row during that wait
+and checks that the following message survives.
+
 The [drill tests](../src/lib/listen.test.ts) cover competing actions. The
 [browser tests](../e2e/listen.e2e.ts) exercise the same keys in a running drill.
 

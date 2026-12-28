@@ -1,4 +1,6 @@
 /** Decisions shared by hovered-message shortcuts and the action row. */
+import type { ChatMsg } from "./chat";
+import type { MessageKeyAction } from "./keybindings";
 import type { LocalAid } from "./reading";
 
 /**
@@ -54,4 +56,36 @@ export function trimWarning(
 		return "Hover an assistant message to trim above it.";
 	if (index <= 0) return "Nothing above to trim.";
 	return null;
+}
+
+export type RowAction = Extract<MessageKeyAction, `${string}-hovered`>;
+
+/** A shortcut can read a preview, but an edit by row index must never
+ * reach the hidden conversation. Rerun targets the preceding question. */
+export function rowShortcut(
+	action: RowAction,
+	facts: {
+		messages: ChatMsg[];
+		index: number;
+		previewing: boolean;
+		sending: boolean;
+	}
+) {
+	const { messages, index, previewing, sending } = facts;
+	const message = messages[index];
+	if (action === "copy-hovered" || action === "speak-hovered")
+		return message ? ({ action, message } as const) : null;
+	if (previewing) return null;
+	if (action === "trim-hovered") {
+		const warning = trimWarning(messages, index);
+		if (warning) return { action: "warn", warning } as const;
+	}
+	if (!message) return null;
+	if (action === "edit-hovered" && !canEditMessage(messages, index))
+		return null;
+	if (action === "rerun-hovered") {
+		const at = rerunIndexFor(messages, index, sending);
+		return at === null ? null : ({ action, index: at } as const);
+	}
+	return { action, index, message } as const;
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { rowShortcut, type RowAction } from "$lib/message-actions";
+	import { createMessageClipboard } from "$lib/message-clipboard";
 	import {
 		workspaceShortcut,
 		type CommandAction,
@@ -183,11 +185,6 @@
 		migrateLegacySecret,
 		tauriBackendAvailable
 	} from "$lib/secrets";
-	import {
-		trimWarning,
-		canEditMessage,
-		rerunIndexFor
-	} from "$lib/message-actions";
 	import Toasts from "$lib/components/Toasts.svelte";
 	import SelMenu from "$lib/components/SelMenu.svelte";
 	import Attachments from "$lib/components/Attachments.svelte";
@@ -1160,7 +1157,7 @@
 			menu.story && menu.range
 				? scopePlainText(menu.range.cloneContents())
 				: menu.quote;
-		if (text) copyPlain(text, "Copied");
+		if (text) copyPlain(text);
 	}
 	const aids = createMessageAids({
 		provider: () => providerKeys.resolveActive(),
@@ -2607,7 +2604,7 @@
 	 */
 	function copyAttachment(att: Attachment): void {
 		if (att.kind === "text" && att.text !== null) {
-			copyPlain(att.text, "Copied");
+			copyPlain(att.text);
 			return;
 		}
 		if (att.kind === "image" && att.dataUrl) {
@@ -2945,50 +2942,27 @@
 		flashToast(note);
 	}
 
-	function copyPlain(text: string, note: string): void {
-		// Every copy button ticks: the clipboard gives no visible
-		// confirmation of its own.
+	const clipboard = createMessageClipboard({
+		get chat() {
+			return chat;
+		},
+		remove: removeMessage,
+		confirm: flashCopyToast,
+		fail: flashErrorToast
+	});
+
+	function copyPlain(text: string): void {
 		buzzTap();
-		const failed = "Couldn't copy to the clipboard.";
-		if (!navigator.clipboard) {
-			flashErrorToast(failed);
-			return;
-		}
-		void navigator.clipboard.writeText(text).then(
-			() => flashCopyToast(note),
-			() => flashErrorToast(failed)
-		);
+		void clipboard.copy(text);
 	}
 
 	function copyText(content: string, role: string): void {
-		copyPlain(messageCopyText(content, role, sourcesWanted), "Copied");
+		copyPlain(messageCopyText(content, role, sourcesWanted));
 	}
 
 	/** Copy one annotation (either overlay): quote plus comment, no numbers. */
 	function copyAnnotation(quote: string, comment: string): void {
-		copyPlain(annotationCopyText(quote, comment), "Copied");
-	}
-
-	/**
-	 * Cut the hovered message: the clipboard write must land first —
-	 * deleting up front would strand the text when copying fails.
-	 */
-	function cutHoverMessage(index: number): void {
-		const target = chat.messages[index];
-		if (!target) return;
-		const text = plainBody(target.content, target.role, sourcesWanted);
-		const done = navigator.clipboard?.writeText(text);
-		if (done === undefined) {
-			flashErrorToast("Couldn't copy to the clipboard.");
-			return;
-		}
-		void done.then(
-			() => {
-				removeMessage(index);
-				flashCopyToast("Cut to clipboard");
-			},
-			() => flashErrorToast("Couldn't copy to the clipboard.")
-		);
+		copyPlain(annotationCopyText(quote, comment));
 	}
 
 	/** Viewed-message index under a tap point (multi-finger deletes):
@@ -5178,9 +5152,10 @@
 			inEditable: isEditableTarget(event.target),
 			inField: isFieldTarget(event.target),
 			summon: isSummonHotkey(event),
-			hovered: hoveredIdx >= 0,
+			hovered: !previewing && hoveredIdx >= 0,
 			hoverBadgeId: annotateMode.hoverBadgeId,
-			hasHoveredMessage: hoveredIdx >= 0 && !!chat.messages[hoveredIdx],
+			hasHoveredMessage:
+				!previewing && hoveredIdx >= 0 && !!chat.messages[hoveredIdx],
 			answerId: annotateMode.answerClosing
 				? null
 				: (annotateMode.answerPop?.id ?? null)
@@ -5219,8 +5194,20 @@
 		return true;
 	}
 
-	/** Use the active conversation for edits. Read-only actions address
-	 * the displayed row, which can belong to a sidebar preview. */
+	function expandSelection(event: KeyboardEvent) {
+		const selection = window.getSelection();
+		const quote = selection?.toString() ?? "";
+		if (!quote.trim() || !editor) return;
+		event.preventDefault();
+		annotateMode.selMenu = null;
+		selection?.removeAllRanges();
+		composerFiles.setText(
+			expandDraft(editor.getText(), quote, expandAskFor(activeReplyCode))
+		);
+		enterEditMode();
+		void tick().then(() => editor?.caretToEnd());
+	}
+
 	function handleMessageKey(event: KeyboardEvent, inEditor: boolean): boolean {
 		const shortcut = messageShortcut(event, {
 			inEditor,
@@ -5230,128 +5217,114 @@
 			pointer: lastPointer,
 			news: newsMode.news !== null
 		});
-		if (annotateShortcut(event, shortcut, annotateMode)) return true;
-		const msgAction = shortcut.action;
-
-		if (!msgAction) return false;
-		if (msgAction === "expand-selection") {
-			const quote = window.getSelection()?.toString() ?? "";
-			const ed = editor;
-			if (!quote.trim() || !ed) return true;
-			event.preventDefault();
-			annotateMode.selMenu = null;
-			window.getSelection()?.removeAllRanges();
-			composerFiles.setText(
-				expandDraft(ed.getText(), quote, expandAskFor(activeReplyCode))
-			);
-			enterEditMode();
-			void tick().then(() => editor?.caretToEnd());
-			return true;
-		}
-		if (msgAction === "pin-pinyin" || msgAction === "pin-furigana") {
-			const idx = centerMessageIndex();
-			const target = idx >= 0 ? viewChat.messages[idx] : undefined;
-			const kind = msgAction === "pin-pinyin" ? "pinyin" : "furigana";
-			if (!target || !aids.toggle(target, kind, activeReplyCode)) return false;
-			consumeEvent(event);
-			return true;
-		}
-		if (msgAction === "exit-fullscreen") {
-			consumeEvent(event);
-			shortcutKeys.exit();
-			return true;
-		}
-		if (
-			msgAction === "speak-word" ||
-			msgAction === "speak-sentence" ||
-			msgAction === "speak-paragraph"
-		) {
-			consumeEvent(event);
-			if (lastHoverClient)
-				pointerSpeech.speakUnitAtPoint(
-					lastHoverClient.x,
-					lastHoverClient.y,
-					msgAction === "speak-word"
-						? "word"
-						: msgAction === "speak-sentence"
-							? "sentence"
-							: "paragraph"
-				);
-			else buzzNo();
-			return true;
-		}
-
-		const index = hoveredIdx;
-		const target = viewChat.messages[index];
-		switch (msgAction) {
-			case "fold-hovered": {
-				const row = chat.messages[index];
-				if (!row) return false;
-				event.preventDefault();
-				toggleFold(row.id);
-				break;
+		const action = shortcut.action;
+		switch (action) {
+			case null:
+				return false;
+			case "annotate-selection":
+			case "annotate-hovered-instant":
+			case "annotate-empty":
+				return annotateShortcut(event, shortcut, annotateMode);
+			case "expand-selection":
+				expandSelection(event);
+				return true;
+			case "pin-pinyin":
+			case "pin-furigana": {
+				const target = viewChat.messages[centerMessageIndex()];
+				const kind = action === "pin-pinyin" ? "pinyin" : "furigana";
+				if (!target || !aids.toggle(target, kind, activeReplyCode))
+					return false;
+				consumeEvent(event);
+				return true;
 			}
-			case "edit-hovered":
-				if (!canEditMessage(chat.messages, index)) return false;
-				event.preventDefault();
-				editMessage(index);
-				break;
-			case "rerun-hovered": {
-				const at = rerunIndexFor(
-					chat.messages,
-					index,
-					isSending(chatState, chat.id)
-				);
-				if (at === null) return false;
-				event.preventDefault();
-				rerunFrom(at);
-				break;
+			case "exit-fullscreen":
+				consumeEvent(event);
+				shortcutKeys.exit();
+				return true;
+			case "speak-word":
+			case "speak-sentence":
+			case "speak-paragraph": {
+				const unit = {
+					"speak-word": "word",
+					"speak-sentence": "sentence",
+					"speak-paragraph": "paragraph"
+				} as const;
+				consumeEvent(event);
+				if (lastHoverClient)
+					pointerSpeech.speakUnitAtPoint(
+						lastHoverClient.x,
+						lastHoverClient.y,
+						unit[action]
+					);
+				else buzzNo();
+				return true;
 			}
-			case "trim-hovered": {
-				const warning = trimWarning(chat.messages, index);
-				if (warning) {
-					flashToast(warning);
-					return true;
-				}
-				event.preventDefault();
-				void trimAbove(chat, index);
-				break;
-			}
-			case "cut-hovered":
-				event.preventDefault();
-				cutHoverMessage(index);
-				break;
-			case "delete-hovered":
-				event.preventDefault();
-				removeMessage(index);
-				break;
 			case "delete-badge":
 				if (annotateMode.hoverBadgeId === null) return false;
 				event.preventDefault();
 				annotateMode.removeAnnotation(annotateMode.hoverBadgeId);
-				break;
+				return true;
+			default:
+				return handleRowKey(event, action);
+		}
+	}
+
+	function handleRowKey(event: KeyboardEvent, action: RowAction): boolean {
+		const plan = rowShortcut(action, {
+			messages: viewChat.messages,
+			index: hoveredIdx,
+			previewing,
+			sending: action === "rerun-hovered" && isSending(chatState, chat.id)
+		});
+		if (!plan) return false;
+		switch (plan.action) {
+			case "warn":
+				flashToast(plan.warning);
+				return true;
 			case "delete-annotations-hovered":
-				if (!target || !clearMessageAnnotations(target.id)) return false;
+				if (!clearMessageAnnotations(plan.message.id)) return false;
 				event.preventDefault();
-				break;
+				return true;
 			case "copy-hovered":
-				if (!target) return false;
 				consumeEvent(event);
-				copyText(target.content, target.role);
-				break;
+				copyText(plan.message.content, plan.message.role);
+				return true;
 			case "branch-hovered":
-				if (!target) return false;
 				consumeEvent(event);
-				branchFrom(chatState, index);
-				break;
+				branchFrom(chatState, plan.index);
+				return true;
 			case "speak-hovered":
-				if (!target || !messageSpeakable(target)) return false;
+				if (!messageSpeakable(plan.message)) return false;
 				consumeEvent(event);
-				if (messageSpeaking(target)) stopVoice();
-				else void speakReply(target);
+				if (messageSpeaking(plan.message)) stopVoice();
+				else void speakReply(plan.message);
+				return true;
+		}
+		event.preventDefault();
+		switch (plan.action) {
+			case "fold-hovered":
+				toggleFold(plan.message.id);
+				break;
+			case "edit-hovered":
+				editMessage(plan.index);
+				break;
+			case "rerun-hovered":
+				rerunFrom(plan.index);
+				break;
+			case "trim-hovered":
+				void trimAbove(chat, plan.index);
+				break;
+			case "cut-hovered":
+				void clipboard.cut(
+					plan.message,
+					plainBody(plan.message.content, plan.message.role, sourcesWanted)
+				);
+				break;
+			case "delete-hovered":
+				removeMessage(plan.index);
 				break;
 			default:
-				return false;
+				return plan.action satisfies never;
 		}
 		return true;
 	}
@@ -5872,6 +5845,7 @@
 		}
 		return () => {
 			page.abort();
+			clipboard.destroy();
 			aids.destroy();
 			refsCard.close();
 			noteEditor.close();

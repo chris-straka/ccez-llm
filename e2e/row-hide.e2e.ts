@@ -75,3 +75,36 @@ test("message tips stay hidden on a short hover and appear after the delay", asy
 	});
 	expect(states).toEqual({ early: "0", late: "1" });
 });
+
+test("a delayed cut never deletes the message that replaced its row", async ({
+	page
+}) => {
+	await page.evaluate(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			configurable: true,
+			value: {
+				writeText: (text: string) =>
+					new Promise<void>((resolve) => {
+						document.body.dataset.pendingCopy = text;
+						window.addEventListener("complete-copy", () => resolve(), {
+							once: true
+						});
+					})
+			}
+		});
+	});
+	await page.mouse.click(8, 200);
+	await page.locator("article.user .rendered").hover();
+	await page.keyboard.press("x");
+	await expect(page.locator("body")).toHaveAttribute(
+		"data-pending-copy",
+		"hello there"
+	);
+	await page.keyboard.press("Shift+d");
+	await expect(page.locator("article.user")).toHaveCount(0);
+	await page.evaluate(() => window.dispatchEvent(new Event("complete-copy")));
+	await expect(page.locator(".toast")).toHaveText("Copied");
+	await expect(page.locator("article.assistant .rendered")).toContainText(
+		"hi back at you"
+	);
+});
