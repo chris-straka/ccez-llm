@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { escapeTarget } from "$lib/escape-key";
 	import { watchBadgeHold } from "$lib/badge-hold";
 	import {
 		createEmptySpaceTaps,
@@ -516,7 +517,7 @@
 		STEP_GAP_MS,
 		beatAllowed
 	} from "$lib/uiHaptics";
-	import { backLayer, type BackLayer } from "$lib/androidBack";
+	import { backLayer, type BackFacts, type BackLayer } from "$lib/androidBack";
 	import { filesFromNative } from "$lib/imageIn";
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import { WordList } from "$lib/wordList.svelte";
@@ -8509,44 +8510,99 @@
 		}
 	}
 
-	/**
-	 * Android's back closes the topmost open layer (androidBack.ts)
-	 * before the app. The shell's back listener is held only while
-	 * something is open: with nothing open, Tauri runs the system back
-	 * and the app closes as before.
-	 */
+	// Escape and Android Back see the same overlays. Back skips fading
+	// cards so the next press can reach the layer underneath.
+	const openLayers = $derived({
+		"settings-sub": dictManager.open || licensesView.open,
+		inspect: inspector.char !== null,
+		shortcuts: shortcutsOpen,
+		"chat-switcher": chatSwitcherOpen,
+		palette: palette.open,
+		find: find.open,
+		rename: renamingChatId !== null,
+		capture: captureStaged !== null,
+		"capture-menu": captureMenu.open,
+		answer: annotateMode.answerPop !== null,
+		note: annPop !== null,
+		"lang-menu": openLangMenu !== null,
+		selection: annotateMode.selMenu !== null,
+		review: reviewOpen,
+		refs: refsPopOpen !== null,
+		tags: expandedTags.length > 0,
+		"news-pick": newsMode.staged !== null && !newsMode.newsBusy,
+		reader: reader !== null,
+		edit: editingMsgId !== null,
+		settings: settingsOpen,
+		chats: !settings.sidebarCollapsed,
+		listen: listenMode.open,
+		news: newsMode.news !== null
+	} satisfies Required<BackFacts>);
+
 	const backTarget = $derived(
 		androidUI
 			? backLayer({
-					"settings-sub": dictManager.open || licensesView.open,
-					inspect: inspector.char !== null,
-					shortcuts: shortcutsOpen,
-					"chat-switcher": chatSwitcherOpen,
-					palette: palette.open,
-					find: find.open,
-					rename: renamingChatId !== null,
-					capture: captureStaged !== null,
-					"capture-menu": captureMenu.open,
-					answer:
-						annotateMode.answerPop !== null && !annotateMode.answerClosing,
-					note: annPop !== null && !annPopClosing,
-					"lang-menu": openLangMenu !== null,
-					selection: annotateMode.selMenu !== null,
-					review: reviewOpen,
-					refs: refsPopOpen !== null,
-					tags: expandedTags.length > 0,
-					"news-pick": newsMode.staged !== null && !newsMode.newsBusy,
-					reader: reader !== null,
-					edit: editingMsgId !== null,
-					settings: settingsOpen,
-					chats: !settings.sidebarCollapsed,
-					listen: listenMode.open,
-					news: newsMode.news !== null
+					...openLayers,
+					answer: openLayers.answer && !annotateMode.answerClosing,
+					note: openLayers.note && !annPopClosing
 				})
 			: null
 	);
 	const backHeld = $derived(backTarget !== null);
-	function closeBackLayer(layer: BackLayer): void {
+
+	/** Escape is captured before the editor and note fields see it. */
+	function dismissEscape(inEditor: boolean) {
+		const target = escapeTarget(openLayers, { phone: androidUI, inEditor });
+		switch (target) {
+			case "inspect":
+			case "shortcuts":
+				// Escape closes the entire inspector. Android Back walks its trail.
+				shortcutsOpen = false;
+				inspector.close();
+				return;
+			case "palette":
+				if (!searchDialog?.focusResultsFromInput()) closeSearch();
+				return;
+			case "chats":
+				endPreview();
+				closeLayer(target);
+				return;
+			case "composer":
+				// Blur leaves ordinary speech playing, but ends a hands-free loop.
+				editor?.blur();
+				if (converse !== "idle") dispatchConverse({ type: "toggle" });
+				annotateMode.selMenu = null;
+				readingPanels.dismiss();
+				openLangMenu = null;
+				return;
+			case "background": {
+				cancelAnnPop();
+				annotateMode.selMenu = null;
+				readingPanels.dismiss();
+				inspector.close();
+				openLangMenu = null;
+				settingsOpen = false;
+				shortcutsOpen = false;
+				stopVoice();
+				if (converse !== "idle") dispatchConverse({ type: "toggle" });
+				// Leave selections in editors and form fields intact.
+				const selection = window.getSelection();
+				const anchor = selection?.anchorNode;
+				const el = anchor instanceof Element ? anchor : anchor?.parentElement;
+				if (
+					selection &&
+					!selection.isCollapsed &&
+					el?.closest(".messages .rendered, .news-card-title")
+				)
+					annotateMode.clearSelection();
+				if (focusMode === "scroll" && !scrollFromPrompt) exitScrollMode();
+				return;
+			}
+			default:
+				closeLayer(target);
+		}
+	}
+
+	function closeLayer(layer: BackLayer): void {
 		switch (layer) {
 			case "settings-sub":
 				dictManager.open = false;
@@ -8636,7 +8692,7 @@
 				const { onBackButtonPress } = await import("@tauri-apps/api/app");
 				const listener = await onBackButtonPress(() => {
 					const layer = untrack(() => backTarget);
-					if (layer) closeBackLayer(layer);
+					if (layer) closeLayer(layer);
 				});
 				if (released) void listener.unregister().catch(() => {});
 				else held = listener;
@@ -9782,129 +9838,6 @@
 			requestAnimationFrame(() => editor?.remeasure())
 		);
 
-		/**
-		 * One Escape ladder for the whole app (capture phase, so it
-		 * pre-empts bubble-phase widget handlers like the pill's own
-		 * Esc): topmost layer first, exactly one layer per press.
-		 * Callers preventDefault + stopPropagation around it.
-		 */
-		const dismissEscape = (inEditor: Element | null | undefined): void => {
-			if (dictManager.open || licensesView.open) {
-				// Opened from Settings: Esc closes it, Settings stays.
-				dictManager.open = false;
-				licensesView.open = false;
-			} else if (shortcutsOpen || inspector.char) {
-				// A modal always wins Esc, even from inside the prompt.
-				shortcutsOpen = false;
-				inspector.close();
-			} else if (chatSwitcherOpen) {
-				// The phone switcher dismisses like any modal.
-				closeChatSwitcher();
-			} else if (palette.open) {
-				if (!searchDialog?.focusResultsFromInput()) closeSearch();
-			} else if (find.open) {
-				// The find bar closes from anywhere (its input included).
-				closeFind();
-			} else if (renamingChatId) {
-				// A chat rename cancels, leaving the old name.
-				cancelRename();
-			} else if (!androidUI && !settings.sidebarCollapsed) {
-				// The desktop chat list is a window over the chat: Esc
-				// closes it like Settings (its search box included).
-				// The phone drawer keeps its swipes.
-				endPreview();
-				toggleSidebar();
-			} else if (captureStaged) {
-				// The weak-capture overlay dismisses from anywhere (its
-				// input included) and hands the caret back — the
-				// component owns no Esc of its own, so this is the
-				// only closer and it cannot double-fire.
-				dismissCaptureStaged();
-			} else if (captureMenu.open) {
-				// The source menu sits below the overlay in z, so it
-				// dismisses right after it.
-				captureMenu = { open: false };
-			} else if (reviewOpen) {
-				// The annotations review closes from anywhere (the
-				// staged pill keeps its own Esc-to-discard below).
-				reviewOpen = false;
-			} else if (refsPopOpen) {
-				// A sent message's filed-annotations card sits below
-				// the review in z, so it dismisses right after it —
-				// but a row edit cancels first and the card stays
-				// open (a second Esc closes it).
-				if (refsEditing) cancelRefsEdit();
-				else refsPopOpen = null;
-			} else if (expandedTags.length > 0) {
-				// A history attachment popup is Svelte state (not DOM),
-				// so it sits in the ladder beside the filed-annotations
-				// card: Esc closes it.
-				expandedTags = [];
-			} else if (annotateMode.answerPop) {
-				// The answer card has no close button: Esc fades it.
-				annotateMode.closeAnswerPop();
-			} else if (
-				newsMode.staged &&
-				!newsMode.newsBusy &&
-				!annPop &&
-				!annotateMode.selMenu
-			) {
-				// Dismiss a headline highlight or note before leaving the story.
-				newsMode.unpick();
-			} else if (editingMsgId) {
-				// An in-progress message edit cancels from anywhere,
-				// including inside the prompt (capture phase pre-empts
-				// the editor, which binds nothing to Esc).
-				cancelMessageEdit();
-			} else if (inEditor) {
-				// ESC with the composer focused: drop the caret and
-				// dismiss composer-adjacent overlays. Voice keeps playing
-				// (it has its own toggle), but a live converse loop
-				// stops — Esc is its off switch from anywhere below
-				// the modals. Modals, search, and message edits keep
-				// their earlier branches above.
-				editor?.blur();
-				if (converse !== "idle") dispatchConverse({ type: "toggle" });
-				annotateMode.selMenu = null;
-				readingPanels.dismiss();
-				openLangMenu = null;
-			} else {
-				// A bare Esc must never reach the OS/browser default
-				// that exits native fullscreen — Esc+f is the only way
-				// out. No text harm outside fields.
-				// The pill's own Esc handler sits on its textarea
-				// (bubble phase), which this capture branch pre-empts —
-				// so close it here, or Esc strands an open box.
-				cancelAnnPop();
-				annotateMode.selMenu = null;
-				readingPanels.dismiss();
-				inspector.close();
-				openLangMenu = null;
-				settingsOpen = false;
-				shortcutsOpen = false;
-				stopVoice();
-				if (converse !== "idle") dispatchConverse({ type: "toggle" });
-				// Bare Esc drops a lingering message highlight with the
-				// menu (click-away parity): editor and field selections
-				// are another gesture's business and keep theirs.
-				const liveEsc = window.getSelection();
-				const escAnchor =
-					liveEsc?.anchorNode instanceof Element
-						? liveEsc.anchorNode
-						: liveEsc?.anchorNode?.parentElement;
-				if (
-					liveEsc &&
-					!liveEsc.isCollapsed &&
-					escAnchor?.closest(".messages .rendered, .news-card-title")
-				) {
-					annotateMode.clearSelection();
-				}
-				// Scroll mode entered from a deactivated prompt steps
-				// back out on Esc (prompt-entry Esc keeps scroll mode).
-				if (focusMode === "scroll" && !scrollFromPrompt) exitScrollMode();
-			}
-		};
-
 		const onKey = (event: KeyboardEvent) => {
 			// An IME owns its keys mid-composition: Enter picks the
 			// candidate and Esc drops the candidate list, never an app
@@ -10134,7 +10067,7 @@
 				// One ladder for every layer (see dismissEscape):
 				// topmost first, exactly one per press.
 				consumeEvent(event);
-				dismissEscape(inEditor);
+				dismissEscape(!!inEditor);
 				return;
 			}
 			if (chord === "toggle-palette") {
