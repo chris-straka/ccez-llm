@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createReadAloud } from "$lib/read-aloud";
+	import { createSpeechPlayback } from "$lib/speech-playback.svelte";
 	import { escapeTarget } from "$lib/escape-key";
 	import { watchBadgeHold } from "$lib/badge-hold";
 	import {
@@ -553,54 +555,34 @@
 	import {
 		setSpeechRate,
 		setSpeechVolume,
-		speakText,
-		speakMultilingual,
 		speechText,
 		latinFallback,
-		voiceSampleFor,
 		speechAttemptable,
-		messageSpeakableFor,
-		isMessageSpeaking,
-		speakTitleFor,
 		appendDictation,
 		dictationInsert,
 		micUnavailableMessage,
-		startSpeechError,
-		webSpeechErrorCopy,
-		speechErrorStep,
-		punjabiSpeechText,
 		effectiveSpeechLang,
-		stopSpeaking,
 		micAvailable,
-		dictateOnce,
-		type SpeakCallbacks
+		dictateOnce
 	} from "$lib/voice";
 	import {
 		prewarmNative,
-		speakNative,
-		speakNativeMulti,
-		stopNative,
-		friendlyNativeError,
 		nativeTtsSupported,
 		quoteLangFor,
-		quoteLangForContext,
 		sentenceForQuote,
 		sentenceLangsFor,
 		currentKeyboardInputSource
 	} from "$lib/nativeTts";
 	import { startNativeDictation } from "$lib/nativeDictate";
 	import {
-		acquireStudyWakeLock,
 		clearStudyBadge,
 		dismissReplyNotificationAsync,
 		drainPendingExternalAsync,
 		ensureReplyNotificationPermissionAsync,
 		hapticBeatAsync,
 		notifyReplyDoneAsync,
-		releaseStudyWakeLock,
 		setStudyBadge,
-		vibrateTick,
-		type WakeLockRelease
+		vibrateTick
 	} from "$lib/studyMedia";
 	import {
 		recognizeImageText,
@@ -1797,16 +1779,10 @@
 	}
 	/** Unified notice queue: inline/banner/voice/toast replace the five one-off flags. */
 	let notices = $state(emptyNotices());
-	let speakingId: string | null = $state(null);
-	/** Message a speak-aloud selection came from (tints its selection). */
-	let speakingSelection: string | null = $state(null);
-	/** Screen wake lock held while read-aloud/TTS plays (study sessions). */
-	let studyWakeLock: WakeLockRelease | null = null;
-	/** Release the read-aloud wake lock (stop, natural end, teardown). */
-	function releaseStudyWake(): void {
-		releaseStudyWakeLock(studyWakeLock);
-		studyWakeLock = null;
-	}
+	const playback = createSpeechPlayback(() => settings, setVoiceError);
+	const speakingId = $derived(playback.id);
+	const speakingSelection = $derived(playback.selection);
+	const { stop: stopVoice, voices: webVoices } = playback;
 	let canMic = $state(false);
 	let dictating = $state(false);
 	/** Transient top toast (copy confirmations, readings, saved notes).
@@ -2325,7 +2301,7 @@
 			return sentenceLangsFor(text, seed, voices, fallback);
 		},
 		speak: (text, lang, ended) =>
-			startSpeech("reader", text, lang, false, ended),
+			playback.start("reader", text, lang, { onNaturalEnd: ended }),
 		stop: () => {
 			if (speakingId === "reader") stopVoice();
 		}
@@ -2352,7 +2328,7 @@
 			setVoiceError("No voice for this language.");
 			return;
 		}
-		startSpeech("inspect", text, voiceLang);
+		playback.start("inspect", text, voiceLang);
 	}
 	/** Open the Inspect overlay for the live selection (single Han char only). */
 	function openInspect(): void {
@@ -5581,37 +5557,6 @@
 		}
 	}
 
-	function resetVoice(): void {
-		speakingId = null;
-		speakingSelection = null;
-		releaseStudyWake();
-	}
-
-	function stopVoice(): void {
-		stopSpeaking();
-		stopNative();
-		resetVoice();
-	}
-
-	/** Settings → Voice → Test voice: a sample line in the voice
-	language, with the picked voice, speed and volume; again stops. */
-	const VOICE_TEST_ID = "voice-test";
-	function testVoice(): void {
-		if (speakingId === VOICE_TEST_ID) {
-			stopVoice();
-			return;
-		}
-		const lang = latinFallback(settings.voiceLang);
-		startSpeech(VOICE_TEST_ID, voiceSampleFor(lang), lang);
-	}
-
-	/** Deleting the message that's playing stops its audio — a reply
-	must not keep talking over its own grave. Selection speech stops
-	with its source message too. */
-	function stopAudioForMessage(id: ChatMsgId): void {
-		if (isMessageSpeaking(id, speakingId, speakingSelection)) stopVoice();
-	}
-
 	/** Paste-fold toggle: replace the message (never mutate in place). */
 	function togglePasteFold(msg: ChatMsg, index: number): void {
 		setPasteFold(
@@ -5633,198 +5578,30 @@
 		if (androidUI) flashErrorToast(message);
 	}
 
-	/**
-	 * Bumped when the voice inventory arrives: getVoices() returns []
-	 * until the engine loads (notably slow in phone WebViews), and every
-	 * speak gate reads through webVoices, so the bump re-renders them
-	 * from disabled to live.
-	 */
-	let webVoiceVersion = $state(0);
-	/** Installed web voices (best-effort: [] reads as "unknown"). */
-	function webVoices(): Array<{ lang: string }> {
-		// Reactive subscription to the inventory bump (never negative).
-		if (webVoiceVersion < 0) return [];
-		try {
-			if (typeof speechSynthesis === "undefined") return [];
-			return speechSynthesis.getVoices();
-		} catch {
-			return [];
-		}
-	}
+	const readAloud = createReadAloud(playback, {
+		get settings() {
+			return settings;
+		},
+		openReader: (text) => void readerSession.open(text),
+		hideMenu: () => {
+			annotateMode.selMenu = null;
+		},
+		error: setVoiceError
+	});
+	const {
+		messageSpeaking,
+		messageSpeakable,
+		speakTitle,
+		speakQuote,
+		speakReply,
+		testVoice
+	} = readAloud;
 
-	/** Speak-button state per message (a playing message always offers Stop). */
-	function messageSpeakable(msg: ChatMsg): boolean {
-		return messageSpeakableFor(
-			settings.voiceEngine,
-			msg.content,
-			settings.voiceLang,
-			webVoices()
-		);
-	}
-
-	function startSpeech(
-		id: string,
-		text: string,
-		lang: string | ((sentence: string) => string),
-		quiet = false,
-		/** Natural end only (never stop/cancel): the reader's advance. */
-		onNaturalEnd?: () => void
-	): void {
-		stopSpeaking();
-		stopNative();
-		setVoiceError(null);
-		speakingId = id;
-		// Study sessions: keep the screen on while the utterance plays.
-		// A stale acquire resolving after stop/end releases immediately
-		// instead of holding the lock (see resetVoice).
-		void acquireStudyWakeLock().then((lock) => {
-			if (!lock) return;
-			if (speakingId === id) {
-				releaseStudyWake();
-				studyWakeLock = lock;
-			} else {
-				lock.release();
-			}
-		});
-		const useNative = settings.voiceEngine === "native";
-		const speakWeb = (cb: SpeakCallbacks): boolean =>
-			typeof lang === "function"
-				? speakMultilingual(text, lang, cb)
-				: speakText(text, lang, cb);
-		const speakNat = (cb: SpeakCallbacks): boolean =>
-			typeof lang === "function"
-				? speakNativeMulti(text, lang, cb, settings.nativeVoiceId)
-				: speakNative(text, lang, cb, settings.nativeVoiceId);
-		let fellBack = false;
-		const callbacks: SpeakCallbacks = {
-			onEnd: resetVoice,
-			onNaturalEnd,
-			onError: (message) => {
-				if (speechErrorStep({ useNative, fellBack }) === "fallback") {
-					// The bridge failed: say why, then read this utterance
-					// with web voices rather than leaving silence (quiet
-					// background readbacks skip the notice, not the retry).
-					fellBack = true;
-					if (!quiet)
-						setVoiceError(
-							`${friendlyNativeError(message)} Falling back to web voices.`
-						);
-					const ok = speakWeb({
-						onEnd: resetVoice,
-						onNaturalEnd,
-						onError: (webMessage) => {
-							if (!quiet)
-								setVoiceError(
-									webSpeechErrorCopy(webMessage, webVoices().length === 0)
-								);
-							resetVoice();
-						}
-					});
-					if (!ok) resetVoice();
-					return;
-				}
-				if (!quiet)
-					setVoiceError(
-						useNative
-							? friendlyNativeError(message)
-							: webSpeechErrorCopy(message, webVoices().length === 0)
-					);
-				resetVoice();
-			}
-		};
-		const ok = useNative ? speakNat(callbacks) : speakWeb(callbacks);
-		if (!ok) {
-			resetVoice();
-			// An empty inventory means no TTS engine/data on the device
-			// (check the OS text-to-speech settings); voices present but
-			// throwing is a different fault. Say which (see
-			// startSpeechError); quiet readbacks stay silent throughout.
-			const banner = startSpeechError({
-				quiet,
-				useNative,
-				inventoryEmpty: webVoices().length === 0
-			});
-			if (banner !== null) setVoiceError(banner);
-		}
-	}
-
-	async function speakReply(
-		msg: ChatMsg,
-		quiet = false,
-		/** Natural end only (never stop/cancel): the converse loop's re-listen. */
-		onNaturalEnd?: () => void
-	): Promise<boolean> {
-		const text = speechText(msg.content);
-		if (!text) return false;
-		const fallback = latinFallback(settings.voiceLang);
-		const voices = webVoices();
-		// No Punjabi voice on the device: the Hindi voice reads the
-		// transliteration instead of the default voice going silent.
-		const speakable = punjabiSpeechText(text, voices);
-		if (
-			!messageSpeakableFor(settings.voiceEngine, msg.content, fallback, voices)
-		) {
-			if (!quiet) setVoiceError("No voice for this language.");
-			return false;
-		}
-		const stripped = speakable.replace(/```[\s\S]*?```/g, " ");
-		if (!quiet && settings.readerMode !== "off") {
-			void readerSession.open(stripped);
-			return true;
-		}
-		// Whole-message voice seeds the Latin sentences; each one then
-		// resolves its own language, so four languages read in four
-		// voices (see sentenceLangsFor).
-		const seed = await quoteLangFor(stripped, fallback);
-		startSpeech(
-			msg.id,
-			speakable,
-			await sentenceLangsFor(
-				stripped,
-				seed,
-				voices,
-				latinFallback(settings.voiceLang)
-			),
-			quiet,
-			onNaturalEnd
-		);
-		return true;
-	}
-
-	/** Speak-button label. */
-	function speakTitle(msg: ChatMsg): string {
-		return speakTitleFor(messageSpeaking(msg));
-	}
-
-	/** This message owns the live utterance: a whole-reply readback
-	or a right-click quote pick from it. The speak button reads as
-	stop either way. */
-	function messageSpeaking(msg: ChatMsg): boolean {
-		return isMessageSpeaking(msg.id, speakingId, speakingSelection);
-	}
-
-	function maybeSpeakReply(inChat = chat): void {
-		if (!chatVoiceReadback(inChat, settings.voice)) return;
-		// Pinned to the chat that was sent from: completing while the
-		// user looks elsewhere must not read back some other chat's
-		// last message.
-		const last = inChat.messages[inChat.messages.length - 1];
-		if (last?.role === "assistant" && !last.error && last.content.trim()) {
-			// Background readback stays silent throughout: no banner for
-			// something the user never asked to hear, including a runtime
-			// failure after an attemptable-looking voice.
-			const voices = webVoices();
-			if (
-				!messageSpeakableFor(
-					settings.voiceEngine,
-					last.content,
-					settings.voiceLang,
-					voices
-				)
-			)
-				return;
+	function maybeSpeakReply(origin: Chat): void {
+		if (!chatVoiceReadback(origin, settings.voice)) return;
+		const last = origin.messages.at(-1);
+		if (last?.role === "assistant" && !last.error && last.content.trim())
 			void speakReply(last, true);
-		}
 	}
 
 	/**
@@ -5949,12 +5726,6 @@
 		void speakQuote(quote, msg.id, false, paragraph);
 	}
 
-	/**
-	 * Highlight-to-speak: only what was selected, only when asked. The quote
-	 * keeps its own language (script detection, then Apple's recognizer for
-	 * Latin scripts), so a French highlight gets a French voice even when
-	 * the message around it is English.
-	 */
 	/** Speech ownership key for a selection: the message id, or
 	 * the story link for headline picks (opaque either way). */
 	function selSpeakKey(sel: {
@@ -5967,69 +5738,6 @@
 	/** Same key for a filed annotation (message ids stay bare). */
 	function annSpeakKey(ann: Pick<Annotation, "messageId" | "story">): string {
 		return ann.messageId ?? `story:${ann.story?.link ?? ""}`;
-	}
-
-	async function speakQuote(
-		quote: string,
-		messageId: string,
-		keepMenu = false,
-		context: string = quote,
-		/** Voice already decided by the caller (the readings panel's
-		language): the panel and the voice must never disagree. */
-		langHint?: string
-	): Promise<void> {
-		// The highlight stays: hearing the quote shouldn't clear the
-		// selection it came from. Touch auto-read keeps the menu too,
-		// so Annotate stays one tap away after listening.
-		// Route off the surrounding paragraph, not the bare quote: two
-		// kanji identify nothing on their own (Han reads Chinese by
-		// default), so a kanji-only highlight inside Japanese text
-		// reads Japanese — the quote alone would read Chinese.
-		const voices = webVoices();
-		// Wave dashes and tildes hugging a quote are glyphs, not words
-		// (〜達 read its dash out loud): they never reach the voice.
-		quote = quote.replace(/^[〜～~\s]+|[〜～~\s]+$/gu, "");
-		if (!quote) return;
-		// No Punjabi voice on the device: the Hindi voice reads the
-		// transliteration instead of the default voice going silent.
-		quote = punjabiSpeechText(quote, voices);
-		context = punjabiSpeechText(context, voices);
-		const sentence = sentenceForQuote(context, quote);
-		const probe = sentence ?? context;
-		const lang = effectiveSpeechLang(
-			langHint ??
-				(await quoteLangForContext(
-					probe,
-					context,
-					latinFallback(settings.voiceLang)
-				)),
-			voices
-		);
-		if (!speechAttemptable(settings.voiceEngine, lang, voices)) {
-			annotateMode.selMenu = null;
-			setVoiceError("No voice for this language.");
-			return;
-		}
-		if (!keepMenu) annotateMode.selMenu = null;
-		speakingSelection = messageId;
-		// The surrounding voice seeds; each Latin sentence in the
-		// highlight still resolves its own language (see
-		// sentenceLangsFor), so a mixed highlight reads each part
-		// correctly and a kanji-only one keeps its context voice.
-		startSpeech(
-			"selection",
-			quote,
-			await sentenceLangsFor(
-				quote,
-				lang,
-				voices,
-				latinFallback(settings.voiceLang),
-				// Seed Latin identification from the whole message: the
-				// highlight alone can start mid-sentence, too short to
-				// identify, while its message holds whole sentences.
-				context
-			)
-		);
 	}
 
 	/** Pill-mic dictation into the annotation comment box. */
@@ -6964,7 +6672,7 @@
 	function removeMessage(index: number): void {
 		const doomed = chat.messages[index];
 		if (!doomed) return;
-		stopAudioForMessage(doomed.id);
+		playback.stopMessage(doomed.id);
 		const chatId = chat.id;
 		const last = chat.messages.length - 1;
 		const nativeLive =
@@ -11615,21 +11323,7 @@
 		void captureSupported().then((ok) => {
 			canCapture = ok;
 		});
-		// Voice inventory arrives async (slow on phones): the first
-		// getVoices() kicks the load, voiceschanged bumps the gates.
-		try {
-			if (typeof speechSynthesis !== "undefined") {
-				speechSynthesis.getVoices();
-				speechSynthesis.onvoiceschanged = () => {
-					webVoiceVersion++;
-				};
-				// Already loaded (desktop): still re-render once so the
-				// gates read the real inventory, not the first empty one.
-				if (speechSynthesis.getVoices().length > 0) webVoiceVersion++;
-			}
-		} catch {
-			// Speech stays gated off, as before.
-		}
+		const stopWatchingVoices = playback.watchVoices();
 		window.addEventListener("focus", onWinFocus);
 		// OS-global capture chord (desktop.rs): the frontend runs the
 		// capture→OCR→send pipeline off it. Null outside the shell;
@@ -11892,9 +11586,8 @@
 			searchPalette.destroy();
 			inspector.close();
 			readerSession.close();
-			stopSpeaking();
-			stopNative();
-			releaseStudyWake();
+			stopWatchingVoices?.();
+			stopVoice();
 			stopDictation?.();
 			editor?.destroy();
 			editor = null;
@@ -12648,7 +12341,7 @@
 			gameLine: () => void toggleGameLine(),
 			testVoice
 		}}
-		voiceTesting={speakingId === VOICE_TEST_ID}
+		voiceTesting={readAloud.testing}
 	/>
 
 	{#if !androidUI}
