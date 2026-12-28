@@ -6,6 +6,17 @@ codebase, and a static web build. The frontend owns UI and state; the Rust
 backend is thin and privileged (Keychain/Keystore, updater, native
 TTS/OCR/dictation, page fetch, Android background turns).
 
+## Where to run tests
+
+Keep all LLM testing off the owner's primary Mac (`z`) unless they
+explicitly request a local run. This includes headless tests, dev servers,
+test builds, browser automation, live demo checks and the native app tour.
+Use hosted CI or a remote fleet worker. Select a remote target explicitly
+because an unrestricted fleet job can land on the primary Mac. Use
+`fleet run --linux --snapshot` for frontend checks and add `--emulator`
+for Android. Run Mac-specific checks on a remote Mac. If no suitable
+worker is available, report the missing verification.
+
 ## Repo map
 
 - `src/routes/+page.svelte` — the chat route wires together state, effects,
@@ -63,7 +74,7 @@ TTS/OCR/dictation, page fetch, Android background turns).
   `src-tauri/.dev-secrets.json`, so rebuilds don't hit the Keychain.
 - MCP driver sessions: `tauri-plugin-mcp-bridge` is debug-only,
   desktop-only, localhost-bound; it loads after a dev-shell relaunch.
-- Driving the real Mac engine while the owner uses the machine:
+- Driving the real Mac engine on a remote test Mac:
   `bun scripts/drive-app.ts` builds and opens "Ccez LLM Dev" in the
   background (own identifier, so its own data and keys; no link
   scheme, no updater). `bun scripts/drive.ts` then runs JavaScript,
@@ -124,9 +135,9 @@ metadata` after a dependency change (`licenses.test.ts` fails until
 - Playwright: one invocation per file with combined `-g` patterns, then the
   whole file once; batch files into one invocation. No probe specs, no
   re-runs "just to look", no parallel same-file runs.
-- Stop the user's other `vite dev` / `tauri dev` shells before e2e (stale
-  builds). Never stop another session's MCP server or browser unless its
-  parent is dead.
+- Check the remote test worker for stale dev servers before e2e. Leave
+  the owner's local shells alone. Never stop another session's MCP server
+  or browser unless its parent is dead.
 - Read failures from the run that produced them; don't re-run for details.
 - Spec-only changes (`e2e/`, `*.test.ts`) never touch the running app: say
   no restart is needed.
