@@ -185,13 +185,6 @@ export interface FingerTrack {
 }
 
 /**
- * Two-finger horizontal chat step: both fingers glide mostly horizontally
- * in the same direction. Pinches change finger spread instead of gliding,
- * so a spread change vetoes the step and page zoom keeps working. Swipe
- * right steps newer (+1), swipe left steps older (-1). One finger still
- * scrolls, so the spare second finger owns navigation.
- */
-/**
  * Pinch-zoom font step: the finger spread moved a full step since the
  * baseline — +1 spread apart, -1 pinched together, 0 inside the step.
  * The caller re-baselines on nonzero so a held pinch keeps stepping.
@@ -236,6 +229,8 @@ export function twoFingerSlideDir(
 	return dy < 0 ? "top" : "bottom";
 }
 
+/** A horizontal swipe requires both fingers to travel together with
+ * little change in spread. The caller maps direction to a drawer. */
 export function twoFingerSwipeDir(
 	start: [FingerTrack, FingerTrack],
 	end: [FingerTrack, FingerTrack],
@@ -258,13 +253,8 @@ export function twoFingerSwipeDir(
 	return dx > 0 ? 1 : -1;
 }
 
-/**
- * Three-finger horizontal swipe: the lead finger glides mostly
- * horizontally past minDistance, and the trailing fingers must not
- * wander vertically past half of that (a loose shape — three fingers
- * never track evenly). Steps chats: right is newer (1), left older
- * (-1). Pure so the rule unit-tests without touch hardware.
- */
+/** Direction of the lead finger's horizontal stroke. The gesture
+ * controller maps a leftward swipe to the newer chat. */
 export function threeFingerSwipeDir(
 	startX: number,
 	startY: number,
@@ -298,12 +288,7 @@ export function switcherVeilStep(
 	return dx > 0 ? -1 : 1;
 }
 
-/**
- * Three-finger double-tap delete: each tap is short, near-stationary, and
- * exactly three fingers. The pairing window lives at the call site (it
- * needs a clock); this judges one tap. Pure so the shape unit-tests
- * without touch hardware.
- */
+/** A short, stationary three-finger tap targets one message. */
 export function isThreeFingerTap(
 	fingers: number,
 	moved: number,

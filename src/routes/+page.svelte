@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { watchMultiTouch, type MultiTouchAction } from "$lib/multi-touch";
 	import { createQuoteNavigation } from "$lib/quote-navigation";
 	import { watchKeyboardViewport } from "$lib/keyboard-viewport";
 	import { createThreadScroll } from "$lib/thread-scroll.svelte";
@@ -391,12 +392,7 @@
 		holdSwipeOpensChats,
 		contentSwipeTarget,
 		messageFoldSwipe,
-		pinchZoomStep,
-		twoFingerSwipeDir,
-		twoFingerSlideDir,
-		threeFingerSwipeDir,
 		switcherVeilStep,
-		isThreeFingerTap,
 		nextTapCount,
 		isMessageTap,
 		WORD_TAP_SETTLE_MS,
@@ -408,8 +404,7 @@
 		osConfirmsClipboard,
 		type TapSequence,
 		type FlickZone,
-		type EdgePanel,
-		type FingerTrack
+		type EdgePanel
 	} from "$lib/platform";
 	/* Shortcut row data renders in `ShortcutsModal.svelte`
 	(imports `$lib/shortcuts` there). */
@@ -9007,6 +9002,68 @@
 		};
 	});
 
+	function applyMultiTouch(action: MultiTouchAction): void {
+		switch (action.type) {
+			case "settings":
+				openSettingsPanel(true);
+				break;
+			case "chats":
+				if (settingsOpen) settingsOpen = false;
+				else if (settings.sidebarCollapsed) {
+					settings.sidebarCollapsed = false;
+					persistSettings();
+				}
+				chatSwitcherOpen = false;
+
+				break;
+			case "toggle-sidebar":
+				// A focused editor would leave the keyboard covering the drawer.
+				if (document.activeElement instanceof HTMLElement)
+					document.activeElement.blur();
+				toggleSidebar();
+				break;
+			case "switcher":
+				openChatSwitcher();
+				break;
+			case "step-chat":
+				stepChat(action.direction, false);
+				if (action.feedback) buzzBeat("send");
+				break;
+			case "top":
+			case "bottom":
+				if (scrollBox) {
+					threadScroll.keys[action.type]();
+					buzzBeat("send");
+				}
+				break;
+			case "scale": {
+				const before = settings.fontScale;
+				adjustFontScale(action.step * 0.1, true);
+				if (settings.fontScale === before) buzzNo();
+				else buzzBeat("send");
+				break;
+			}
+			case "show-size":
+				flashToast(ui("Text size {0}%", Math.round(settings.fontScale * 100)));
+				break;
+			case "delete-chat":
+				dropChat(chatState.activeChatId);
+				flashToast("Chat deleted");
+				break;
+			case "delete-message": {
+				const target = messageIndexAtPoint(action.x, action.y);
+				const id = target === null ? undefined : viewChat.messages[target]?.id;
+				const at = id ? chat.messages.findIndex((m) => m.id === id) : -1;
+				if (at >= 0) {
+					dropMessage(at);
+					flashToast("Message deleted");
+				}
+
+				break;
+			}
+		}
+	}
+
 	onMount(() => {
 		// A keyboard's picture (ImageInsert.kt on Android) attaches like
 		// a pasted one: to the message being edited when its field has
@@ -10263,483 +10320,28 @@
 				}
 			}
 		});
-		// Two-finger horizontal swipes open drawers (left = settings,
-		// right = chats list); a vertical two-finger slide jumps the chat
-		// (up to the top, down to the bottom — gg and G); a three-finger
-		// horizontal swipe steps chats (left = newer, right = older, no
-		// focus: the keyboard stays down); a two-finger double tap
-		// toggles the sidebar on iOS and does nothing on Android
-		// (double-taps never scroll); a three-finger tap deletes the
-		// tapped message; a three-finger hold wipes every chat on
-		// Android (current chat on iOS).
-		// Taps start away from controls, drawers, and the modal;
-		// swipes and slides track from anywhere a modal isn't open, and
-		// the swipe's pinch veto (see twoFingerSwipeDir) keeps page zoom.
-		let twoTrack: {
-			start: [FingerTrack, FingerTrack];
-			end: [FingerTrack, FingerTrack];
-			/** False when a finger landed on a control: swipes and slides
-			still fire (settings from anywhere), but tap-pairing never
-			does (a double-tap on a button must not delete a chat). */
-			clean: boolean;
-		} | null = null;
-		// Main-chat pinch owns font size (both phone platforms; the
-		// sidebar keeps the default page zoom): while a clean
-		// two-finger press starts in the messages column, spread steps
-		// scale the text and veto the swipe/tap paths at release.
-		let pinchBaseline = 0;
-		let pinchStartSpread = 0;
-		let pinchFont = false;
-		let pinchMoved = false;
-		let pinchStepped = false;
-		let threeTrack: {
-			id: number;
-			x: number;
-			y: number;
-			cx: number;
-			cy: number;
-			moved: number;
-			at: number;
-		} | null = null;
-		let twoTapAt = 0;
-		let lastTwoTapAt = 0;
-		/**
-		 * Chat switcher overlay (phones): a two-finger hold on the main
-		 * chat opens it; swipes inside cycle chats, tapping away closes.
-		 * The flag itself is top-level state (runes can't live in
-		 * onMount); only the hold timer lives here.
-		 */
-		/** Two-finger hold: armed while both fingers rest, fired once. */
-		let holdTimer: ReturnType<typeof setTimeout> | null = null;
-		let holdFired = false;
-		/**
-		 * Three-finger hold: armed while the trio rests, fired once (a
-		 * wipe). The release consumes the flag so it never falls
-		 * through to the message-delete tap.
-		 */
-		let threeHoldTimer: ReturnType<typeof setTimeout> | null = null;
-		let threeHoldFired = false;
-		function clearThreeHoldTimer(): void {
-			if (threeHoldTimer) {
-				clearTimeout(threeHoldTimer);
-				threeHoldTimer = null;
-			}
-		}
-		function clearHoldTimer(): void {
-			if (holdTimer) {
-				clearTimeout(holdTimer);
-				holdTimer = null;
-			}
-		}
-		/** Lead-finger travel of the live two-finger press, if any. */
-		function twoFingerHeldStill(maxMove = 12): boolean {
-			if (!twoTrack) return false;
-			return (
-				Math.hypot(
-					twoTrack.end[0].x - twoTrack.start[0].x,
-					twoTrack.end[0].y - twoTrack.start[0].y
-				) <= maxMove &&
-				Math.hypot(
-					twoTrack.end[1].x - twoTrack.start[1].x,
-					twoTrack.end[1].y - twoTrack.start[1].y
-				) <= maxMove
-			);
-		}
-		const gestureClean = (event: TouchEvent): boolean => {
-			if (!androidUI || shortcutsOpen || readerOpen) return false;
-			const target = event.target;
-			return (
-				!(target instanceof Element) ||
-				target.closest(
-					"input, textarea, select, [contenteditable='true'], button, aside, .settings-panel, .modal, .sel-menu"
-				) === null
-			);
-		};
-		const trackOf = (t: Touch): FingerTrack => ({
-			id: t.identifier,
-			x: t.clientX,
-			y: t.clientY
+		const stopMultiTouch = watchMultiTouch({
+			get phone() {
+				return androidUI;
+			},
+			get ios() {
+				return iosUI;
+			},
+			get settingsOpen() {
+				return settingsOpen;
+			},
+			get switcherOpen() {
+				return chatSwitcherOpen;
+			},
+			get reading() {
+				return shortcutsOpen || readerOpen;
+			},
+			get modalOpen() {
+				return palette.open || inspectChar !== null;
+			},
+			dispatch: applyMultiTouch
 		});
-		window.addEventListener(
-			"touchstart",
-			(event) => {
-				if (event.touches.length === 2) {
-					const a = event.touches[0];
-					const b = event.touches[1];
-					// Phones track from anywhere a modal isn't open: a
-					// finger landing on a button used to kill the whole
-					// gesture, which read as "swipe left sometimes
-					// doesn't open settings". A live highlight no longer
-					// vetoes either — the swipe itself picks text on the
-					// way down, which self-vetoed message-start swipes
-					// almost every time. Loose tracks still swipe and
-					// slide; only clean ones pair taps, and taps never
-					// pair mid-select (see the guards below).
-					const modalBusy =
-						shortcutsOpen || readerOpen || palette.open || inspectChar !== null;
-					const clean = !modalBusy && gestureClean(event);
-					twoTrack =
-						a && b && androidUI && !modalBusy
-							? {
-									start: [trackOf(a), trackOf(b)],
-									end: [trackOf(a), trackOf(b)],
-									clean
-								}
-							: null;
-					// A clean two-finger press starts the double-tap clock.
-					twoTapAt = twoTrack !== null && twoTrack.clean ? Date.now() : 0;
-					threeTrack = null;
-					clearThreeHoldTimer();
-					threeHoldFired = false;
-					// A pinch anywhere is the text-size gesture (sidebars
-					// and sheets included): page zoom is off on phones,
-					// so no part of the UI ever scales on its own. Fields
-					// keep their fingers.
-					const target = event.target;
-					pinchFont =
-						twoTrack !== null &&
-						target instanceof Element &&
-						target.closest("input, textarea, select") === null;
-					pinchBaseline = pinchStartSpread =
-						a && b
-							? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
-							: 0;
-					pinchMoved = false;
-					pinchStepped = false;
-					// Two-finger hold opens the chat switcher: both fingers
-					// resting on the main chat (not controls, drawers, or a
-					// modal) for half a second. Movement or release cancels
-					// before it fires; firing consumes the release below.
-					clearHoldTimer();
-					holdFired = false;
-					if (twoTrack !== null && twoTrack.clean && !chatSwitcherOpen) {
-						holdTimer = setTimeout(() => {
-							holdTimer = null;
-							if (twoTrack !== null && twoFingerHeldStill()) {
-								holdFired = true;
-								openChatSwitcher();
-							}
-						}, 500);
-					}
-				} else if (event.touches.length === 3) {
-					const first = event.touches[0];
-					threeTrack =
-						first && gestureClean(event)
-							? {
-									id: first.identifier,
-									x: first.clientX,
-									y: first.clientY,
-									cx: first.clientX,
-									cy: first.clientY,
-									moved: 0,
-									at: Date.now()
-								}
-							: null;
-					twoTrack = null;
-					clearHoldTimer();
-					pinchFont = false;
-					pinchMoved = false;
-					// Three-finger hold wipes the thread: the trio
-					// resting still for 600ms (past tap range) fires
-					// once; travel or lift cancels before it fires.
-					clearThreeHoldTimer();
-					threeHoldFired = false;
-					if (threeTrack !== null) {
-						threeHoldTimer = setTimeout(() => {
-							threeHoldTimer = null;
-							if (threeTrack !== null && threeTrack.moved <= 12) {
-								threeHoldFired = true;
-								// Haptic lives inside dropChat (triple thump).
-								dropChat(chatState.activeChatId);
-								flashToast("Chat deleted");
-							}
-						}, 600);
-					}
-				} else {
-					twoTrack = null;
-					clearHoldTimer();
-					clearThreeHoldTimer();
-					threeHoldFired = false;
-					pinchFont = false;
-					pinchMoved = false;
-				}
-			},
-			{ passive: true }
-		);
-		window.addEventListener(
-			"touchmove",
-			(event) => {
-				if (threeTrack) {
-					const lead = Array.from(event.touches).find(
-						(t) => t.identifier === threeTrack?.id
-					);
-					if (lead) {
-						threeTrack.moved = Math.max(
-							threeTrack.moved,
-							Math.hypot(
-								lead.clientX - threeTrack.x,
-								lead.clientY - threeTrack.y
-							)
-						);
-						threeTrack.cx = lead.clientX;
-						threeTrack.cy = lead.clientY;
-					}
-					// A wandering trio is a swipe-in-progress, not a hold.
-					if (threeHoldTimer && threeTrack.moved > 12) clearThreeHoldTimer();
-				}
-				if (twoTrack) {
-					for (const t of Array.from(event.touches)) {
-						const slot = twoTrack.end.find((e) => e.id === t.identifier);
-						if (slot) {
-							slot.x = t.clientX;
-							slot.y = t.clientY;
-						}
-					}
-					// A wandering hold is a swipe-in-progress, not a hold.
-					if (holdTimer && !twoFingerHeldStill()) clearHoldTimer();
-				}
-				// Main-chat pinch steps the text size live: re-baseline
-				// per step so a held pinch keeps scaling, one haptic
-				// tick per step. Any real spread change vetoes the
-				// swipe/tap paths at release below.
-				if (pinchFont && event.touches.length === 2) {
-					const a = event.touches[0];
-					const b = event.touches[1];
-					if (a && b) {
-						const spread = Math.hypot(
-							a.clientX - b.clientX,
-							a.clientY - b.clientY
-						);
-						if (Math.abs(spread - pinchStartSpread) > 12) pinchMoved = true;
-						const step = pinchZoomStep(pinchBaseline, spread);
-						if (step !== 0) {
-							pinchBaseline = spread;
-							pinchStepped = true;
-							const before = settings.fontScale;
-							adjustFontScale(step * 0.1, true);
-							// At the smallest or largest size the step
-							// changes nothing: a denial buzz says so
-							// instead of a tick that feels like growth.
-							if (settings.fontScale === before) buzzNo();
-							else buzzBeat("send");
-						}
-					}
-				}
-			},
-			{ passive: true }
-		);
-		// Main-chat pinch owns its gesture: block the default page zoom
-		// while both fingers are down in the messages column (a separate
-		// non-passive listener — the tracker above stays passive).
-		window.addEventListener(
-			"touchmove",
-			(event) => {
-				if (pinchFont && event.touches.length === 2) event.preventDefault();
-			},
-			{ passive: false }
-		);
-		// iOS ignores touchmove prevention for pinch zoom: its gesture
-		// event must preventDefault instead (a no-op everywhere else).
-		document.addEventListener("gesturestart", (event) => {
-			if (pinchFont) event.preventDefault();
-		});
-		window.addEventListener(
-			"touchend",
-			(event) => {
-				clearHoldTimer();
-				// A partial lift breaks the trio: no hold, no tap.
-				if (threeTrack && event.touches.length > 0) {
-					threeTrack = null;
-					clearThreeHoldTimer();
-					threeHoldFired = false;
-				}
-				if (twoTrack) {
-					// A fired hold owns the release: no swipe, slide, or
-					// tap pairing after the switcher opens.
-					if (holdFired && event.touches.length === 0) {
-						holdFired = false;
-						twoTrack = null;
-						pinchFont = false;
-						pinchMoved = false;
-						pinchStepped = false;
-						return;
-					}
-					for (const t of Array.from(event.changedTouches)) {
-						const slot = twoTrack.end.find((e) => e.id === t.identifier);
-						if (slot) {
-							slot.x = t.clientX;
-							slot.y = t.clientY;
-						}
-					}
-					if (event.touches.length === 0) {
-						const twoStart = twoTrack.start;
-						const twoEnd = twoTrack.end;
-						const dir = twoFingerSwipeDir(twoStart, twoEnd);
-						// Phones slide vertically too (handled below): compute
-						// while the tracks are alive; horizontal strokes read
-						// null here so the swipe step above keeps them.
-						const slide =
-							androidUI && dir === null
-								? twoFingerSlideDir(twoStart, twoEnd)
-								: null;
-						const now = Date.now();
-						const moved = Math.max(
-							Math.hypot(
-								twoEnd[0].x - twoStart[0].x,
-								twoEnd[0].y - twoStart[0].y
-							),
-							Math.hypot(
-								twoEnd[1].x - twoStart[1].x,
-								twoEnd[1].y - twoStart[1].y
-							)
-						);
-						twoTrack = null;
-						// A pinch owns the gesture: spread motion vetoes
-						// the swipe step, the vertical slide, and the tap pairing below.
-						// Settings opens on a shorter leftward glide (64px):
-						// message-start swipes run short on thumbs, and the
-						// panel dismisses with one tap, so a hair-trigger
-						// costs nothing. Every other direction keeps 96px.
-						if (dir === null && androidUI && !pinchMoved && !settingsOpen) {
-							if (twoFingerSwipeDir(twoStart, twoEnd, 64) === -1) {
-								openSettingsPanel(true);
-							}
-						}
-						if (dir !== null && !pinchMoved) {
-							// Phones: a two-finger swipe left opens
-							// settings (the one-finger left stroke never
-							// does); a two-finger swipe right summons the
-							// chats list. Chat steps moved to three
-							// fingers; desktop keeps stepping both
-							// directions.
-							if (dir === -1 && androidUI && !settingsOpen)
-								openSettingsPanel(true);
-							else if (dir === 1 && androidUI) {
-								if (settingsOpen) settingsOpen = false;
-								else if (settings.sidebarCollapsed) {
-									settings.sidebarCollapsed = false;
-									persistSettings();
-								}
-								chatSwitcherOpen = false;
-							} else stepChat(dir, false);
-						}
-						// Two-finger taps pair into the iOS sidebar toggle
-						// only: double-taps never scroll anywhere (a thumb
-						// heel resting mid-tap used to read as a second
-						// finger and fire the old message-end jump under
-						// word selects). Swipes take the step path
-						// instead. Message delete moved to the
-						// three-finger tap, the chat wipe to the
-						// three-finger hold. Never mid-select: opening
-						// settings stopped vetoing on a highlight, but
-						// the toggle must not fire under one.
-						else if (
-							!pinchMoved &&
-							iosUI &&
-							twoTapAt > 0 &&
-							moved <= 12 &&
-							now - twoTapAt <= 400 &&
-							window.getSelection()?.isCollapsed !== false
-						) {
-							if (now - lastTwoTapAt < 600) {
-								lastTwoTapAt = 0;
-								// The open keyboard would cover the sidebar.
-								if (document.activeElement instanceof HTMLElement)
-									document.activeElement.blur();
-								toggleSidebar();
-							} else lastTwoTapAt = now;
-						}
-						// Phones: a two-finger vertical slide jumps the chat —
-						// up to the top, down to the bottom (phones have no
-						// Home/End keys). Same pinch veto as the swipe step;
-						// desktop keeps swipes only.
-						if (slide !== null && !pinchMoved && scrollBox) {
-							if (slide === "top")
-								scrollBox.scrollTo({ top: 0, behavior: "smooth" });
-							else
-								scrollBox.scrollTo({
-									top: scrollBox.scrollHeight,
-									behavior: "smooth"
-								});
-							buzzBeat("send");
-						}
-						// Pinch zoom toasts once on release with the
-						// landed size (steps stay quiet mid-gesture).
-						if (pinchStepped)
-							flashToast(
-								ui("Text size {0}%", Math.round(settings.fontScale * 100))
-							);
-						pinchFont = false;
-						pinchMoved = false;
-						pinchStepped = false;
-					}
-				}
-				if (threeTrack && event.touches.length === 0) {
-					const track = threeTrack;
-					threeTrack = null;
-					const now = Date.now();
-					// The lead finger's lift carries its last position:
-					// fold it in before judging, so a swipe released
-					// without a final move still measures full travel.
-					for (const t of Array.from(event.changedTouches)) {
-						if (t.identifier === track.id) {
-							track.cx = t.clientX;
-							track.cy = t.clientY;
-						}
-					}
-					// Phones step chats on a three-finger horizontal swipe
-					// (left = newer, right = older, keyboard stays down);
-					// a near-stationary trio still pairs into the tap below.
-					const swipe = androidUI
-						? threeFingerSwipeDir(track.x, track.y, track.cx, track.cy)
-						: null;
-					if (swipe !== null) {
-						// Left steps newer (minting past the end), right
-						// older — matching the switcher veil above.
-						stepChat(swipe === 1 ? -1 : 1, false);
-						buzzBeat("send");
-						// Never mid-select, like the two-finger jump above.
-						// A fired hold owns the release: the wipe already
-						// landed, so the tap below must not run after it.
-					} else if (
-						isThreeFingerTap(3, track.moved, now - track.at) &&
-						window.getSelection()?.isCollapsed !== false
-					) {
-						const wiped = threeHoldFired;
-						threeHoldFired = false;
-						clearThreeHoldTimer();
-						if (!wiped) {
-							// A three-finger tap deletes the tapped
-							// message (the lead finger's lift point
-							// maps back to the thread). Off-message
-							// taps do nothing.
-							const target = messageIndexAtPoint(track.cx, track.cy);
-							const id =
-								target === null ? undefined : viewChat.messages[target]?.id;
-							const at = id ? chat.messages.findIndex((m) => m.id === id) : -1;
-							if (at >= 0) {
-								dropMessage(at);
-								flashToast("Message deleted");
-							}
-						}
-					}
-				}
-			},
-			{ passive: true }
-		);
-		window.addEventListener(
-			"touchcancel",
-			() => {
-				twoTrack = null;
-				threeTrack = null;
-				clearHoldTimer();
-				holdFired = false;
-				clearThreeHoldTimer();
-				threeHoldFired = false;
-			},
-			{ passive: true }
-		);
-		if (!promptEl) return;
+		if (!promptEl) return stopMultiTouch;
 		// Plain-textarea composer: no measurement cache (no collapse)
 		// and no compositor layer games (no tap ghost).
 		editor = createTextareaEditor(promptEl, promptOptions());
@@ -13217,6 +12819,7 @@
 			document.removeEventListener("click", onPressHaptic, true);
 			document.removeEventListener("input", onStepHaptic);
 			stopKeyboardViewport();
+			stopMultiTouch();
 			window.removeEventListener("focus", onWinFocus);
 			// Never let invoke throw into teardown (three-runtime rule).
 			try {
