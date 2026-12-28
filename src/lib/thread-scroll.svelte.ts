@@ -8,6 +8,7 @@ import {
 	type ScrollAnchor
 } from "./viewport";
 import { nearBottom, STICK_PX } from "./scrollkeys";
+import { createScrollShortcuts } from "./scroll-shortcuts";
 import { createScrollMotion } from "./scroll-motion";
 import {
 	CHAT_SCROLL_KEY,
@@ -325,6 +326,7 @@ export function createThreadScroll(env: {
 			viewport.stick = false;
 		},
 		keys,
+		handleKey: createScrollShortcuts(keys, env),
 		onScroll,
 		endPreview,
 		forget,

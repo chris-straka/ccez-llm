@@ -1,10 +1,6 @@
-/**
- * Scrollkeys (bucket): desktop keyboard scrolling when no message is
- * selected, plus the press-and-HOLD Escape threshold for exiting
- * fullscreen. Pure helpers only — call sites feed DOM measurements
- * (scrollBox rects, `Date.now()`); Vitest runs in node, where no
- * window exists. DOM work stays in `+page.svelte`.
- */
+/** Keyboard scroll distances, directions and timing. The scroll-shortcuts
+ * handler supplies DOM measurements and the scroll-motion module owns
+ * animation frames. */
 
 /** One j/k step: a few lines, fixed so unit tests can pin it. */
 export const SCROLLKEY_LINE_PX = 72;

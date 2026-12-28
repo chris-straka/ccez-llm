@@ -4,7 +4,7 @@
  * Each predicate answers one question — "what does this keypress mean
  * here?" — from an explicit snapshot of UI facts, returning an action
  * token (or null). Acting on the token (state mutation, focus, toasts)
- * stays in +page.svelte: only the *decisions* move here, so every
+ * belongs to the page or its controllers. Each
  * trigger condition is unit-tested without a DOM or component.
  *
  * Priority lives inside each function and mirrors the handler's branch
@@ -1113,11 +1113,8 @@ export type ScrollModeAction =
 	| "enter-edit"
 	| "scroll-toggle";
 
-/**
- * Scroll-mode key decisions. `lastGAt` bookkeeping and every scroll
- * effect stay in the body — including the lone-g arm, which sets the
- * beat without consuming the key. Callers chain `if` — never a switch.
- */
+/** Message navigation decisions. The scroll-shortcuts handler keeps
+ * the time of the first g press and decides which node to scroll. */
 export function scrollModeAction(
 	facts: ScrollModeFacts
 ): ScrollModeAction | null {

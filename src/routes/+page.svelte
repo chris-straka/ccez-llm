@@ -172,18 +172,10 @@
 	import { createTextareaEditor } from "$lib/textarea-editor";
 	import { errorMessage } from "$lib/errors";
 	import {
-		SCROLLKEY_LINE_PX,
-		SCROLLKEY_SKIP_PX,
-		ggArmed,
-		halfPageDy,
 		indexAtViewportLine,
 		viewCursorLine,
 		isEscapeHold,
-		keyFocusesEmptyPrompt,
-		resolveSidebarSpaceEnter,
-		scaleScrollPx,
-		scrollHoldVelocity,
-		unselectedScrollIntent
+		resolveSidebarSpaceEnter
 	} from "$lib/scrollkeys";
 	import {
 		hydrateSecrets,
@@ -416,7 +408,6 @@
 		keyFacts,
 		answerCardKeyAction,
 		messageKeyAction,
-		modalScrollAction,
 		pastesKeyAction,
 		promptIdleKeyAction,
 		sendKeyAction,
@@ -424,9 +415,6 @@
 		quickLangIndex,
 		zoomNarrows,
 		imeOwnsKey,
-		scrollEnterAction,
-		scrollModeAction,
-		unselectedScrollAction,
 		shortcutsFilterBlocksKey,
 		sidebarListAction,
 		sidebarSpeakTarget,
@@ -441,16 +429,13 @@
 		isEditableTarget,
 		isFieldTarget,
 		isFilterTarget,
-		isFindBarTarget,
 		isIdleOwnedTarget,
 		isInspectFieldTarget,
 		isChatRowTarget,
 		isInteractiveTarget,
 		isPromptEditorTarget,
 		isPromptTarget,
-		isScrollEnterOwnedTarget,
 		isSidebarTarget,
-		isSpaceInteractiveTarget,
 		mouseupKeepsSelection,
 		isAnnotationUiTarget,
 		middleDragGesture,
@@ -1240,8 +1225,6 @@
 	let sideSearch = $state("");
 	/** Sidebar search input (tapping it focuses with the keyboard up). */
 	let sideSearchEl: HTMLInputElement | undefined = $state();
-	/** Last lone "g" timestamp (gg hops to the top of history). */
-	let lastGAt = 0;
 	/**
 	 * Escape keydown timestamp for the exit-fullscreen chord: F while
 	 * Escape is held exits fullscreen (Escape alone never does). 0
@@ -11490,294 +11473,32 @@
 				deleteSideChat(event.target);
 				return;
 			}
-			// Bare Space never changes modes: it belongs to typing and
-			// buttons, scrolls natively everywhere else, and summons
-			// the hidden prompt through the key path above — scroll
-			// mode is entered with Ctrl+G only.
-			if (
-				scrollEnterAction({
-					...keyFacts(event),
-					inScrollMode: focusMode === "scroll",
-					inEditor: inEditor !== null,
-					androidUI,
-					shortcutsOpen,
-					searchOpen: palette.open,
-					inspectOpen: inspectChar !== null,
-					inOwnedTarget: isScrollEnterOwnedTarget(event.target)
-				})
-			) {
-				// Ctrl+G outside the composer enters scroll mode at the
-				// current message in view (scroll → edit stays on the
-				// branch below, like I).
-				event.preventDefault();
-				scrollToViewCursor();
-				return;
-			}
-			const modalScroll = modalScrollAction({
-				...keyFacts(event),
-				boxOpen:
-					shortcutsOpen ||
-					dictManager.open ||
-					licensesView.open ||
-					settingsOpen,
+			// Sidebar navigation has first claim on the same keys.
+			const destination = threadScroll.handleKey(event, {
+				inEditor: inEditor !== null,
+				inSidebar,
+				inScrollMode: focusMode === "scroll",
+				scrollFromPrompt,
+				phone: androidUI,
+				shortcutsOpen,
+				sheetOpen: dictManager.open || licensesView.open,
+				settingsOpen,
+				settingsEl,
 				searchOpen: palette.open,
 				inspectOpen: inspectChar !== null,
-				inEditor: inEditor !== null,
-				androidUI,
-				inEditable: isEditableTarget(event.target)
+				findOpen: find.open,
+				selectedIndex: selectedIdx,
+				hoveredIndex: hoveredIdx,
+				visibleCount: viewChat.messages.length,
+				newestIndex: chat.messages.length - 1
 			});
-			if (modalScroll !== null) {
-				// The topmost overlay scrolls under the vim keys like the
-				// main chat, contained: a modal or sheet first, else
-				// Settings. The palette and Inspect keep their own keys,
-				// fields keep typing, and the main column never moves.
-				const box =
-					document.querySelector<HTMLElement>(".modal-veil .modal") ??
-					(settingsOpen ? settingsEl : null);
-				if (box) {
-					const half = box.clientHeight / 2;
-					const dy = {
-						"line-down": SCROLLKEY_LINE_PX,
-						"line-up": -SCROLLKEY_LINE_PX,
-						"half-down": half,
-						"half-up": -half
-					}[modalScroll];
-					consumeEvent(event);
-					box.scrollBy({ top: dy, behavior: "smooth" });
-					return;
-				}
-			}
-			if (focusMode !== "scroll" && !inEditor && !androidUI) {
-				// Desktop scrolling with nothing selected: no message
-				// selected (edit mode), no sidebar focus, no modal
-				// owning the screen, and no typing target under the
-				// key. Every existing binding above keeps its keys —
-				// this branch only claims otherwise-unbound bare keys.
-				const modalOpen = Boolean(shortcutsOpen || palette.open || inspectChar);
-				const typing = Boolean(
-					inEditor || isEditableTarget(event.target) || inSidebar
-				);
-				// Ctrl+U/D jumps and empty-chat Space/Enter/i (see
-				// unselectedScrollAction); the intent glide below keeps
-				// its own guard and extracted call.
-				const unselected = unselectedScrollAction({
-					...keyFacts(event),
-					scrollable: true,
-					modalOpen,
-					typing,
-					findOpen: find.open,
-					emptyPromptSpace: keyFocusesEmptyPrompt({
-						...keyFacts(event),
-						messageCount: viewChat.messages.length,
-						inInteractive: isSpaceInteractiveTarget(event.target)
-					}),
-					hasScrollBox: scrollBox !== undefined
-				});
-				if (unselected === "half-jump-up" || unselected === "half-jump-down") {
-					// Ctrl+U / Ctrl+D jump an instant half-page, vim-style
-					// (repeats jump again) — including with nothing selected.
-					// Bare d/u fast-scroll instead (desktop) or stay dead
-					// (phones); other ctrl chords keep theirs.
-					event.preventDefault();
-					lastGAt = 0;
-					if (scrollBox) {
-						threadScroll.keys.by(
-							halfPageDy(
-								scrollBox.clientHeight,
-								unselected === "half-jump-up" ? -1 : 1
-							)
-						);
-					}
-					return;
-				}
-				if (unselected === "empty-enter") {
-					event.preventDefault();
-					lastGAt = 0;
-					enterEditMode();
-					return;
-				}
-				if (
-					!modalOpen &&
-					!typing &&
-					!event.metaKey &&
-					!event.ctrlKey &&
-					!event.altKey
-				) {
-					const intent = unselectedScrollIntent(
-						event.key,
-						ggArmed(lastGAt, Date.now())
-					);
-					if (intent) {
-						if (intent.kind === "gg-prefix") {
-							lastGAt = Date.now();
-						} else {
-							lastGAt = 0;
-							if (
-								intent.kind === "line" ||
-								intent.kind === "half-page" ||
-								intent.kind === "skip"
-							) {
-								// Bare d/u stay dead on phones (touch owns
-								// scrolling there); desktop skips a smooth
-								// fixed step per tap and glides fast while
-								// held — never an instant jump.
-								if (intent.kind === "half-page" && androidUI) {
-									event.preventDefault();
-									return;
-								}
-								// Held keys glide via the rAF loop (no restart
-								// stutter); the loop owns repeats until keyup.
-								// Other line sources (arrows) keep stepping.
-								// Taps land the hold's own step (line for
-								// j/k, skip step for d/u).
-								const velocity = scrollBox
-									? scrollHoldVelocity(event.key)
-									: null;
-								if (velocity !== null) {
-									if (!event.repeat && scrollBox) {
-										// Fixed steps ride the text size (see
-										// scaleScrollPx); half-pages stay
-										// viewport-based.
-										const step = settings.fontScale;
-										const tapDy =
-											intent.kind === "half-page"
-												? halfPageDy(scrollBox.clientHeight, intent.dir)
-												: intent.kind === "skip"
-													? scaleScrollPx(intent.dir * SCROLLKEY_SKIP_PX, step)
-													: Math.sign(velocity) *
-														scaleScrollPx(SCROLLKEY_LINE_PX, step);
-										threadScroll.keys.start(
-											event.key,
-											scaleScrollPx(velocity, step),
-											tapDy
-										);
-									}
-								} else if (intent.kind === "line")
-									threadScroll.keys.by(
-										scaleScrollPx(intent.dy, settings.fontScale)
-									);
-								else if (scrollBox)
-									threadScroll.keys.by(
-										halfPageDy(scrollBox.clientHeight, intent.dir)
-									);
-							} else if (intent.kind === "top") threadScroll.keys.top();
-							else if (intent.kind === "bottom") threadScroll.keys.bottom();
-							else if (intent.kind === "hovered-edge" && hoveredIdx >= 0) {
-								threadScroll.keys.edge(hoveredIdx, intent.edge);
-							} else return;
-						}
-						event.preventDefault();
-						return;
-					}
-					lastGAt = 0;
-				}
-			}
-			// One snapshot for the scroll-mode tail (see scrollModeAction):
-			// `lastGAt` bookkeeping and every scroll effect stay here as
-			// `if` chains, never a switch.
-			const scrollAction = scrollModeAction({
-				...keyFacts(event),
-				phoneUI: androidUI,
-				inScrollMode: focusMode === "scroll",
-				inEditor: inEditor !== null,
-				inFind: isFindBarTarget(event.target),
-				inField: isFieldTarget(event.target),
-				inInteractive: isInteractiveTarget(event.target),
-				gArmed: ggArmed(lastGAt, Date.now()),
-				atNewest: selectedIdx >= chat.messages.length - 1,
-				scrollFromPrompt
-			});
-			if (scrollAction === null) {
-				if (focusMode !== "scroll" || inEditor) return;
-				if (isFindBarTarget(event.target)) return;
-				return;
-			}
-			if (scrollAction === "arm-g") {
-				// A lone g starts the gg beat without consuming the key.
-				lastGAt = Date.now();
-				return;
-			}
-			if (scrollAction === "step-down") {
-				event.preventDefault();
-				lastGAt = 0;
-				jumpTo(selectedIdx + 1);
-				return;
-			}
-			if (scrollAction === "step-up") {
-				event.preventDefault();
-				lastGAt = 0;
-				jumpTo(Math.max(selectedIdx - 1, 0));
-				return;
-			}
-			if (scrollAction === "go-top") {
-				event.preventDefault();
-				lastGAt = 0;
-				jumpTo(0);
-				pulseLanded(selectedIdx);
-				return;
-			}
-			if (scrollAction === "go-bottom") {
-				event.preventDefault();
-				lastGAt = 0;
-				jumpTo(chat.messages.length - 1);
-				pulseLanded(selectedIdx);
-				return;
-			}
-			if (
-				scrollAction === "half-jump-up" ||
-				scrollAction === "half-jump-down"
-			) {
-				// Ctrl+U / Ctrl+D jump one instant half-page per press,
-				// vim-style (repeats jump again). Shift+D keeps its
-				// delete job above.
-				event.preventDefault();
-				lastGAt = 0;
-				const dir: 1 | -1 = scrollAction === "half-jump-up" ? -1 : 1;
-				if (scrollBox)
-					threadScroll.keys.by(halfPageDy(scrollBox.clientHeight, dir));
-				return;
-			}
-			if (scrollAction === "skip-down" || scrollAction === "skip-up") {
-				// Bare d/u taps skip one smooth fixed step (a little,
-				// never a half-page); holds glide with the same ramp as
-				// unselected — repeats belong to the loop, never restart
-				// it (that would reset the ramp and stutter).
-				event.preventDefault();
-				lastGAt = 0;
-				const dir: 1 | -1 = scrollAction === "skip-up" ? -1 : 1;
-				if (scrollBox && !event.repeat) {
-					const velocity = scrollHoldVelocity(event.key);
-					const skipDy = scaleScrollPx(
-						dir * SCROLLKEY_SKIP_PX,
-						settings.fontScale
-					);
-					if (velocity !== null)
-						threadScroll.keys.start(
-							event.key,
-							scaleScrollPx(velocity, settings.fontScale),
-							skipDy
-						);
-					else threadScroll.keys.by(skipDy);
-				}
-				return;
-			}
-			if (scrollAction === "enter-edit") {
-				event.preventDefault();
-				lastGAt = 0;
-				enterEditMode();
-				return;
-			}
-			if (scrollAction === "scroll-toggle") {
-				// Ctrl+G returns to a focused, type-ready composer only
-				// when scroll mode started there (the editor keymap
-				// handles edit → scroll). Entering from a deactivated
-				// prompt steps back out instead. Either way swallow the
-				// chord: the browser would open find-next.
-				event.preventDefault();
-				lastGAt = 0;
-				if (scrollFromPrompt) enterEditMode();
-				else exitScrollMode();
-				return;
+			if (destination === "enter-scroll") scrollToViewCursor();
+			else if (destination === "enter-edit") enterEditMode();
+			else if (destination === "exit-scroll") exitScrollMode();
+			else if (destination) {
+				jumpTo(destination.index);
+				// jumpTo clamps the selection to the visible part of a trimmed chat.
+				if (destination.pulse) pulseLanded(selectedIdx);
 			}
 		};
 		const onFocusIn = (event: FocusEvent) => {
