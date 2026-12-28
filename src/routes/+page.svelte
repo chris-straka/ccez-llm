@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createSelectionMenu } from "$lib/selection-menu.svelte";
+	import { createPointerSelection } from "$lib/pointer-selection";
 	import { createThreadTouch } from "$lib/thread-touch";
 	import { createTextSizing } from "$lib/text-sizing";
 	import { idlePromptKey, promptKey, focusFilter } from "$lib/prompt-shortcuts";
@@ -54,11 +56,6 @@
 		selectionHitsPoint,
 		wordUnderCursor
 	} from "$lib/word-at-point";
-	import {
-		selectSentenceAtPoint,
-		selectParagraphAtPoint
-	} from "$lib/tap-selection";
-	import { createMessageDrag } from "$lib/message-drag";
 	// The chat workspace connects UI events to storage and platform services.
 	// Follow a reply through chat.ts and native-turns.svelte.ts, or a word
 	// lookup through annotate-mode.svelte.ts and reading.ts. Both flows
@@ -267,12 +264,7 @@
 	import { repeatInksByMessage, type RepeatInk } from "$lib/ann-repeats";
 	import { resolveSentRefTarget } from "$lib/quote-match";
 	import { commitRefsEdit, planClearSentRefs } from "$lib/annotation-block";
-	import {
-		pressExpandedSelection,
-		menuYAbovePanel,
-		menuBtnTouchAction,
-		selMenuDragTarget
-	} from "$lib/sel-geometry";
+	import { pressExpandedSelection } from "$lib/sel-geometry";
 	import {
 		loadDraftAnnotations,
 		saveDraftAnnotations
@@ -288,12 +280,7 @@
 		type GameLineFile
 	} from "$lib/gameLine";
 	import { AnnotationDrafts } from "$lib/annotation-drafts.svelte";
-	import {
-		trimParagraphTerminator,
-		lockSelectionToMessage,
-		snapSelectionToWordEdges,
-		wordEdgeExtensions
-	} from "$lib/annotations-stamp";
+	import { wordEdgeExtensions } from "$lib/annotations-stamp";
 	import {
 		clearAnnotationWash,
 		paintAnnotationWash,
@@ -315,7 +302,6 @@
 	} from "$lib/news";
 	import { AnnotateMode } from "$lib/annotate-mode.svelte";
 	import { isHanChar, shouldShowInspect } from "$lib/inspect";
-	import { correctSelMenuX, selMenuIdleDecision } from "$lib/selSlices";
 	import {
 		joinSlicesWithBlocks,
 		scopeSlices,
@@ -362,9 +348,7 @@
 		isClickControlTarget,
 		isEditableTarget,
 		isFieldTarget,
-		isSidebarTarget,
-		mouseupKeepsSelection,
-		isAnnotationUiTarget
+		isSidebarTarget
 	} from "$lib/events";
 	import {
 		aidDisplayText,
@@ -1170,96 +1154,35 @@
 		refocus: refocusAnnPop
 	});
 
-	/**
-	 * An unanswered selection menu never lingers (clicking away still
-	 * dismisses instantly). Desktop gives a 6s idle window, and any
-	 * pointer activity inside it re-arms: an aimer steering toward
-	 * Annotate must never race the dismiss. Touch holds it while the
-	 * highlight is live instead (no hover there): a thumb takes
-	 * longer to reach than a cursor.
-	 */
-	const SEL_MENU_IDLE_MS = 6000;
-	let selMenuTimer: ReturnType<typeof setTimeout> | null = null;
-	/**
-	 * Pending multi-click menu summon: double/triple/quadruple
-	 * presses summon once the sequence settles (300ms with no new
-	 * press) instead of after press 2 — the menu appearing mid-run
-	 * would eat press 3/4 (the click lands on the menu and clears
-	 * the pick), breaking triple/quad sentence/paragraph. The next
-	 * mousedown cancels it. Single-press drags summon instantly.
-	 */
-	const MULTI_CLICK_SETTLE_MS = 300;
-	let multiClickMenuAt: ReturnType<typeof setTimeout> | null = null;
-	$effect(() => {
-		if (!annotateMode.selMenu) {
-			annotateMode.selMenuHover = false;
-			return;
-		}
-		if (annotateMode.selMenuHover) return;
-		if (selMenuTimer) clearTimeout(selMenuTimer);
-		// Phones: the dock tracks the native bubble — while a highlight
-		// is live the bubble is up, so hold the dock past the timer
-		// (like a held press holds the action row). Collapsing the
-		// selection still clears it at once via selectionchange below.
-		const arm = (): void => {
-			selMenuTimer = setTimeout(
-				() => {
-					selMenuTimer = null;
-					// Engaged hands hold the menu: pointer activity (stamped
-					// by the shared activity listener) inside the window
-					// re-arms instead of dismissing.
-					if (
-						selMenuIdleDecision({
-							android: androidUI,
-							selectionLive: (window.getSelection()?.toString() ?? "") !== "",
-							hover: annotateMode.selMenuHover,
-							lastInputAt: promptVisibility.lastInputAt,
-							now: Date.now(),
-							idleMs: SEL_MENU_IDLE_MS
-						}) === "rearm"
-					) {
-						arm();
-						return;
-					}
-					annotateMode.selMenu = null;
-				},
-				androidUI ? 4500 : SEL_MENU_IDLE_MS
-			);
-		};
-		arm();
-		return () => {
-			if (selMenuTimer) {
-				clearTimeout(selMenuTimer);
-				selMenuTimer = null;
-			}
-		};
-	});
-	/**
-	 * Right-edge truth: the placement estimate can't know the real
-	 * button widths (fonts, zoom), so after paint pull the menu back
-	 * on screen by its measured width. One-shot per placement — the
-	 * corrected x never re-triggers it.
-	 */
-	$effect(() => {
-		const menu = annotateMode.selMenu;
-		const el = selMenuEl;
-		if (!menu || !el) return;
-		// Phones ride the selection's middle by measured width (the
-		// placement estimate is deliberately wide), clamped on screen;
-		// desktop pulls the estimate back on screen. Settled values
-		// never re-trigger this.
-		const x = correctSelMenuX(
-			menu,
-			el.offsetWidth,
-			window.innerWidth,
-			androidUI && !iosUI
-		);
-		if (x !== null) annotateMode.selMenu = { ...menu, x };
-	});
 	const selectionEvents = createSelectionEvents();
-	/** The floating menu element: its measured width pulls the
-	estimated x back on screen (see the effect below). */
-	let selMenuEl: HTMLElement | null = $state(null);
+	const selectionMenu = createSelectionMenu({
+		get mode(): AnnotateMode {
+			return annotateMode;
+		},
+		get phone() {
+			return androidUI;
+		},
+		get ios() {
+			return iosUI;
+		},
+		get lastInputAt() {
+			return promptVisibility.lastInputAt;
+		},
+		get readingsAbove() {
+			return !!(
+				readingPanels.pinyin?.above ||
+				readingPanels.furigana?.some((panel) => panel.above)
+			);
+		},
+		pressed: selectionEvents.pressedMenu
+	});
+	$effect(() => selectionMenu.watchIdle());
+	$effect(() => selectionMenu.fit());
+	const annotateTouch = selectionMenu.touch(() => annotateMode.annotate());
+	const speakTouch = selectionMenu.touch(() => void speakSelection());
+	const copyTouch = selectionMenu.touch(copySelection);
+	const inspectTouch = selectionMenu.touch(openInspect);
+
 	$effect(() => {
 		// Boot shell stand-down: the static loading token in app.html
 		// paints with the first frame on cold start; the live app
@@ -1372,87 +1295,6 @@
 		)
 			saveAnnPop();
 	}
-	let menuBtnTouchStart: { x: number; y: number } | null = null;
-	/** Selection-menu drag: touch anchor plus the menu spot it
-	started from; a drag past the tap slop moves the menu instead of
-	tapping (the button drift guard below eats the post-drag tap). */
-	let selMenuDrag: { mx: number; my: number; x0: number; y0: number } | null =
-		null;
-	/** A menu drag is in flight: programmatic hops glide, but the
-	finger's own stroke must stay 1:1 (see .sel-menu transition). */
-	let selMenuDragging = $state(false);
-	let menuDragSuppressAt = 0;
-	function menuDragStart(event: TouchEvent): void {
-		const t = event.changedTouches[0];
-		if (!t || !annotateMode.selMenu) return;
-		selMenuDrag = {
-			mx: t.clientX,
-			my: t.clientY,
-			x0: annotateMode.selMenu.x,
-			y0: annotateMode.selMenu.y
-		};
-		selMenuDragging = true;
-	}
-	function menuDragMove(event: TouchEvent): void {
-		const drag = selMenuDrag;
-		const t = event.changedTouches[0];
-		if (!drag || !t || !annotateMode.selMenu) return;
-		// Target resolution lives in selMenuDragTarget (pinned in
-		// annotations.test.ts); the suppress stamp and assignment stay
-		// here as effects.
-		const at = selMenuDragTarget(
-			drag,
-			{ x: t.clientX, y: t.clientY },
-			window.innerWidth,
-			window.innerHeight
-		);
-		if (!at) return;
-		menuDragSuppressAt = Date.now();
-		annotateMode.selMenu = { ...annotateMode.selMenu, x: at.x, y: at.y };
-	}
-	function menuDragEnd(): void {
-		selMenuDrag = null;
-		selMenuDragging = false;
-	}
-	function noteMenuBtnTouch(event: TouchEvent): void {
-		const t = event.changedTouches[0];
-		menuBtnTouchStart = t ? { x: t.clientX, y: t.clientY } : null;
-		selectionEvents.pressedMenu();
-	}
-	/**
-	 * Touch activation for menu buttons: a tap that starts near a
-	 * selection handle is swallowed as a handle nudge (the handle
-	 * blinks, no click ever arrives), so waiting for onclick strands
-	 * the button. Run off touchend instead; preventDefault eats the
-	 * compat mouse sequence. Mouse and keyboard keep onclick.
-	 */
-	function menuBtnTouch(event: TouchEvent, run: () => void): void {
-		// Decision lives in menuBtnTouchAction (pinned in
-		// annotations.test.ts: a menu drag just ended here eats the
-		// tap via the drift guard, plus the synthesized sequel); the
-		// touch reset, press stamp, and run stay here as effects.
-		const t = event.changedTouches[0];
-		const action = menuBtnTouchAction({
-			now: Date.now(),
-			suppressAt: menuDragSuppressAt,
-			start: menuBtnTouchStart,
-			end: t ? { x: t.clientX, y: t.clientY } : null
-		});
-		menuBtnTouchStart = null;
-		selectionEvents.pressedMenu();
-		if (action !== "run") return;
-		event.preventDefault();
-		run();
-	}
-	function annotateTouch(event: TouchEvent): void {
-		menuBtnTouch(event, () => annotateMode.annotate());
-	}
-	function speakTouch(event: TouchEvent): void {
-		menuBtnTouch(event, () => void speakSelection());
-	}
-	function copyTouch(event: TouchEvent): void {
-		menuBtnTouch(event, () => void copySelection());
-	}
 	/** Selection Speak: read the highlight aloud, showing CJK readings
 	in the popup above it — pinyin in Chinese text, furigana in
 	Japanese. Speech always runs; the popup is a silent extra. On
@@ -1490,7 +1332,7 @@
 				true,
 				menu.context
 			);
-			if (androidUI) liftSelMenuAboveReadings();
+			selectionMenu.liftAboveReadings();
 			return;
 		}
 		// Hanja in Korean text speak their Korean reading with the
@@ -1506,7 +1348,7 @@
 					{ quote: menu.quote, messageId: menu.messageId },
 					escapeHtml(hanja)
 				);
-			if (androidUI) liftSelMenuAboveReadings();
+			selectionMenu.liftAboveReadings();
 			void speakQuote(hanja, selSpeakKey(menu), true, menu.context, "ko-KR");
 			return;
 		}
@@ -1514,44 +1356,10 @@
 			void readingPanels
 				.preview(menu.quote, menu.messageId, menu.context)
 				.then(() => {
-					if (androidUI) liftSelMenuAboveReadings();
+					selectionMenu.liftAboveReadings();
 				});
 		}
 		void speakQuote(menu.quote, selSpeakKey(menu), true, menu.context);
-	}
-	/**
-	 * Rise the selection menu above the readings panels a speak tap
-	 * just opened — Chinese pinyin or Japanese furigana (every panel
-	 * shares .sel-pinyin; furigana renders one per kanji group). The
-	 * panels hang over the highlight's top edge, so the menu's old
-	 * spot would cover them. Measures every above-panel live and
-	 * clears the topmost; only ever moves up (no headroom above the
-	 * top panel, or every popup falling below for lack of it, keeps
-	 * the menu where placeSelMenu put it). The hop glides (see
-	 * .sel-menu transition); a drag in flight stays 1:1.
-	 */
-	function liftSelMenuAboveReadings(): void {
-		if (!androidUI || !annotateMode.selMenu) return;
-		if (
-			!readingPanels.pinyin?.above &&
-			!readingPanels.furigana?.some((panel) => panel.above)
-		)
-			return;
-		requestAnimationFrame(() => {
-			const tops: number[] = [];
-			document.querySelectorAll(".sel-pinyin.above").forEach((el) => {
-				if (el instanceof HTMLElement)
-					tops.push(el.getBoundingClientRect().top);
-			});
-			const menu = selMenuEl;
-			const current = annotateMode.selMenu;
-			if (!(menu instanceof HTMLElement) || !current || tops.length === 0)
-				return;
-			const mr = menu.getBoundingClientRect();
-			if (mr.width === 0 || mr.height === 0) return;
-			const y = menuYAbovePanel(Math.min(...tops), mr.height);
-			if (y < current.y) annotateMode.selMenu = { ...current, y };
-		});
 	}
 	/** Copy the exact headline selection, including punctuation and
 	partial words. Only annotations expand to whole words. */
@@ -1563,9 +1371,6 @@
 				? scopePlainText(menu.range.cloneContents())
 				: menu.quote;
 		if (text) copyPlain(text, "Copied");
-	}
-	function inspectTouch(event: TouchEvent): void {
-		menuBtnTouch(event, openInspect);
 	}
 	let vocalized = $state<Record<string, string>>({});
 	let vocalizing = new SvelteSet<string>();
@@ -4113,83 +3918,6 @@
 		const article = target ? annotateMode.articleOf(target) : null;
 		if (!(article instanceof HTMLElement)) return null;
 		return messageIndexFromId(article.id, viewChat.messages.length);
-	}
-
-	/** When a badge was last pressed: a click run that began on a
-	 * badge is badge presses, never a sentence or paragraph pick (a
-	 * third click slipping off the small badge onto text would select
-	 * the sentence under it). */
-	let badgePressAt = 0;
-	const MULTI_CLICK_BADGE_MS = 1000;
-	function onSelectEnd(event: MouseEvent, cursorX?: number): void {
-		if (event.altKey) return; // Option-click folds; never a menu.
-		const live = window.getSelection();
-		// Picks rooted in the annotation UI (review card, pill) are
-		// never annotatable: skip the message locks and snaps so the
-		// native pick stays exactly as drawn (stays copyable), and
-		// summon nothing.
-		const anchorEl =
-			live?.anchorNode instanceof Element
-				? live.anchorNode
-				: live?.anchorNode?.parentElement;
-		if (anchorEl && isAnnotationUiTarget(anchorEl)) return;
-		// Desktop multi-click overrides (same spans as the phone tap
-		// runs): triple-click takes the sentence, quadruple-click the
-		// whole paragraph block — never the native paragraph pick.
-		// A false return keeps the native range: the override never
-		// fires blind. Runs before the message lock so the span
-		// resolves in the untouched DOM.
-		if (
-			!androidUI &&
-			event.detail >= 3 &&
-			Date.now() - badgePressAt > MULTI_CLICK_BADGE_MS
-		) {
-			const picked =
-				event.detail === 3
-					? selectSentenceAtPoint(event.clientX, event.clientY)
-					: selectParagraphAtPoint(event.clientX, event.clientY);
-			if (!picked) return;
-		}
-		// Selections never span messages or headlines: a drag
-		// crossing into another article or card trims back to the
-		// anchor's edge first.
-		if (live)
-			lockSelectionToMessage(
-				live,
-				(n) => annotateMode.articleOf(n) ?? annotateMode.headlineOf(n)
-			);
-		// Multi-click picks grab the block terminator newline,
-		// painting the line beneath the highlight (the quote trims it
-		// anyway): drop it before the menu reads the quote. A word
-		// pick with no trailing newline passes through untouched, so
-		// double-click stays safe. Deliberate drags into the next
-		// line keep theirs.
-		if (event.detail >= 2 && live && live.rangeCount > 0) {
-			try {
-				trimParagraphTerminator(live.getRangeAt(0));
-			} catch {
-				// Cosmetic: the untrimmed pick still summons.
-			}
-		}
-		// A drag keeps the highlight exactly as drawn: the quote widens
-		// to whole words on its own (messageQuote), so half a word
-		// still files the word. Multi-click picks still snap: beside a
-		// badge anchor the engine stops a double-click mid-word.
-		if (live && event.detail >= 2) snapSelectionToWordEdges(live);
-		// Multi-click summons wait for the sequence to settle (see
-		// multiClickMenuAt): press 4 must land on text, never on the
-		// menu press 2 or 3 summoned.
-		if (!androidUI && event.detail >= 2) {
-			if (multiClickMenuAt !== null) clearTimeout(multiClickMenuAt);
-			const cx = cursorX;
-			const cy = event.clientY;
-			multiClickMenuAt = setTimeout(() => {
-				multiClickMenuAt = null;
-				annotateMode.placeSelMenu(cx, cy);
-			}, MULTI_CLICK_SETTLE_MS);
-		} else {
-			annotateMode.placeSelMenu(cursorX, event.clientY);
-		}
 	}
 
 	/** Ask flow (single-flight sets, ask, resume scan) lives in the
@@ -7803,7 +7531,7 @@
 			const target = event.target instanceof Element ? event.target : null;
 			const badge = target?.closest<HTMLElement>("[data-ann-badge]");
 			if (!badge) return;
-			badgePressAt = Date.now();
+			pointerSelection.badgePressed();
 			const id = (badge.dataset.annBadge ?? "") as AnnotationId;
 			if (justRemovedBadge(id)) return;
 			event.preventDefault();
@@ -7834,237 +7562,28 @@
 			if (target?.closest(".ann-wrap")) return;
 			reviewOpen = false;
 		};
-		// Double-click summons the menu for the native word pick (the
-		// pick finalizes after mouseup, so mouseup alone never sees it).
-		// Triple-click keeps native paragraph selection: badges are
-		// absolutely-positioned overlays with user-select:none, so they
-		// no longer interrupt it the way inline marks did.
-		const clickGuardsPass = (event: MouseEvent): boolean => {
-			if (event.altKey) return false;
-			const target = event.target instanceof Element ? event.target : null;
-			if (target?.closest(".sel-menu, .review, button, input, textarea")) {
-				return false;
-			}
-			return true;
-		};
-		const onDoubleClick = (event: MouseEvent) => {
-			if (!clickGuardsPass(event)) return;
-			// Native double-click rounds CJK boundaries
-			// engine-dependently (塔 lands や): a point-anchored
-			// CJK pick replaces it — other scripts keep the native
-			// selection untouched.
-			const cjk = cjkWordRangeAtPoint(event.clientX, event.clientY);
-			if (cjk) {
-				try {
-					const pick = window.getSelection();
-					pick?.removeAllRanges();
-					pick?.addRange(cjk);
-				} catch {
-					// Native pick stands.
+		const pointerSelection = createPointerSelection(annotateMode, {
+			get phone() {
+				return androidUI;
+			},
+			get editing() {
+				return annPop !== null && !annPopClosing;
+			},
+			readings: readingPanels,
+			touchReleased: selectionEvents.ownsMouseRelease,
+			tapReleased: messageTaps.ownsMouseRelease,
+			dismissMenu(target) {
+				if (languageMenu.open && !target?.closest(".lang-menu")) {
+					languageMenu.close();
+					emptyTaps.cancelFocus();
 				}
 			}
-			const live = window.getSelection();
-			if (live) lockSelectionToMessage(live, (n) => annotateMode.articleOf(n));
-			// Word picks at a line's end grab the trailing newline,
-			// painting the line beneath (same terminator as triple-click
-			// paragraph picks, which trims in onSelectEnd instead).
-			if (live && live.rangeCount > 0) {
-				try {
-					trimParagraphTerminator(live.getRangeAt(0));
-				} catch {
-					// Cosmetic: the untrimmed pick still summons.
-				}
-			}
-			// Word-select plus the menu only: a double-tap must never
-			// scroll — dragging the view down to the action row
-			// disoriented phone readers (the row stays where it is).
-			annotateMode.placeSelMenu(event.clientX, event.clientY);
-		};
-		// No triple-click handler: native paragraph selection finalizes
-		// on the third mouseup, where onSelectEnd already locks it to the
-		// message and summons the menu.
-		// Selection text at the last mousedown: a mouseup that changed
-		// nothing started on blank space, so a stale highlight is dropped
-		// instead of re-summoning the menu.
-		let downSel = "";
-		const snapSelection = (): void => {
-			// A new press restarts any multi-click run: cancel its
-			// pending menu summon (the run's own mouseup re-arms).
-			if (multiClickMenuAt !== null) {
-				clearTimeout(multiClickMenuAt);
-				multiClickMenuAt = null;
-			}
-			downSel = window.getSelection()?.toString() ?? "";
-		};
-		/**
-		 * A press that starts outside message text must not eat a live
-		 * highlight: dragging in from the gutter would otherwise collapse
-		 * the selection at press time, before mouseup ever sees it. Only
-		 * dead chrome qualifies — the prompt, sidebars, and controls keep
-		 * their native press behavior (clicks still fire everywhere;
-		 * this only skips the selection reset).
-		 */
-		const preserveMessageHighlight = (event: MouseEvent): void => {
-			if (event.button !== 0) return;
-			const target = event.target instanceof Element ? event.target : null;
-			if (!target?.closest("main") || target.closest(".rendered, .prompt"))
-				return;
-			const live = window.getSelection();
-			const anchor =
-				live && !live.isCollapsed
-					? live.anchorNode instanceof Element
-						? live.anchorNode
-						: live.anchorNode?.parentElement
-					: null;
-			if (!anchor?.closest(".messages .rendered")) return;
-			event.preventDefault();
-		};
-		// An open annotation popup (the create pill or an answer card)
-		// owns selection: a press over other text starts no selection
-		// (its click still closes the popup), so a stray drag can't
-		// start a second highlight under it. The popups, fields, and
-		// review dock keep their presses; the create flow's live
-		// highlight stays.
-		const guardPopupSelection = (event: MouseEvent): void => {
-			if (event.button !== 0) return;
-			// A popup already fading out no longer owns the press.
-			const pillOpen = annPop !== null && !annPopClosing;
-			const cardOpen =
-				annotateMode.answerPop !== null && !annotateMode.answerClosing;
-			if (!pillOpen && !cardOpen) return;
-			const el = event.target instanceof Element ? event.target : null;
-			if (
-				!el ||
-				el.closest(
-					".ann-pop, .ann-answer, .review, input, textarea, button, a, [contenteditable], [data-ann-badge]"
-				)
-			)
-				return;
-			event.preventDefault();
-			pressGuarded = true;
-			// The refused press moves no focus: blur the pill's field by
-			// hand so its click-off save (or empty-draft cancel) still runs.
-			const active = document.activeElement;
-			if (active instanceof HTMLElement && active.closest(".ann-pop"))
-				active.blur();
-		};
-		/** This press was refused by guardPopupSelection: no drag arms. */
-		let pressGuarded = false;
+		});
 		/** Latest window pointer point (keyboard speech chords read
 		the word/sentence/paragraph under it): passive, one store per
 		move into the component-level cell below, never reactive. */
 		const noteHoverPoint = (event: MouseEvent): void => {
 			lastHoverClient = { x: event.clientX, y: event.clientY };
-		};
-		const drag = createMessageDrag((node) => annotateMode.articleOf(node));
-		const armMessageDrag = (event: MouseEvent): void => {
-			const target = event.target instanceof Element ? event.target : null;
-			// Clicking off dismisses the pinyin overlay even when the
-			// highlight itself lingers (the panel is pointer-transparent,
-			// so every press lands outside it). A right-click re-summons
-			// through contextmenu right after when it still applies.
-			// Badge presses never dismiss: their own open path summons
-			// the readings panel for Han quotes (see openBadge), and
-			// this listener runs after it in the same gesture.
-			if (!target?.closest("[data-ann-badge]")) readingPanels.dismiss();
-			drag.begin(event, pressGuarded, androidUI);
-			pressGuarded = false;
-		};
-		const trimMessageDrag = (): void => {
-			if (drag.trim()) return;
-			readingPanels.selectionChanged();
-		};
-		const onMouseUp = (event: MouseEvent) => {
-			const dragged = drag.release(event);
-			if (selectionEvents.ownsMouseRelease()) return;
-			// Ignore clicks that start inside the prompt, popups, or buttons —
-			// only freshly selected message text summons the menu.
-			if (event.button === 2) return; // right-click speaks via contextmenu, never the menu
-			// Non-element targets (synthetic document/window events) carry no
-			// selection UI — real mouse-ups always target an Element.
-			const target = event.target instanceof Element ? event.target : null;
-			if (languageMenu.open) {
-				if (!target?.closest(".lang-menu")) {
-					languageMenu.close();
-					emptyTaps.cancelFocus();
-				}
-			}
-			// News cards exempt: headline drags must reach the summon
-			// below (the card's own click stands down on selections).
-			if (
-				target?.closest(
-					".sel-menu, .ann-dock, .review, button, input, textarea"
-				) &&
-				!target?.closest(".news-open")
-			) {
-				// Clicking away into the prompt or a control clears the
-				// highlight and drops the menu with it — but never the
-				// menu's own clicks: the Annotate button's click fires
-				// after this mouseup (the phone composer's docked twin
-				// included). Drags ending on a control keep the old path
-				// (a selection drawn across into a button still summons).
-				if (!target?.closest(".sel-menu, .ann-dock")) {
-					if (!dragged) {
-						// WebKit: clearing the selection on mouseup after a
-						// field took focus destroys the just-placed caret —
-						// later keystrokes dispatch yet never become text
-						// (see mouseupKeepsSelection: clicks into editables
-						// already moved the selection there, and presses
-						// that keep field focus keep a live caret too).
-						if (!mouseupKeepsSelection(event.target, document.activeElement)) {
-							window.getSelection()?.removeAllRanges();
-						}
-						annotateMode.selMenu = null;
-					} else if ((window.getSelection()?.toString() ?? "") === "") {
-						annotateMode.selMenu = null;
-					}
-				}
-				return;
-			}
-			const live = window.getSelection();
-			const liveText = live?.toString() ?? "";
-			// Clicks clear stale highlights; drags never do — a press in
-			// the gutter that travels into the chat keeps the highlight
-			// it started with (the press itself is preserved above).
-			// A plain click anywhere dismisses: the stale-highlight path
-			// below clears it (a changed selection from a multi-click
-			// reselect is new work, not a collapse — it falls through to
-			// the normal summon path). Escape / the timer still dismiss.
-			// A phone's compatibility mouseup must keep the fresh multi-tap selection.
-			if (
-				!dragged &&
-				liveText === downSel &&
-				(event.detail <= 1 ||
-					(event.detail >= 4 &&
-						!target?.closest(".rendered, .news-card-title"))) &&
-				!messageTaps.ownsMouseRelease()
-			) {
-				// A plain click changed nothing: blank space, a collapsed
-				// caret, or inside the old highlight (the engine collapses
-				// that only after mouseup dispatches, so the stale text
-				// still reads "selected" here — re-summoning off it is what
-				// stranded the menu on a cleared highlight). Drop any stale
-				// highlight and never re-summon. Multi-click sequences
-				// (detail 2–3) keep the old path: their picks finalize
-				// around these events. Quadruple-clicks inside message
-				// text are exempt: the fourth press collapses the triple
-				// pick before mouseup, which would misread as "nothing
-				// changed" — onSelectEnd's paragraph override owns them.
-				if (liveText !== "") live?.removeAllRanges();
-				annotateMode.selMenu = null;
-				return;
-			}
-			if (
-				!dragged &&
-				!target?.closest(".rendered") &&
-				liveText !== "" &&
-				liveText === downSel
-			) {
-				live?.removeAllRanges();
-				annotateMode.selMenu = null;
-				return;
-			}
-			onSelectEnd(event, event.clientX);
 		};
 		// Desktop right-click reads aloud (the selection, else the word
 		// under the cursor; open space reads nothing. A second
@@ -8202,7 +7721,8 @@
 			// deliberate selection: the point-anchored word below
 			// wins over the expanded span.
 			const expanded =
-				quoted !== null && pressExpandedSelection(downSel, quoted.quote);
+				quoted !== null &&
+				pressExpandedSelection(pointerSelection.downText, quoted.quote);
 			const clickInSelection =
 				quoted !== null &&
 				!expanded &&
@@ -8323,7 +7843,7 @@
 			threadScroll.keys.stop();
 			// A drag released off-window never sees mouseup: drop the
 			// containment so prose stays selectable on return.
-			drag.clearContainment();
+			pointerSelection.reset();
 		};
 		// Coming back to the window lands you in the prompt (pill box when
 		// annotating), so Tab continues from there. Never yank focus out of
@@ -8411,12 +7931,28 @@
 				focusMode = "edit";
 			}
 		});
-		window.addEventListener("mousedown", guardPopupSelection, capture);
+		window.addEventListener(
+			"mousedown",
+			pointerSelection.guardPopupSelection,
+			capture
+		);
 		window.addEventListener("mousedown", dismissReview, capture);
 		window.addEventListener("mousedown", onBadgePress, capture);
-		window.addEventListener("mousedown", preserveMessageHighlight, capture);
-		window.addEventListener("mousedown", snapSelection, capture);
-		window.addEventListener("mousedown", armMessageDrag, capture);
+		window.addEventListener(
+			"mousedown",
+			pointerSelection.preserveMessageHighlight,
+			capture
+		);
+		window.addEventListener(
+			"mousedown",
+			pointerSelection.snapSelection,
+			capture
+		);
+		window.addEventListener(
+			"mousedown",
+			pointerSelection.armMessageDrag,
+			capture
+		);
 		watchMiddleButton(signal, {
 			messageAt: (index) => chat.messages[index]?.id,
 			fold: toggleFold,
@@ -8426,12 +7962,19 @@
 				stopVoice();
 			}
 		});
-		window.addEventListener("mousemove", drag.move, { passive: true, signal });
+		window.addEventListener("mousemove", pointerSelection.move, {
+			passive: true,
+			signal
+		});
 		window.addEventListener("mousemove", noteHoverPoint, {
 			passive: true,
 			signal
 		});
-		document.addEventListener("selectionchange", trimMessageDrag, { signal });
+		document.addEventListener(
+			"selectionchange",
+			pointerSelection.trimMessageDrag,
+			{ signal }
+		);
 		watchNativeTextMenu(signal, () => [
 			promptEl,
 			settingsEl,
@@ -8463,15 +8006,17 @@
 			signal
 		});
 		window.addEventListener("resize", reanchorNote, { signal });
-		window.addEventListener("mouseup", onMouseUp, { signal });
-		window.addEventListener("dblclick", onDoubleClick, { signal });
+		window.addEventListener("mouseup", pointerSelection.onMouseUp, { signal });
+		window.addEventListener("dblclick", pointerSelection.onDoubleClick, {
+			signal
+		});
 		window.addEventListener("contextmenu", onContextMenu, capture);
 		return () => {
 			pageEvents.abort();
 			promptGlide?.detach();
 			promptGlide = null;
 			stopKeyboardViewport();
-			drag.clearContainment();
+			pointerSelection.destroy();
 			quoteNavigation.destroy();
 			threadScroll.destroy();
 			searchPalette.destroy();
@@ -8961,7 +8506,7 @@
 					onSubmit(alt ? "stage" : "send");
 				},
 				menuPress: selectionEvents.pressedMenu,
-				menuTouch: noteMenuBtnTouch,
+				menuTouch: selectionMenu.press,
 				annotateTouch,
 				speakTouch,
 				inspectTouch,
@@ -9043,15 +8588,15 @@
 		idle-dismiss; SelMenu owns the buttons and surfaces. -->
 		<SelMenu
 			menu={annotateMode.selMenu}
-			dragging={selMenuDragging}
+			dragging={selectionMenu.dragging}
 			android={androidUI}
 			inspectEnabled={settings.inspectEnabled}
-			bind:menuEl={selMenuEl}
+			bind:menuEl={selectionMenu.element}
 			actions={{
 				press: selectionEvents.pressedMenu,
-				dragStart: menuDragStart,
-				dragMove: menuDragMove,
-				dragEnd: menuDragEnd,
+				dragStart: selectionMenu.dragStart,
+				dragMove: selectionMenu.dragMove,
+				dragEnd: selectionMenu.dragEnd,
 				enter: () => annotateMode.enterSelMenu(),
 				leave: () => (annotateMode.selMenuHover = false),
 				// Wrapped: Svelte hands the click event to a bare
@@ -9080,7 +8625,7 @@
 				copyTouch,
 				inspect: openInspect,
 				inspectTouch,
-				btnTouch: noteMenuBtnTouch
+				btnTouch: selectionMenu.press
 			}}
 		/>
 	{/if}
