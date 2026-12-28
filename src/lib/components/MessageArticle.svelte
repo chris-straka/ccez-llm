@@ -526,6 +526,9 @@ The inline editor mounts in the same position as the original text. -->
 		}
 	}
 	article {
+		/* scrollbar-color inherits. Keep the thread's fading scrollbar from
+		restyling every descendant of every row as streamed text scrolls. */
+		scrollbar-color: auto;
 		position: relative;
 		border-radius: 10px;
 		padding: 0.6rem 0.8rem;

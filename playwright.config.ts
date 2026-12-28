@@ -98,6 +98,26 @@ const config = defineConfig({
 	}
 });
 
+// A single worker measures the built app on loopback, away from the
+// correctness suite. Keep Chromium's keychain and audio guards.
+if (process.env.CCEZ_BENCHMARK === "1") {
+	config.testMatch = "**/*.bench.ts";
+	config.projects =
+		config.projects?.filter((project) => project.name === "chromium") ?? [];
+	config.workers = 1;
+	config.timeout = 180_000;
+	config.use = {
+		...config.use,
+		trace: "off",
+		viewport: { width: 1280, height: 800 }
+	};
+	config.webServer = {
+		command: `bun run preview -- --host 127.0.0.1 --port ${PORT} --strictPort`,
+		url: `http://127.0.0.1:${PORT}`,
+		reuseExistingServer: false
+	};
+}
+
 // Restrict the public target to the credential-free demo checks, even
 // when the environment variable is inherited by a full test invocation.
 if (process.env.CCEZ_LIVE_DEMO === "1") {

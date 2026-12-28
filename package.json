@@ -13,6 +13,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc --noEmit -p functions && tsc --noEmit -p relay",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run --passWithNoTests",
+		"benchmark": "bun run build && CCEZ_BENCHMARK=1 playwright test",
 		"test:e2e": "playwright test",
 		"test:demo:live": "CCEZ_LIVE_DEMO=1 playwright test",
 		"lint": "eslint .",
