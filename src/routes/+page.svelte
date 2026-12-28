@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createSelectionEvents } from "$lib/selection-events";
 	import { createBrowserHost } from "$lib/browser-host.svelte";
 	import { createEditorAttachments } from "$lib/editor-attachments.svelte";
 	import { createInlineEditor } from "$lib/inline-editor.svelte";
@@ -267,7 +268,6 @@
 	import { commitRefsEdit, planClearSentRefs } from "$lib/annotation-block";
 	import {
 		pressExpandedSelection,
-		selMenuPlacement,
 		menuYAbovePanel,
 		menuBtnTouchAction,
 		selMenuDragTarget
@@ -314,11 +314,7 @@
 	} from "$lib/news";
 	import { AnnotateMode } from "$lib/annotate-mode.svelte";
 	import { isHanChar, shouldShowInspect } from "$lib/inspect";
-	import {
-		correctSelMenuX,
-		selMenuIdleDecision,
-		selMenuWidthEstimate
-	} from "$lib/selSlices";
+	import { correctSelMenuX, selMenuIdleDecision } from "$lib/selSlices";
 	import {
 		joinSlicesWithBlocks,
 		scopeSlices,
@@ -425,11 +421,7 @@
 		type LocalAid
 	} from "$lib/reading";
 	import { isFuriganaCached } from "$lib/furigana";
-	import {
-		fieldSelectionLive,
-		isTextField,
-		reportOsMenu
-	} from "$lib/promptmenu";
+	import { watchNativeTextMenu } from "$lib/promptmenu";
 	import {
 		buildSearchDocs,
 		collectSearchAnnotations,
@@ -664,10 +656,8 @@
 		}
 	});
 	function noteScrolling(): void {
-		// The menu tracks its highlight through scrolls (trackSelMenu
-		// repositions it) instead of dismissing: on phones the native
-		// selection and its OS menu stay up across scrolls, so ours
-		// must too. Only a collapsed selection dismisses the menu.
+		// A phone's native selection survives scrolling. Keep the menu
+		// anchored to it until the user collapses the selection.
 		if (!androidUI || (window.getSelection()?.toString() ?? "") === "")
 			annotateMode.selMenu = null;
 		/* The language sheet is fitted to its open-frame geometry:
@@ -737,14 +727,6 @@
 	 * mousemove listener stores into, never reactive state.
 	 */
 	let lastHoverClient: { x: number; y: number } | null = null;
-	/**
-	 * Last hover-index change: hovering another message empties a live
-	 * selection on WebKit (engine, no press), so a selectionchange that
-	 * lands right after a hover change restores instead of dismissing
-	 * (see the dismiss below). Programmatic clears arrive with a stale
-	 * hover and keep dismissing.
-	 */
-	let lastHoverChangeAt = 0;
 	/** Message ids already toasted for send errors (Android shows no inline error). */
 	const errorToasted = new SvelteSet<ChatMsgId>();
 	/** Android background turns (see native-turns.svelte.ts). */
@@ -1320,57 +1302,15 @@
 		);
 		if (x !== null) annotateMode.selMenu = { ...menu, x };
 	});
-	/**
-	 * Last press that began inside the selection menu: whatever
-	 * selection churn follows belongs to the menu (button taps collapse
-	 * the highlight on release), so the selectionchange auto-dismiss
-	 * below stands down for it. Annotate runs off the stored quote.
-	 */
-	let menuPressAt = 0;
-	function noteMenuPress(): void {
-		menuPressAt = Date.now();
-	}
+	const selectionEvents = createSelectionEvents();
 	/** The floating menu element: its measured width pulls the
 	estimated x back on screen (see the effect below). */
 	let selMenuEl: HTMLElement | null = $state(null);
-	/**
-	 * Swap-vs-press discrimination for the selectionchange
-	 * auto-dismiss below. Message bodies swap their HTML under a live
-	 * highlight (Shiki late-enhance, aid rebuilds, stream chunks):
-	 * WebKit fires selectionchange for the collapse this causes
-	 * (Chromium stays silent), and the collapsed-attached shape reads
-	 * exactly like a genuine clear. A MutationObserver stamps every
-	 * structural/text swap; presses stamp separately. A collapse newer
-	 * than the last press is the swap's, so the menu stands on its
-	 * stored quote — genuine clears always arrive on a press (pointer
-	 * travel and hovers stamp nothing) and still dismiss.
-	 */
-	let lastBodySwapAt = 0;
-	let lastPressAt = 0;
-	let swapObserverOn = false;
-	function ensureSwapObserver(): void {
-		if (swapObserverOn) return;
-		const root = document.querySelector(".messages");
-		if (!root) return;
-		swapObserverOn = true;
-		const observer = new MutationObserver(() => {
-			lastBodySwapAt = Date.now();
-		});
-		observer.observe(root, {
-			childList: true,
-			subtree: true,
-			characterData: true
-		});
-	}
 	$effect(() => {
 		// Boot shell stand-down: the static loading token in app.html
 		// paints with the first frame on cold start; the live app
 		// replaces it now (long before, on warm starts).
 		document.getElementById("boot-shell")?.remove();
-		ensureSwapObserver();
-		const stampPress = (): void => {
-			lastPressAt = Date.now();
-		};
 		// Foreground return: the user sees the finished reply, so its
 		// ping and badge stand down instead of lingering in the shade.
 		// Native turns reconcile here too — files finished while
@@ -1402,8 +1342,7 @@
 		const unlistenGrades = tauriBackendAvailable()
 			? listenMode.listenNative(listen)
 			: () => {};
-		window.addEventListener("pointerdown", stampPress, { passive: true });
-		window.addEventListener("keydown", stampPress);
+		const stopPresses = selectionEvents.watchPresses();
 		document.addEventListener("visibilitychange", onVisible);
 		window.addEventListener("touchstart", trackAnnTouchStart, {
 			passive: true
@@ -1426,8 +1365,7 @@
 			void takeHomeAsks();
 		});
 		return () => {
-			window.removeEventListener("pointerdown", stampPress);
-			window.removeEventListener("keydown", stampPress);
+			stopPresses();
 			document.removeEventListener("visibilitychange", onVisible);
 			unlistenTurns();
 			unlistenGrades();
@@ -1525,7 +1463,7 @@
 	function noteMenuBtnTouch(event: TouchEvent): void {
 		const t = event.changedTouches[0];
 		menuBtnTouchStart = t ? { x: t.clientX, y: t.clientY } : null;
-		menuPressAt = Date.now();
+		selectionEvents.pressedMenu();
 	}
 	/**
 	 * Touch activation for menu buttons: a tap that starts near a
@@ -1547,7 +1485,7 @@
 			end: t ? { x: t.clientX, y: t.clientY } : null
 		});
 		menuBtnTouchStart = null;
-		menuPressAt = Date.now();
+		selectionEvents.pressedMenu();
 		if (action !== "run") return;
 		event.preventDefault();
 		run();
@@ -1988,7 +1926,7 @@
 		isIOS: () => iosUI,
 		isPreviewing: () => previewing,
 		getScrollBox: () => scrollBox,
-		ensureSwapObserver: () => ensureSwapObserver(),
+		ensureSwapObserver: selectionEvents.observeMessages,
 		speak: (quote, key, keepMenu, context) => {
 			// A drill clip playing keeps the floor: annotating over it
 			// never talks across the video's audio.
@@ -5163,7 +5101,7 @@
 	function onArticleLeave(event: MouseEvent, msg: ChatMsg, i: number): void {
 		if (hoveredIdx === i) {
 			hoveredIdx = -1;
-			lastHoverChangeAt = Date.now();
+			selectionEvents.changedHover();
 		}
 		if (aidPeek?.id === msg.id) aidPeek = null;
 		// The pointer genuinely left: release the swap lock with it.
@@ -7989,88 +7927,15 @@
 			},
 			{ passive: true, signal: gestures.signal }
 		);
-		// Touch text selection: a long-press selects natively, but the
-		// compatibility mouse sequence trailing it looks like a stale
-		// click (mousedown snapshots the already-made selection, mouseup
-		// clears it as "unchanged"), so the menu never appears. Handle
-		// touchend directly — a lift over message text with a NEW
-		// selection summons the menu — and the guard in onMouseUp
-		// swallows the compat mouseup behind it. Multi-touch gestures
-		// claim their own sequences; taps matching the pre-touch
-		// selection are handle nudges, not new picks.
-		let touchMenuAt = 0;
-		let multiTouchSeen = false;
-		let selTouchStart: { x: number; y: number; sel: string } | null = null;
-		window.addEventListener(
-			"touchstart",
-			(event) => {
-				if (event.touches.length > 1) {
-					multiTouchSeen = true;
-					selTouchStart = null;
-					return;
-				}
-				const first = event.touches[0];
-				selTouchStart = first
-					? {
-							x: first.clientX,
-							y: first.clientY,
-							sel: window.getSelection()?.toString() ?? ""
-						}
-					: null;
+		selectionEvents.watch(gestures.signal, annotateMode, {
+			get phone() {
+				return androidUI;
 			},
-			{ passive: true }
-		);
-		window.addEventListener(
-			"touchend",
-			(event) => {
-				const start = selTouchStart;
-				selTouchStart = null;
-				if (event.touches.length === 0) {
-					const claimed = multiTouchSeen;
-					multiTouchSeen = false;
-					if (claimed) return;
-				} else if (multiTouchSeen) {
-					return;
-				}
-				if (
-					!androidUI ||
-					shortcutsOpen ||
-					readerOpen ||
-					inspector.char ||
-					!start
-				)
-					return;
-				const touch = event.changedTouches[0];
-				if (!touch) return;
-				// No travel limit: dragging the selection handles across
-				// lines ends far from where the touch began, and that lift
-				// is exactly the multi-line pick the menu must serve. Scrolls
-				// can't summon it (they leave the selection unchanged, so the
-				// equality check below filters them), and lifts outside text
-				// fail the .rendered check.
-				const el = document.elementFromPoint(touch.clientX, touch.clientY);
-				if (!el?.closest(".messages .rendered, .news-card-title")) return;
-				const live = window.getSelection()?.toString() ?? "";
-				if (live === "" || live === start.sel) return;
-				annotateMode.placeSelMenu(touch.clientX, touch.clientY);
-				touchMenuAt = Date.now();
-				// Headphones in: the fresh selection reads itself aloud
-				// on release (when a voice fits). The menu stays up, so
-				// Annotate is still one tap away after listening.
-				// Phones never do this: every selection would talk.
-				if (!androidUI && settings.autoSpeakSelection) {
-					const fresh = annotateMode.currentQuote();
-					if (fresh)
-						void speakQuote(
-							fresh.quote,
-							selSpeakKey(fresh),
-							true,
-							fresh.context
-						);
-				}
+			get blocked() {
+				return shortcutsOpen || readerOpen || !!inspector.char;
 			},
-			{ passive: true }
-		);
+			hasMessage: (id) => chat.messages.some((m) => m.id === id)
+		});
 		const justRemovedBadge = watchBadgeHold(gestures.signal, {
 			get enabled() {
 				return androidUI && !iosUI;
@@ -8081,149 +7946,6 @@
 			canDelete: (id) =>
 				canHoldDeleteBadge(drafts.list.find((a) => a.id === id)),
 			remove: (id) => annotateMode.removeAnnotation(id)
-		});
-		// A dead highlight drops its menu at once: taps elsewhere (and
-		// handle collapses) clear the selection without touching the
-		// mouse/touch summon paths, so without this the menu stranded
-		// until the 4.5s timer. Presses that began in the menu stand
-		// down (see menuPressAt): the button's own release collapses
-		// the highlight, and Annotate runs off the stored quote.
-		document.addEventListener("selectionchange", () => {
-			if (!annotateMode.selMenu) return;
-			if (Date.now() - menuPressAt < 1000) return;
-			// A hover transition can clear the desktop selection without
-			// a press. Restore it only while that transition is recent.
-			// On touch, dragging across a bidirectional text boundary can
-			// briefly collapse a range. A scripted restore would remove
-			// the system selection handles.
-			if (!androidUI && Date.now() - lastHoverChangeAt < 500) {
-				const liveKeep = window.getSelection();
-				if (
-					annotateMode.selMenu?.range &&
-					(!liveKeep || liveKeep.toString() === "")
-				) {
-					try {
-						liveKeep?.removeAllRanges();
-						liveKeep?.addRange(annotateMode.selMenu.range.cloneRange());
-					} catch {
-						// Detached since the click: fall through below.
-					}
-					if ((liveKeep?.toString() ?? "") !== "") return;
-				}
-			}
-			// Hover-shaped engine clear: no press, no key, no
-			// programmatic clear since the menu opened — the pointer
-			// cruising other messages (or the menu's own shadow) must
-			// not cost the highlight. Put the stored range back and
-			// keep the menu; detached nodes fall through to the
-			// dismiss below. Genuine clears always stamp newer (a
-			// click-away or fresh drag presses, an arrow-collapse
-			// keys, Escape/pills clear programmatically), so they
-			// keep dismissing.
-			// Only an empty live selection rescues: a live one is new
-			// work (reselects, swaps), never a hover-clear.
-			const liveBefore = window.getSelection();
-			const rescueRange =
-				!androidUI &&
-				(!liveBefore || liveBefore.isCollapsed || liveBefore.toString() === "")
-					? annotateMode.selMenu?.range
-					: null;
-			if (
-				rescueRange &&
-				lastPressAt <= annotateMode.selMenuOpenedAt &&
-				annotateMode.lastProgrammaticClearAt <= annotateMode.selMenuOpenedAt
-			) {
-				const liveRescue = window.getSelection();
-				try {
-					if (
-						document.contains(rescueRange.startContainer) &&
-						document.contains(rescueRange.endContainer)
-					) {
-						liveRescue?.removeAllRanges();
-						liveRescue?.addRange(rescueRange.cloneRange());
-					}
-				} catch {
-					// Detached mid-hover: fall through to the dismiss below.
-				}
-				if ((liveRescue?.toString() ?? "") !== "") return;
-			}
-			const live = window.getSelection();
-			if (!live || live.isCollapsed || live.toString() === "") {
-				const anchor = live?.anchorNode;
-				// No anchor at all (a bare removeAllRanges, no press
-				// behind it): a body swap always leaves a collapsed or
-				// detached anchor behind, so anchorless is a genuine
-				// clear and the menu drops at once. The pointer riding
-				// the menu stands down — WebKit empties the document
-				// selection on menu hover, and the enter restore below
-				// puts it back.
-				if (!anchor) {
-					// A programmatic clear newer than the open (the
-					// capture collapse that drops the native toolbar)
-					// strands no range to restore, but the stored quote
-					// still stands: keep the menu. Every other
-					// annotateMode.clearSelection() caller nulls the menu in the same
-					// tick, so this only ever fires for the capture.
-					if (
-						annotateMode.lastProgrammaticClearAt > annotateMode.selMenuOpenedAt
-					)
-						return;
-					if (!annotateMode.selMenuHover) annotateMode.selMenu = null;
-					return;
-				}
-				// A body swap under the highlight (stream chunk, aid
-				// rebuild, late enhancement) detaches the anchor node:
-				// the stored quote still stands, so the menu stands with
-				// it and Annotate keeps working...
-				if (!document.contains(anchor)) return;
-				// ...or collapses it onto the attached container (WebKit
-				// fires selectionchange for this; Chromium stays silent):
-				// when the collapse is newer than the last press it is
-				// the swap's, so the menu stands on its stored quote. A
-				// real clear always arrives on a press and still dismisses.
-				if (lastBodySwapAt > lastPressAt) return;
-				// WebKit also empties the document selection when the
-				// pointer moves onto the floating menu itself — no DOM
-				// change, no press, nothing to stamp (Chromium keeps
-				// it). While the pointer is over the menu the collapse
-				// is the engine's, so the menu stands on its stored
-				// quote and Annotate keeps working. The message must
-				// still be there: a Delete/cut with the pointer parked
-				// over the menu really does clear, and must dismiss.
-				const menuMessageId = annotateMode.selMenu?.messageId;
-				if (
-					annotateMode.selMenuHover &&
-					menuMessageId !== undefined &&
-					chat.messages.some((m) => m.id === menuMessageId)
-				)
-					return;
-				annotateMode.selMenu = null;
-			}
-			// Live reselects refresh the stored quote in place
-			// (replacement, never mutation, so the dock re-renders):
-			// extending past one character hides Inspect, shrinking
-			// back restores it. Rescue paths returned above, so a live
-			// selection here is new work.
-			if (
-				live &&
-				!live.isCollapsed &&
-				live.toString() !== "" &&
-				annotateMode.selMenu
-			) {
-				const refreshed = annotateMode.currentQuote();
-				if (refreshed && refreshed.quote !== annotateMode.selMenu.quote) {
-					annotateMode.selMenu = {
-						...annotateMode.selMenu,
-						quote: refreshed.quote,
-						context: refreshed.context,
-						messageId: refreshed.messageId,
-						range:
-							live.rangeCount > 0
-								? live.getRangeAt(0).cloneRange()
-								: annotateMode.selMenu.range
-					};
-				}
-			}
 		});
 		const stopMultiTouch = watchMultiTouch({
 			get phone() {
@@ -9576,54 +9298,9 @@
 			if (drag.trim()) return;
 			readingPanels.selectionChanged();
 		};
-		// Native OS menu in the prompt, across the settings panel,
-		// and inside the annotation answer card: while a live
-		// selection sits inside any of them, the Activity shows the
-		// real OS menu (Copy / Cut / Paste) instead of the empty dummy
-		// — selectable labels are only honest with a menu behind
-		// them. Native fields hide their range from
-		// window.getSelection(), so the focused field's own start/end
-		// is read too. The select event covers field selections
-		// where selectionchange never fires. Transitions only —
-		// handle drags stay silent on the bridge.
-		const notePromptPress = (event: TouchEvent): void => {
-			const target = event.target instanceof Element ? event.target : null;
-			const field = target?.closest("textarea, input");
-			reportOsMenu([], null, true, undefined, isTextField(field ?? null));
-		};
-		const notePromptSelection = (): void => {
-			const live = window.getSelection();
-			const focused = document.activeElement;
-			let fieldLive = false;
-			if (
-				focused instanceof HTMLInputElement ||
-				focused instanceof HTMLTextAreaElement
-			) {
-				try {
-					// A range in the field, or its bare caret (the Paste menu)
-					// while nothing outside it is selected.
-					fieldLive =
-						fieldSelectionLive(focused.selectionStart, focused.selectionEnd) ||
-						(isTextField(focused) && (live?.isCollapsed ?? true));
-				} catch {
-					fieldLive = false;
-				}
-			}
-			reportOsMenu(
-				[promptEl, settingsEl, document.querySelector(".ann-answer")],
-				live?.anchorNode ?? null,
-				live?.isCollapsed ?? true,
-				undefined,
-				fieldLive
-			);
-		};
 		const onMouseUp = (event: MouseEvent) => {
 			const dragged = drag.release(event);
-			// Compat mouseup trailing a touch-handled selection: the menu
-			// is already up, and the staleness check below would clear it
-			// as a no-change click (touchMenuAt lives with the touchend
-			// listener above).
-			if (Date.now() - touchMenuAt < 800) return;
+			if (selectionEvents.ownsMouseRelease()) return;
 			// Ignore clicks that start inside the prompt, popups, or buttons —
 			// only freshly selected message text summons the menu.
 			if (event.button === 2) return; // right-click speaks via contextmenu, never the menu
@@ -9784,7 +9461,7 @@
 				event.preventDefault();
 				if (annotateMode.currentQuote()) {
 					annotateMode.placeSelMenu(event.clientX, event.clientY);
-					touchMenuAt = Date.now();
+					selectionEvents.markTouch();
 				}
 				return;
 			}
@@ -10172,19 +9849,11 @@
 		window.addEventListener("mousemove", noteHoverPoint, { passive: true });
 		window.addEventListener("mouseup", clearMiddleDown);
 		document.addEventListener("selectionchange", trimMessageDrag);
-		document.addEventListener("selectionchange", notePromptSelection);
-
-		// Native fields fire select on their own range (capture: the
-		// event never bubbles).
-		document.addEventListener("select", notePromptSelection, true);
-		// A press in a text field may bring its Paste menu (a caret, no
-		// range): the OS menu is let through for it. A press anywhere
-		// else takes that back before a long-press could select chat
-		// text under the old answer.
-		document.addEventListener("touchstart", notePromptPress, {
-			capture: true,
-			passive: true
-		});
+		watchNativeTextMenu(pageEvents.signal, () => [
+			promptEl,
+			settingsEl,
+			document.querySelector(".ann-answer")
+		]);
 		// Secondary scrollers share the main chat's fade: scroll events
 		// don't bubble, so catch them on the way down and toggle the
 		// same .scrolling class with the same short hold.
@@ -10206,62 +9875,13 @@
 		window.addEventListener("scroll", onFadeScroll, true);
 		window.addEventListener("scroll", readingPanels.track, true);
 		window.addEventListener("resize", readingPanels.track);
-		// The selection menu tracks its highlight while it scrolls
-		// (same anchor math as the readings overlay above): the stored
-		// summon range repositions it cursorlessly, and a detached
-		// range dismisses it instead of stranding it. Scrolling never
-		// dismisses a live menu — a wheel mid-aim is still aiming,
-		// and on phones the native selection outlives the scroll, so
-		// the dock does too (collapse still clears it at once).
-		const trackSelMenu = (): void => {
-			if (!annotateMode.selMenu?.range) return;
-			try {
-				const { range } = annotateMode.selMenu;
-				if (
-					!document.contains(range.startContainer) ||
-					!document.contains(range.endContainer)
-				) {
-					annotateMode.selMenu = null;
-					return;
-				}
-				const rect = range.getBoundingClientRect();
-				const { x, y } = selMenuPlacement({
-					cursorX: undefined,
-					cursorY: undefined,
-					rectLeft: rect.left,
-					rectTop: rect.top,
-					rectBottom: rect.bottom,
-					rectWidth: rect.width,
-					viewportWidth: window.innerWidth,
-					viewportHeight: window.innerHeight,
-					androidUI,
-					iosUI,
-					menuWidth: selMenuWidthEstimate(
-						annotateMode.selMenu.quote,
-						androidUI,
-						settings.inspectEnabled
-					),
-					fontScale: settings.fontScale
-				});
-				if (
-					annotateMode.selMenu.x !== x ||
-					annotateMode.selMenu.y !== y ||
-					annotateMode.selMenu.left !== rect.left ||
-					annotateMode.selMenu.w !== rect.width
-				)
-					annotateMode.selMenu = {
-						...annotateMode.selMenu,
-						x,
-						y,
-						left: rect.left,
-						w: rect.width
-					};
-			} catch {
-				annotateMode.selMenu = null;
-			}
-		};
-		window.addEventListener("scroll", trackSelMenu, true);
-		window.addEventListener("resize", trackSelMenu);
+		window.addEventListener("scroll", annotateMode.trackSelMenu, {
+			capture: true,
+			signal: pageEvents.signal
+		});
+		window.addEventListener("resize", annotateMode.trackSelMenu, {
+			signal: pageEvents.signal
+		});
 		window.addEventListener("resize", reanchorNote);
 		window.addEventListener("mouseup", onMouseUp);
 		window.addEventListener("dblclick", onDoubleClick);
@@ -10312,15 +9932,9 @@
 			window.removeEventListener("mousemove", noteHoverPoint);
 			window.removeEventListener("mouseup", clearMiddleDown);
 			document.removeEventListener("selectionchange", trimMessageDrag);
-			document.removeEventListener("selectionchange", notePromptSelection);
-
-			document.removeEventListener("select", notePromptSelection, true);
-			document.removeEventListener("touchstart", notePromptPress, true);
 			window.removeEventListener("scroll", onFadeScroll, true);
 			window.removeEventListener("scroll", readingPanels.track, true);
 			window.removeEventListener("resize", readingPanels.track);
-			window.removeEventListener("scroll", trackSelMenu, true);
-			window.removeEventListener("resize", trackSelMenu);
 			window.removeEventListener("resize", reanchorNote);
 			window.removeEventListener("mouseup", onMouseUp);
 			window.removeEventListener("dblclick", onDoubleClick);
@@ -10680,7 +10294,7 @@
 				releaseScroll: threadScroll.release,
 				hoverRow: (i: number) => {
 					hoveredIdx = i;
-					lastHoverChangeAt = Date.now();
+					selectionEvents.changedHover();
 				},
 				sentTagModels,
 				marksFor,
@@ -10825,7 +10439,7 @@
 					}
 					onSubmit(alt ? "stage" : "send");
 				},
-				menuPress: noteMenuPress,
+				menuPress: selectionEvents.pressedMenu,
 				menuTouch: noteMenuBtnTouch,
 				annotateTouch,
 				speakTouch,
@@ -10913,7 +10527,7 @@
 			inspectEnabled={settings.inspectEnabled}
 			bind:menuEl={selMenuEl}
 			actions={{
-				press: noteMenuPress,
+				press: selectionEvents.pressedMenu,
 				dragStart: menuDragStart,
 				dragMove: menuDragMove,
 				dragEnd: menuDragEnd,

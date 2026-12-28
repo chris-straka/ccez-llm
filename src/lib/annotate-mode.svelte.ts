@@ -411,6 +411,61 @@ export class AnnotateMode {
 		}
 	}
 
+	private menuPosition(
+		rect: DOMRect,
+		quote: string,
+		atX?: number,
+		atY?: number
+	) {
+		const settings = this.deps.getSettings();
+		return selMenuPlacement({
+			cursorX: atX,
+			cursorY: atY,
+			rectLeft: rect.left,
+			rectTop: rect.top,
+			rectBottom: rect.bottom,
+			rectWidth: rect.width,
+			viewportWidth: window.innerWidth,
+			viewportHeight: window.innerHeight,
+			androidUI: this.deps.isPhone(),
+			iosUI: this.deps.isIOS(),
+			menuWidth: selMenuWidthEstimate(
+				quote,
+				this.deps.isPhone(),
+				settings.inspectEnabled
+			),
+			fontScale: settings.fontScale
+		});
+	}
+
+	/** Follow the stored highlight across scroll and resize without
+	 * asking the browser to change a phone's native selection. */
+	readonly trackSelMenu = (): void => {
+		const menu = this.selMenu;
+		if (!menu?.range) return;
+		const { range } = menu;
+		try {
+			if (
+				!document.contains(range.startContainer) ||
+				!document.contains(range.endContainer)
+			) {
+				this.selMenu = null;
+				return;
+			}
+			const rect = range.getBoundingClientRect();
+			const { x, y } = this.menuPosition(rect, menu.quote);
+			if (
+				menu.x !== x ||
+				menu.y !== y ||
+				menu.left !== rect.left ||
+				menu.w !== rect.width
+			)
+				this.selMenu = { ...menu, x, y, left: rect.left, w: rect.width };
+		} catch {
+			this.selMenu = null;
+		}
+	};
+
 	placeSelMenu(cursorX?: number, cursorY?: number): void {
 		this.deps.ensureSwapObserver();
 		// Never summon off preview content: the main column is showing
@@ -461,25 +516,7 @@ export class AnnotateMode {
 		// mutates in that path, so these nodes stay valid.
 		const stored =
 			live && live.rangeCount > 0 ? live.getRangeAt(0).cloneRange() : null;
-		const settings = this.deps.getSettings();
-		const { x, y } = selMenuPlacement({
-			cursorX: atX,
-			cursorY: atY,
-			rectLeft: rect.left,
-			rectTop: rect.top,
-			rectBottom: rect.bottom,
-			rectWidth: rect.width,
-			viewportWidth: window.innerWidth,
-			viewportHeight: window.innerHeight,
-			androidUI: this.deps.isPhone(),
-			iosUI: this.deps.isIOS(),
-			menuWidth: selMenuWidthEstimate(
-				found.quote,
-				this.deps.isPhone(),
-				settings.inspectEnabled
-			),
-			fontScale: settings.fontScale
-		});
+		const { x, y } = this.menuPosition(rect, found.quote, atX, atY);
 		// The rescue in the selectionchange auto-dismiss restores the
 		// stored range while nothing newer landed (see selMenuOpenedAt).
 		this.selMenuOpenedAt = Date.now();

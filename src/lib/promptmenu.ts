@@ -145,3 +145,54 @@ export function reportOsMenu(
 export function resetOsMenuLatch(): void {
 	lastReported = false;
 }
+
+/** Native fields hide their selection from window.getSelection(). Capture
+ * field presses before Android asks whether to show its Paste menu. */
+export function watchNativeTextMenu(
+	signal: AbortSignal,
+	roots: () => Array<ContainsNode | null | undefined>,
+	sink: (allowed: boolean) => unknown = defaultSink
+) {
+	const notePromptPress = (event: TouchEvent): void => {
+		const target = event.target instanceof Element ? event.target : null;
+		const field = target?.closest("textarea, input");
+		reportOsMenu([], null, true, sink, isTextField(field ?? null));
+	};
+	const notePromptSelection = (): void => {
+		const live = window.getSelection();
+		const focused = document.activeElement;
+		let fieldLive = false;
+		if (
+			focused instanceof HTMLInputElement ||
+			focused instanceof HTMLTextAreaElement
+		) {
+			try {
+				// A range in the field, or its bare caret (the Paste menu)
+				// while nothing outside it is selected.
+				fieldLive =
+					fieldSelectionLive(focused.selectionStart, focused.selectionEnd) ||
+					(isTextField(focused) && (live?.isCollapsed ?? true));
+			} catch {
+				fieldLive = false;
+			}
+		}
+		reportOsMenu(
+			roots(),
+			live?.anchorNode ?? null,
+			live?.isCollapsed ?? true,
+			sink,
+			fieldLive
+		);
+	};
+
+	document.addEventListener("selectionchange", notePromptSelection, { signal });
+	document.addEventListener("select", notePromptSelection, {
+		capture: true,
+		signal
+	});
+	document.addEventListener("touchstart", notePromptPress, {
+		capture: true,
+		passive: true,
+		signal
+	});
+}

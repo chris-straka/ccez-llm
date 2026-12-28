@@ -312,3 +312,25 @@ describe("occurrenceFromSelection", () => {
 		expect(mode.occurrenceFromSelection(id, "en")).toBe(0);
 	});
 });
+
+describe("selection menu position", () => {
+	it("follows a moving highlight and drops a range outside the document", () => {
+		const { mode } = harness();
+		const text = document.createTextNode("Bonjour");
+		document.body.appendChild(text);
+		const range = document.createRange();
+		range.selectNodeContents(text);
+		range.getBoundingClientRect = () => new DOMRect(120, 180, 68, 20);
+		mode.selMenu = menu({ range });
+		mode.trackSelMenu();
+		expect(mode.selMenu).toMatchObject({ left: 120, w: 68 });
+		const current = mode.selMenu;
+		mode.trackSelMenu();
+		expect(mode.selMenu).toBe(current);
+		const outside = document.createTextNode("detached");
+		range.selectNodeContents(outside);
+		mode.trackSelMenu();
+		expect(mode.selMenu).toBeNull();
+		text.remove();
+	});
+});
