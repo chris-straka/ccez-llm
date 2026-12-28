@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createBrowserHost } from "$lib/browser-host.svelte";
 	import { createEditorAttachments } from "$lib/editor-attachments.svelte";
 	import { createInlineEditor } from "$lib/inline-editor.svelte";
 	import { createReplyActivity } from "$lib/reply-activity.svelte";
@@ -6723,61 +6724,7 @@
 		});
 	}
 
-	/** The browser pane's menu items (menu.rs; docs/design/browser-pane.md). */
-	function browserMenu(action: string): void {
-		if (!browser.available) return;
-		if (action === "browser-toggle") browser.toggle();
-		else if (action === "browser-new-tab") browser.newTab();
-		else if (!browser.open) return;
-		else if (action === "browser-close-tab") browser.closeTab();
-		else if (action === "browser-location") browser.locate++;
-		else if (action === "browser-expand")
-			browser.setExpanded(!browser.expanded);
-		else if (action === "browser-back") browser.back();
-		else if (action === "browser-forward") browser.forward();
-		else if (action === "browser-reload") browser.reload();
-		else if (action === "browser-next-tab") browser.step(1);
-		else if (action === "browser-prev-tab") browser.step(-1);
-		else if (action === "browser-find") browser.finding++;
-		else if (action === "browser-actual-size") browser.zoom(null);
-		else if (action === "browser-annotate") void annotateFromPage();
-	}
-
-	/**
-	 * Windows has no native menu to intercept browser shortcuts. Handle
-	 * Ctrl equivalents here when the app has focus. A focused web page
-	 * receives its own key events.
-	 */
-	function windowsBrowserKey(event: KeyboardEvent): boolean {
-		if (!browser.available || !currentPlatform().isWindows) return false;
-		if (!event.ctrlKey || event.metaKey) return false;
-		const { code, shiftKey: shift, altKey: alt } = event;
-		const action =
-			!alt && shift && code === "KeyB"
-				? "browser-toggle"
-				: !alt && !shift && code === "KeyT"
-					? "browser-new-tab"
-					: !browser.open
-						? null
-						: !alt && !shift && code === "KeyW" && browserPaneFocus
-							? "browser-close-tab"
-							: !alt && !shift && code === "KeyL"
-								? "browser-location"
-								: !alt && shift && code === "KeyE"
-									? "browser-expand"
-									: !alt && shift && code === "KeyA"
-										? "browser-annotate"
-										: alt && !shift && code === "ArrowRight"
-											? "browser-next-tab"
-											: alt && !shift && code === "ArrowLeft"
-												? "browser-prev-tab"
-												: null;
-		if (!action) return false;
-		event.preventDefault();
-		event.stopPropagation();
-		browserMenu(action);
-		return true;
-	}
+	const browserHost = createBrowserHost(browser, annotateFromPage);
 
 	/**
 	 * Import the sentence containing the browser selection and its source
@@ -6837,51 +6784,6 @@
 		annotateMode.selMenu = null;
 	}
 
-	/** One of the app's floating menus or cards reaches over the browser's page. */
-	let browserFloat = $state(false);
-	const BROWSER_FLOATERS =
-		".sel-menu, .ann-pop, .lang-list, [role='menu'], [role='listbox'], [role='dialog'], [role='alertdialog'], [role='tooltip']";
-	function checkBrowserFloats(): void {
-		const pane = document.querySelector("aside.browser");
-		if (!pane || !browser.open) {
-			browserFloat = false;
-			return;
-		}
-		const p = pane.getBoundingClientRect();
-		// Expanded, the pane sits over the chat (z-index 45): only what's
-		// stacked above it reaches the page.
-		const expanded = pane.classList.contains("expanded");
-		const above = (el: Element): boolean => {
-			for (let at: Element | null = el; at; at = at.parentElement) {
-				const z = Number.parseInt(getComputedStyle(at).zIndex, 10);
-				if (Number.isFinite(z)) return z > 45;
-			}
-			return false;
-		};
-		browserFloat = [...document.querySelectorAll(BROWSER_FLOATERS)].some(
-			(el) => {
-				if (pane.contains(el)) return false;
-				// Faded out or hidden (a tooltip at rest) covers nothing.
-				if (
-					!el.checkVisibility({
-						opacityProperty: true,
-						visibilityProperty: true
-					})
-				)
-					return false;
-				const r = el.getBoundingClientRect();
-				return (
-					r.width > 0 &&
-					r.height > 0 &&
-					r.right > p.left &&
-					r.left < p.right &&
-					r.bottom > p.top &&
-					r.top < p.bottom &&
-					(!expanded || above(el))
-				);
-			}
-		);
-	}
 	// The page steps aside (its snapshot stands in) while anything of the
 	// app's is over it: native pages draw above the app's HTML.
 	$effect(() => {
@@ -6893,35 +6795,11 @@
 			inspector.char !== null ||
 			licensesView.open ||
 			dictManager.open ||
-			browserFloat;
+			browserHost.covered;
 		void browser.setCovered(browser.open && cover);
 	});
 
-	// The browser's own tab strip or address bar has the keyboard (⌘W is its then).
-	let browserPaneFocus = $state(false);
-	$effect(() => {
-		const update = (): void => {
-			browserPaneFocus = !!document.activeElement?.closest("aside.browser");
-		};
-		const later = (): void => void setTimeout(update, 0);
-		document.addEventListener("focusin", update);
-		document.addEventListener("focusout", later);
-		return () => {
-			document.removeEventListener("focusin", update);
-			document.removeEventListener("focusout", later);
-		};
-	});
-
-	// The menu's browser keys follow what has the keyboard (menu.rs).
-	$effect(() => {
-		const open = browser.available && browser.open;
-		const page = browser.focused;
-		const pane = browserPaneFocus;
-		if (!tauriBackendAvailable()) return;
-		void import("@tauri-apps/api/core")
-			.then(({ invoke }) => invoke("browser_menu", { open, page, pane }))
-			.catch(() => {});
-	});
+	$effect(() => browserHost.syncMenu());
 
 	/**
 	 * Native menu bar clicks (desktop shell only): the Rust side emits
@@ -6964,7 +6842,7 @@
 					if (browser.open && browser.focused) browser.zoom(-0.1);
 					else adjustFontScale(-0.1);
 				} else if (action.startsWith("browser-")) {
-					browserMenu(action);
+					browserHost.menu(action);
 				}
 			});
 		} catch (error) {
@@ -7425,6 +7303,7 @@
 	}
 
 	onMount(() => {
+		const pageEvents = new AbortController();
 		// A keyboard's picture (ImageInsert.kt on Android) attaches like
 		// a pasted one: to the message being edited when its field has
 		// the caret, else to the composer.
@@ -7482,8 +7361,7 @@
 			androidUI = false;
 			iosUI = false;
 		}
-		// The browser pane (desktop shell), once the platform is known.
-		void browser.start();
+		browserHost.mount(pageEvents.signal);
 		// Debug builds: scripts/drive.ts runs JavaScript here (lib.rs
 		// drive_result). Release builds have no drive_ready: no listener.
 		if (tauriBackendAvailable()) {
@@ -7521,79 +7399,6 @@
 					.catch(() => {})
 			);
 		}
-		// The page has the keyboard when the app's own page loses it
-		// while the window keeps it (a click in the page); back when
-		// the app's page has it again.
-		window.addEventListener("blur", () => {
-			if (!browser.open || !tauriBackendAvailable()) return;
-			setTimeout(() => {
-				try {
-					void getCurrentWindow()
-						.isFocused()
-						.then((focused) => {
-							if (focused && !document.hasFocus()) browser.focused = true;
-						})
-						.catch(() => {});
-				} catch {
-					// No window to ask (a stand-in shell): the page never had it.
-				}
-			}, 0);
-		});
-		window.addEventListener("focus", () => (browser.focused = false));
-		// A link in a reply: a new tab beside the page while the browser
-		// is open, the system's browser otherwise (the app never leaves
-		// itself for a link). A click with a selection made picks text.
-		document.addEventListener(
-			"click",
-			(event) => {
-				if (event.button !== 0 || !tauriBackendAvailable()) return;
-				const link = (event.target as Element | null)?.closest?.("a[href]");
-				if (!(link instanceof HTMLAnchorElement) || !link.closest("article"))
-					return;
-				if (!/^https?:/i.test(link.href)) return;
-				event.preventDefault();
-				if (browser.available && browser.open) {
-					browser.newTab(link.href, { after: browser.active ?? undefined });
-				} else {
-					void import("@tauri-apps/api/core").then(({ invoke }) =>
-						invoke("plugin:opener|open_url", {
-							url: link.href,
-							with: null
-						}).catch(() => undefined)
-					);
-				}
-			},
-			true
-		);
-		// A menu or card opening over the page: checked once a frame at most.
-		let floatFrame = 0;
-		new MutationObserver(() => {
-			if (!browser.open || floatFrame) return;
-			floatFrame = requestAnimationFrame(() => {
-				floatFrame = 0;
-				checkBrowserFloats();
-			});
-		}).observe(document.body, {
-			childList: true,
-			subtree: true,
-			attributes: true,
-			attributeFilter: ["class", "style", "hidden", "open"]
-		});
-		// The pointer comes back from the page: a fresh snapshot, ready
-		// for whatever it opens over the page next.
-		let pointerAway = false;
-		document.addEventListener("mouseout", (event) => {
-			if (!event.relatedTarget) pointerAway = true;
-		});
-		document.addEventListener(
-			"mousemove",
-			() => {
-				if (!pointerAway) return;
-				pointerAway = false;
-				if (browser.open) void browser.snap();
-			},
-			{ passive: true }
-		);
 		// Phones keep the prompt on screen instead of idle-hiding it:
 		// there is no keyboard summon (i/Enter/Space) and the sliders
 		// are hidden, so migrate an uncustomized timeout to "never"
@@ -10321,7 +10126,7 @@
 		// field composing its accent (see chord-composition.ts).
 		const chordComposition = createChordCompositionGuard(document);
 		const onKeyDown = (event: KeyboardEvent): void => {
-			if (windowsBrowserKey(event)) return;
+			if (browserHost.keydown(event)) return;
 			onKey(event);
 			if (event.defaultPrevented && (isImeKey(event) || event.key === "Dead"))
 				chordComposition.undo(event.target);
@@ -10464,6 +10269,7 @@
 		window.addEventListener("auxclick", onMiddleClick);
 		window.addEventListener("contextmenu", onContextMenu, true);
 		return () => {
+			pageEvents.abort();
 			stopWords();
 			stopGrammar();
 			stopReview();

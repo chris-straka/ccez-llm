@@ -7,6 +7,7 @@
  * Desktop shell only: `available` is false everywhere else.
  */
 
+import { releaseOnAbort } from "./release-on-abort";
 import {
 	BROWSER_KEY,
 	PANE_SHARE_DEFAULT,
@@ -86,7 +87,6 @@ export class BrowserPane {
 	private made = new Map<string, boolean>();
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	private zooms = new Map<string, number>();
-	private poll: ReturnType<typeof setInterval> | null = null;
 	private placing = 0;
 	/** When each tab's load began: one that never ends fails after a while. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -134,14 +134,22 @@ export class BrowserPane {
 	}
 
 	/** Hooks up the shell's page events; call once on mount. */
-	async start(): Promise<() => void> {
-		if (!this.available) return () => {};
+	async start(signal: AbortSignal): Promise<void> {
+		if (!this.available || signal.aborted) return;
 		const [{ invoke }, { listen }] = await Promise.all([
 			import("@tauri-apps/api/core"),
 			import("@tauri-apps/api/event")
 		]);
+		if (signal.aborted) return;
 		this.invoke = invoke;
-		const stops = await Promise.all([
+		releaseOnAbort(signal, () => {
+			this.invoke = null;
+			cancelAnimationFrame(this.placing);
+			this.placing = 0;
+			if (this.still) URL.revokeObjectURL(this.still);
+			this.still = null;
+		});
+		const subscriptions = [
 			listen<{ id: string; url: string; done: boolean }>(
 				"browser-load",
 				({ payload }) => {
@@ -154,7 +162,9 @@ export class BrowserPane {
 					if (payload.done) {
 						void this.refresh(payload.id);
 						if (payload.id === this.active)
-							setTimeout(() => void this.snap(), 400);
+							setTimeout(() => {
+								if (!signal.aborted) void this.snap();
+							}, 400);
 					}
 				}
 			),
@@ -195,17 +205,22 @@ export class BrowserPane {
 					);
 				}
 			)
-		]);
+		];
+		// Track each handle separately. A rejected registration must not
+		// leave the other shell listeners running after navigation.
+		await Promise.all(
+			subscriptions.map(async (pending) => {
+				releaseOnAbort(signal, await pending);
+			})
+		);
+		if (signal.aborted) return;
 		this.open = this.wasOpen;
-		this.poll = setInterval(() => {
+		const poll = setInterval(() => {
 			if (this.open && this.active && !this.covered && !document.hidden)
 				void this.refresh(this.active);
 		}, POLL_MS);
+		releaseOnAbort(signal, () => clearInterval(poll));
 		this.place();
-		return () => {
-			for (const stop of stops) stop();
-			if (this.poll) clearInterval(this.poll);
-		};
 	}
 
 	// ── Opening, closing ────────────────────────────────────────────
@@ -449,7 +464,7 @@ export class BrowserPane {
 		const id = this.active;
 		if (!id || !this.made.get(id)) return;
 		const bytes = await this.call<ArrayBuffer>("browser_snapshot", { id });
-		if (!bytes || id !== this.active) return;
+		if (!this.invoke || !bytes || id !== this.active) return;
 		const url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
 		if (this.still) URL.revokeObjectURL(this.still);
 		this.still = url;

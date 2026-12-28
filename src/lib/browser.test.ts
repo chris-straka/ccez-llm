@@ -3,7 +3,8 @@ import {
 	BROWSER_HOME_URL,
 	PANE_MIN_PX,
 	readKept,
-	resolveBrowserUrl
+	resolveBrowserUrl,
+	windowsBrowserShortcut
 } from "./browser";
 
 describe("the address bar", () => {
@@ -67,4 +68,54 @@ describe("what's kept", () => {
 		expect(readKept(JSON.stringify({ open: true, tabs: [] })).open).toBe(false);
 	});
 	expect(PANE_MIN_PX).toBeGreaterThan(0);
+});
+
+describe("browser shortcuts on Windows", () => {
+	const pane = { available: true, windows: true, open: true, focused: true };
+	const ctrl = {
+		ctrlKey: true,
+		metaKey: false,
+		altKey: false,
+		shiftKey: false
+	};
+	it("only starts a closed pane from the toggle and new-tab shortcuts", () => {
+		const closed = { ...pane, open: false };
+		expect(
+			windowsBrowserShortcut({ ...ctrl, shiftKey: true, code: "KeyB" }, closed)
+		).toBe("browser-toggle");
+		expect(windowsBrowserShortcut({ ...ctrl, code: "KeyT" }, closed)).toBe(
+			"browser-new-tab"
+		);
+		expect(
+			windowsBrowserShortcut({ ...ctrl, code: "KeyL" }, closed)
+		).toBeNull();
+	});
+	it("leaves Ctrl+W to the chat outside the tab strip and address bar", () => {
+		const close = { ...ctrl, code: "KeyW" };
+		expect(windowsBrowserShortcut(close, pane)).toBe("browser-close-tab");
+		expect(
+			windowsBrowserShortcut(close, { ...pane, focused: false })
+		).toBeNull();
+	});
+	it("requires the shell and the exact modifiers", () => {
+		const next = { ...ctrl, altKey: true, code: "ArrowRight" };
+		expect(windowsBrowserShortcut(next, pane)).toBe("browser-next-tab");
+		expect(windowsBrowserShortcut({ ...next, code: "ArrowLeft" }, pane)).toBe(
+			"browser-prev-tab"
+		);
+		for (const change of [
+			{ metaKey: true },
+			{ ctrlKey: false },
+			{ altKey: false },
+			{ shiftKey: true }
+		]) {
+			expect(windowsBrowserShortcut({ ...next, ...change }, pane)).toBeNull();
+		}
+		expect(
+			windowsBrowserShortcut(next, { ...pane, windows: false })
+		).toBeNull();
+		expect(
+			windowsBrowserShortcut(next, { ...pane, available: false })
+		).toBeNull();
+	});
 });

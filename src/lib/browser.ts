@@ -378,3 +378,38 @@ export function selectQuote(root: Element, quote: string): boolean {
 	selection.addRange(range);
 	return true;
 }
+
+/** Windows has no native menu to claim the browser's Ctrl shortcuts.
+ * Only the tab strip and address bar own Ctrl+W. A focused native page
+ * handles its own keyboard events. */
+export function windowsBrowserShortcut(
+	key: Pick<
+		KeyboardEvent,
+		"code" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"
+	>,
+	pane: {
+		available: boolean;
+		windows: boolean;
+		open: boolean;
+		focused: boolean;
+	}
+) {
+	if (!pane.available || !pane.windows || !key.ctrlKey || key.metaKey)
+		return null;
+	const { code, shiftKey, altKey } = key;
+	if (!altKey && shiftKey && code === "KeyB") return "browser-toggle";
+	if (!altKey && !shiftKey && code === "KeyT") return "browser-new-tab";
+	if (!pane.open) return null;
+	if (altKey) {
+		if (shiftKey) return null;
+		if (code === "ArrowRight") return "browser-next-tab";
+		if (code === "ArrowLeft") return "browser-prev-tab";
+	} else if (shiftKey) {
+		if (code === "KeyE") return "browser-expand";
+		if (code === "KeyA") return "browser-annotate";
+	} else {
+		if (code === "KeyW" && pane.focused) return "browser-close-tab";
+		if (code === "KeyL") return "browser-location";
+	}
+	return null;
+}
