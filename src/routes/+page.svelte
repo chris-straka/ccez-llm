@@ -1,4 +1,10 @@
 <script lang="ts">
+	import { watchBadgeHold } from "$lib/badge-hold";
+	import {
+		createEmptySpaceTaps,
+		touchDrawerTarget,
+		watchDrawerDrag
+	} from "$lib/drawer-gestures";
 	import { createReaderSession } from "$lib/reader-session.svelte";
 	import { createCharacterInspector } from "$lib/character-inspector.svelte";
 	import { createSearchPalette } from "$lib/search-palette.svelte";
@@ -265,7 +271,6 @@
 		type SentTagAction
 	} from "$lib/attachments";
 	import {
-		BADGE_HOLD_DELETE_MS,
 		canHoldDeleteBadge,
 		buildMarksFor,
 		buildNewsMarks,
@@ -376,9 +381,7 @@
 		currentPlatform,
 		micButtonsShown,
 		altKeyLabel,
-		edgeSwipeTarget,
 		holdSwipeOpensChats,
-		contentSwipeTarget,
 		messageFoldSwipe,
 		switcherVeilStep,
 		nextTapCount,
@@ -9045,123 +9048,25 @@
 				shell: tauriBackendAvailable()
 			});
 		}
-		// Edge swipes toggle the sidebars on touch screens (Android
-		// milestone): rightward from the left edge for chats, leftward
-		// from the right edge for settings. Toggle, not open-only: with
-		// no keyboard or Esc key, a swipe is the touch user's only way
-		// back out. Multi-touch cancels, and the mostly-horizontal rule
-		// keeps scrolling and code-block pans to themselves. Passive:
-		// the app never blocks a scroll.
-		/**
-		 * Mid-screen swipe target (phone only): like the edge rule, but for
-		 * strokes starting in the middle of the conversation. Gated on the
-		 * Android UA so touchscreen laptops never see it, and suppressed
-		 * while text is selected (handle-dragging), while starting in an
-		 * editable, or while the shortcuts modal owns the screen. A
-		 * rightward stroke summons the chats list from anywhere on the
-		 * main chat except a message with fold on swipe on (message
-		 * strokes fold either way there — only a leftward stroke folds
-		 * otherwise). Dismissing an open settings panel still works,
-		 * and leftward settings strokes are untouched.
-		 */
-		function middleSwipeTarget(
-			start: { x: number; y: number; clean: boolean },
-			ended: { clientX: number; clientY: number }
-		): EdgePanel | null {
-			if (
-				!androidUI ||
-				!start.clean ||
-				shortcutsOpen ||
-				readerOpen ||
-				inspector.char
-			)
-				return null;
-			if (window.getSelection()?.isCollapsed === false) return null;
-			return contentSwipeTarget(start.x, start.y, ended.clientX, ended.clientY);
-		}
-		/**
-		 * Shared edge-stroke outcome (touch swipes and desktop mouse
-		 * drags): dismiss first, summon second. A rightward stroke with
-		 * settings open closes settings; a leftward stroke with chats
-		 * open closes the sheet. Gutter double-click stays as-is.
-		 */
-		function applyEdgeTarget(target: EdgePanel | null): void {
-			// A summoned drawer replaces the phone switcher (never
-			// stack) — but a null target summons nothing, so a lift
-			// that resolves to no panel leaves the switcher alone
-			// (this closed the hold-summoned switcher on release).
-			if (target !== null && androidUI) chatSwitcherOpen = false;
-			if (target === "chats") {
-				if (settingsOpen) toggleSettingsPanel();
-				// Touch: a left-to-right swipe opens the chats sidebar
-				// (with its search box) and never closes it — a
-				// rightward stroke only summons, the leftward stroke
-				// below folds.
-				else if (settings.sidebarCollapsed) {
-					settings.sidebarCollapsed = false;
-					persistSettings();
-				}
-			} else if (target === "settings") {
-				// A leftward stroke never closes settings once open —
-				// only a rightward stroke (the "chats" branch) dismisses.
-				if (settingsOpen) return;
-				if (!settings.sidebarCollapsed) {
-					settings.sidebarCollapsed = true;
-					persistSettings();
-				} else toggleSettingsPanel();
+		const gestures = new AbortController();
+		// Swiping toward one drawer first dismisses the opposite drawer.
+		// Another swipe in the same direction leaves an open drawer alone.
+		function applyDrawer(target: EdgePanel): void {
+			if (settingsOpen) {
+				if (target === "chats") settingsOpen = false;
+				return;
+			}
+			if (target === "settings" && settings.sidebarCollapsed) {
+				openSettingsPanel(true);
+				return;
+			}
+			const collapse = target === "settings";
+			if (settings.sidebarCollapsed !== collapse) {
+				settings.sidebarCollapsed = collapse;
+				persistSettings();
 			}
 		}
-		/**
-		 * Desktop mouse edge-drag: the desktop analog of the touch edge
-		 * swipe — press near the screen edge and drag horizontally to
-		 * summon or dismiss the sidebars. Touch hardware rides the touch
-		 * path above, so this is mouse-only and desktop-only. Text
-		 * selection drags never count: a stroke that changed the
-		 * selection, or started in an editable or on a control, is
-		 * ignored. Passive: the app never blocks the drag.
-		 */
-		let edgeMouse: {
-			x: number;
-			y: number;
-			clean: boolean;
-			sel: string;
-		} | null = null;
-		window.addEventListener("pointerdown", (event) => {
-			if (androidUI || event.pointerType !== "mouse" || event.button !== 0)
-				return;
-			const target = event.target;
-			const clean =
-				!(target instanceof Element) ||
-				target.closest(
-					"input, textarea, select, [contenteditable='true'], button, a"
-				) === null;
-			edgeMouse = {
-				x: event.clientX,
-				y: event.clientY,
-				// The browser's tabs sit at the window's right edge: dragging
-				// one is never an edge stroke for Settings.
-				clean:
-					clean &&
-					!(target instanceof Element && target.closest("aside.browser")),
-				sel: window.getSelection()?.toString() ?? ""
-			};
-		});
-		window.addEventListener("pointerup", (event) => {
-			const start = edgeMouse;
-			edgeMouse = null;
-			if (!start || !start.clean || androidUI) return;
-			if (event.pointerType !== "mouse" || event.button !== 0) return;
-			if ((window.getSelection()?.toString() ?? "") !== start.sel) return;
-			applyEdgeTarget(
-				edgeSwipeTarget(
-					start.x,
-					start.y,
-					event.clientX,
-					event.clientY,
-					window.innerWidth
-				)
-			);
-		});
+		watchDrawerDrag(gestures.signal, () => androidUI, applyDrawer);
 		let edgeTouch: {
 			id: number;
 			x: number;
@@ -9191,19 +9096,7 @@
 				emptyHoldTimer = null;
 			}
 		}
-		/**
-		 * Where a single-finger stroke began, for the vertical-flick
-		 * gestures (message / prompt / empty). Controls, fields, and
-		 * chrome count as "other": taps there keep native behavior and
-		 * strokes there belong to their owner, never to a gesture.
-		 */
-		/** Last single-tap point: pairs into the double-tap sidebar open. */
-		let lastTapAt = 0;
-		let lastTapX = 0;
-		let lastTapY = 0;
-		/** Pending empty-tap focus (new chat): fired unless the second
-		tap pairs into the sidebar open instead. */
-		let emptyTapTimer: ReturnType<typeof setTimeout> | null = null;
+		const emptyTaps = createEmptySpaceTaps();
 		/** Consecutive-tap run on message text (phones): double-tap
 		selects the word, triple-tap the sentence and quadruple-tap
 		the paragraph (see the touchend overrides below — native
@@ -9263,20 +9156,24 @@
 		// outside the composer cancels an in-prompt note edit.
 		// Composer presses (typing, send arrow) keep it; the review
 		// itself lives inside .prompt, so its buttons never cancel.
-		window.addEventListener("mousedown", (event) => {
-			// Badge presses never tap out: the capture-phase press
-			// opens (or toggles) the edit before this bubble check
-			// runs, so without the carve-out every marker tap would
-			// open its edit and cancel it in the same gesture.
-			const target = event.target instanceof Element ? event.target : null;
-			if (
-				promptAnnEdit &&
-				!target?.closest(".prompt") &&
-				!target?.closest("[data-ann-badge]")
-			) {
-				cancelPromptAnnEdit();
-			}
-		});
+		window.addEventListener(
+			"mousedown",
+			(event) => {
+				// Badge presses never tap out: the capture-phase press
+				// opens (or toggles) the edit before this bubble check
+				// runs, so without the carve-out every marker tap would
+				// open its edit and cancel it in the same gesture.
+				const target = event.target instanceof Element ? event.target : null;
+				if (
+					promptAnnEdit &&
+					!target?.closest(".prompt") &&
+					!target?.closest("[data-ann-badge]")
+				) {
+					cancelPromptAnnEdit();
+				}
+			},
+			{ signal: gestures.signal }
+		);
 		window.addEventListener(
 			"touchstart",
 			(event) => {
@@ -9397,7 +9294,7 @@
 					}, 500);
 				}
 			},
-			{ passive: true }
+			{ passive: true, signal: gestures.signal }
 		);
 		// A travelling finger is a scroll or swipe, never a hold. A
 		// finger that rested first and then drags right opens the
@@ -9447,7 +9344,7 @@
 				}
 				buzzBeat("first");
 			},
-			{ passive: true }
+			{ passive: true, signal: gestures.signal }
 		);
 		window.addEventListener(
 			"touchend",
@@ -9501,74 +9398,21 @@
 					toggleFold(start.msgId);
 					return;
 				}
-				// Double-tap on empty space opens the quick switcher
-				// (Android): the list keeps its swipe and button openers,
-				// and prompt flicks never count. Taps are short, still, unscrolled
-				// strokes over dead space: text takes its own double-tap
-				// word pick below, controls keep their taps.
 				if (androidUI && !iosUI) {
-					const now = Date.now();
-					const tapped =
-						now - start.at <= 300 &&
-						Math.hypot(ended.clientX - start.x, ended.clientY - start.y) <=
-							12 &&
-						Math.abs((scrollBox?.scrollTop ?? 0) - start.scrollTop) <= 10 &&
-						start.zone === "empty" &&
-						window.getSelection()?.isCollapsed !== false;
-					const paired =
-						tapped &&
-						now - lastTapAt < 400 &&
-						Math.hypot(ended.clientX - lastTapX, ended.clientY - lastTapY) < 32;
-					if (tapped) {
-						lastTapAt = now;
-						lastTapX = ended.clientX;
-						lastTapY = ended.clientY;
-					}
-					if (paired) {
-						lastTapAt = 0;
-						// The second tap owns the gesture: a pending
-						// empty-tap focus must not pop the keyboard
-						// behind the opening switcher.
-						if (emptyTapTimer) {
-							clearTimeout(emptyTapTimer);
-							emptyTapTimer = null;
-							// The first tap focused the prompt at once: the
-							// switcher takes over, the keyboard goes.
-							editor?.blur();
-						}
-						// Dead-space double-tap opens the quick switcher
-						// (the list keeps its swipe and button openers).
+					const tap = emptyTaps.release(start, ended, {
+						now: Date.now(),
+						scrollTop: scrollBox?.scrollTop ?? 0,
+						selected: window.getSelection()?.isCollapsed === false,
+						emptyChat: viewChat.messages.length === 0,
+						languageMenu: openLangMenu !== null,
+						sidebar: !settings.sidebarCollapsed
+					});
+					if (tap === "switch" || tap === "blur-and-switch") {
+						if (tap === "blur-and-switch") editor?.blur();
 						openChatSwitcher();
 						return;
 					}
-					// Single tap on the dead space of an empty new chat
-					// focuses the composer (phones have no i key), at once;
-					// a second tap inside the window opens the switcher
-					// instead; chats with messages keep tap-to-peace. A
-					// tap that dismisses the keyboard never re-arms: the
-					// prompt had focus when the stroke began, so this tap
-					// is the way out, not the way in. Dismissal taps
-					// never summon either: a tap that lands while a
-					// language sheet is open closes it (touchend runs
-					// before the mouseup closer), and a tap beside an
-					// open sidebar belongs to the drawer, not the
-					// composer — both stay keyboard-down.
-					if (
-						tapped &&
-						!paired &&
-						viewChat.messages.length === 0 &&
-						!start.promptHadFocus &&
-						openLangMenu === null &&
-						settings.sidebarCollapsed
-					) {
-						// Focus during the tap so the keyboard opens immediately.
-						// The timer lets a second tap reverse that action.
-						editor?.focus();
-						if (emptyTapTimer) clearTimeout(emptyTapTimer);
-						emptyTapTimer = setTimeout(() => {
-							emptyTapTimer = null;
-						}, 400);
-					}
+					if (tap === "focus") editor?.focus();
 				}
 				// One tap annotates. Additional taps select increasingly large
 				// spans and keep the message actions available.
@@ -9611,70 +9455,25 @@
 							selectParagraphAtPoint(ended.clientX, ended.clientY);
 					}
 				}
-				// Thumb-wide edge zone (not the 24px helper default a
-				// thumb in a case can't land). Rightward strokes summon
-				// the chats list from anywhere on the main chat (see
-				// middleSwipeTarget) — except strokes starting on the
-				// action row, inside code/math blocks, or on the news
-				// chip rail, where the inner scroller owns the stroke.
-				const target =
-					start.rowSwipe || start.codeSwipe || start.chipSwipe
-						? null
-						: (edgeSwipeTarget(
-								start.x,
-								start.y,
-								ended.clientX,
-								ended.clientY,
-								window.innerWidth,
-								48,
-								64
-							) ?? middleSwipeTarget(start, ended));
-				// The quick switcher owns every swipe while up: strokes
-				// on its veil cycle chats, and nothing may summon a
-				// sidebar behind it.
-				if (chatSwitcherOpen && (target === "chats" || target === "settings"))
-					return;
-				if (target === "chats" && androidUI && !iosUI) {
-					// A rightward stroke summons the chats list (double-tap
-					// stays as the other opener) and never dismisses it —
-					// only a settings panel yields to it, and only the
-					// leftward stroke below folds the list itself.
-					if (settingsOpen) settingsOpen = false;
-					else if (settings.sidebarCollapsed) {
-						settings.sidebarCollapsed = false;
-						persistSettings();
-					}
-					return;
-				}
-				if (target === "settings" && androidUI) {
-					// Phones: a leftward stroke off messages and the
-					// prompt opens settings (message-start strokes fold
-					// via the branch above when fold on swipe is on —
-					// or do nothing when short — and prompt-start
-					// strokes never reach here as unclean; with the
-					// toggle off the stroke falls through to settings
-					// like any other). An open chats list folds instead,
-					// and an open panel stays (rightward dismisses it).
-					// Desktop keeps the shared edge outcome below.
-					if (settingsOpen) return;
-					if (start.rowSwipe) return;
-					if (start.msgId && settings.foldOnSwipe) return;
-					if (!settings.sidebarCollapsed) {
-						settings.sidebarCollapsed = true;
-						persistSettings();
-					} else openSettingsPanel(true);
-					return;
-				}
-				applyEdgeTarget(target);
+				const target = touchDrawerTarget(start, ended, {
+					width: window.innerWidth,
+					phone: androidUI,
+					switcher: chatSwitcherOpen,
+					overlay: shortcutsOpen || readerOpen || inspector.char !== null,
+					selected: window.getSelection()?.isCollapsed === false,
+					foldOnSwipe: settings.foldOnSwipe
+				});
+				if (target) applyDrawer(target);
 			},
-			{ passive: false }
+			{ passive: false, signal: gestures.signal }
 		);
 		window.addEventListener(
 			"touchcancel",
 			() => {
 				edgeTouch = null;
+				clearEmptyHoldTimer();
 			},
-			{ passive: true }
+			{ passive: true, signal: gestures.signal }
 		);
 		// Touch text selection: a long-press selects natively, but the
 		// compatibility mouse sequence trailing it looks like a stale
@@ -9758,75 +9557,16 @@
 			},
 			{ passive: true }
 		);
-		// Badge hold-to-delete (Android): a still press on any filed
-		// badge, blue (still loading) or orange, deletes its
-		// annotation (the delete thumps like any other); a blue
-		// badge's plain tap only toasts Loading. Lift, travel, scroll,
-		// or a second finger
-		// cancels; the fire re-checks the badge is still answered
-		// and the thread never scrolled (destructive, so strict).
-		// The fire stamps its id so the trailing compatibility mouse
-		// press can't reopen the now-gone badge on its way up.
-		let badgeHoldTimer: ReturnType<typeof setTimeout> | null = null;
-		let badgeHold: { x: number; y: number; top: number } | null = null;
-		let badgeHoldFired: { id: string; at: number } | null = null;
-		const clearBadgeHoldTimer = (): void => {
-			if (badgeHoldTimer) {
-				clearTimeout(badgeHoldTimer);
-				badgeHoldTimer = null;
-			}
-			badgeHold = null;
-		};
-		window.addEventListener(
-			"touchstart",
-			(event) => {
-				clearBadgeHoldTimer();
-				if (!androidUI || iosUI || event.touches.length !== 1) return;
-				const first = event.touches[0];
-				const target = event.target instanceof Element ? event.target : null;
-				const badge = target?.closest("[data-ann-badge]");
-				if (!first || !badge) return;
-				const id = badge.getAttribute("data-ann-badge") ?? "";
-				// Every filed badge holds to delete, blue or orange.
-				if (!canHoldDeleteBadge(drafts.list.find((a) => a.id === id))) return;
-				badgeHold = {
-					x: first.clientX,
-					y: first.clientY,
-					top: scrollBox?.scrollTop ?? 0
-				};
-				badgeHoldTimer = setTimeout(() => {
-					badgeHoldTimer = null;
-					const held = badgeHold;
-					badgeHold = null;
-					if (!held) return;
-					if ((scrollBox?.scrollTop ?? 0) !== held.top) return;
-					if (!canHoldDeleteBadge(drafts.list.find((a) => a.id === id))) return;
-					annotateMode.removeAnnotation(id);
-					badgeHoldFired = { id, at: Date.now() };
-				}, BADGE_HOLD_DELETE_MS);
+		const justRemovedBadge = watchBadgeHold(gestures.signal, {
+			get enabled() {
+				return androidUI && !iosUI;
 			},
-			{ passive: true }
-		);
-		window.addEventListener(
-			"touchmove",
-			(event) => {
-				if (!badgeHoldTimer || !badgeHold || event.touches.length !== 1) return;
-				const touch = event.touches[0];
-				if (
-					touch &&
-					Math.hypot(touch.clientX - badgeHold.x, touch.clientY - badgeHold.y) >
-						12
-				) {
-					clearBadgeHoldTimer();
-				}
+			get scrollTop() {
+				return scrollBox?.scrollTop ?? 0;
 			},
-			{ passive: true }
-		);
-		window.addEventListener("touchend", clearBadgeHoldTimer, {
-			passive: true
-		});
-		window.addEventListener("touchcancel", clearBadgeHoldTimer, {
-			passive: true
+			canDelete: (id) =>
+				canHoldDeleteBadge(drafts.list.find((a) => a.id === id)),
+			remove: (id) => annotateMode.removeAnnotation(id)
 		});
 		// A dead highlight drops its menu at once: taps elsewhere (and
 		// handle collapses) clear the selection without touching the
@@ -9992,7 +9732,13 @@
 			},
 			dispatch: applyMultiTouch
 		});
-		if (!promptEl) return stopMultiTouch;
+		function stopGestures() {
+			gestures.abort();
+			clearEmptyHoldTimer();
+			clearWordTap();
+			stopMultiTouch();
+		}
+		if (!promptEl) return stopGestures;
 		// Plain-textarea composer: no measurement cache (no collapse)
 		// and no compositor layer games (no tap ghost).
 		editor = createTextareaEditor(promptEl, promptOptions());
@@ -11192,16 +10938,7 @@
 			if (!badge) return;
 			badgePressAt = Date.now();
 			const id = (badge.dataset.annBadge ?? "") as AnnotationId;
-			// A hold-delete just fired for this badge (Android): the
-			// trailing compatibility press is the gesture's end,
-			// never a re-press — swallowing it keeps the deleted
-			// badge's card shut.
-			if (
-				badgeHoldFired !== null &&
-				badgeHoldFired.id === id &&
-				Date.now() - badgeHoldFired.at < 1500
-			)
-				return;
+			if (justRemovedBadge(id)) return;
 			event.preventDefault();
 			// A re-press toggles closed (cancel): saving first would
 			// restart the fade the toggle is about to cancel.
@@ -11511,15 +11248,7 @@
 			if (openLangMenu) {
 				if (!target?.closest(".lang-menu")) {
 					openLangMenu = null;
-					// A tap-away never summons: the touchend dead-space
-					// branch stands down while a sheet is open, but a
-					// timer armed just before the sheet opened (or any
-					// ordering edge) dies here instead of popping the
-					// keyboard behind the closing menu.
-					if (emptyTapTimer) {
-						clearTimeout(emptyTapTimer);
-						emptyTapTimer = null;
-					}
+					emptyTaps.cancelFocus();
 				}
 			}
 			// News cards exempt: headline drags must reach the summon
@@ -12178,7 +11907,7 @@
 			document.removeEventListener("click", onPressHaptic, true);
 			document.removeEventListener("input", onStepHaptic);
 			stopKeyboardViewport();
-			stopMultiTouch();
+			stopGestures();
 			window.removeEventListener("focus", onWinFocus);
 			// Never let invoke throw into teardown (three-runtime rule).
 			try {
