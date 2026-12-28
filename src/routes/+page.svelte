@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createNoteEditor } from "$lib/note-editor.svelte";
 	import { createSelectionMenu } from "$lib/selection-menu.svelte";
 	import { createPointerSelection } from "$lib/pointer-selection";
 	import { createThreadTouch } from "$lib/thread-touch";
@@ -160,7 +161,6 @@
 		type ReplyLanguage
 	} from "$lib/languages";
 	import { listProviders, type ProviderId } from "$lib/providers/registry";
-	import { isImeKey } from "$lib/editContext";
 	import {
 		OFFLINE_FALLBACK_ID,
 		offlineTarget,
@@ -329,7 +329,6 @@
 		altKeyLabel,
 		visibleProviderIds,
 		stepCyclicId,
-		touchPastSlop,
 		androidMajorFromUA,
 		osConfirmsClipboard,
 		type EdgePanel
@@ -379,16 +378,7 @@
 		type SearchHit
 	} from "$lib/chatSearch";
 	import { chatLabel, chatTitle, sideTip } from "$lib/sidebar";
-	import {
-		annPopBlurAction,
-		annPopCancelKind,
-		annPopSaveKind,
-		annPopWidth,
-		pillWashId,
-		placeAnnAnswer,
-		placeAnnCard,
-		type NoteAnchor
-	} from "$lib/annPop";
+	import { annPopCancelKind, annPopSaveKind, pillWashId } from "$lib/annPop";
 	import {
 		submitAction,
 		sendAction,
@@ -601,35 +591,7 @@
 		a thread scroll invalidates the fit, so it closes instead of
 		floating mis-anchored. */
 		languageMenu.close();
-		// The orange pill sticks to its document point, never the
-		// viewport: shift it by the scroll delta so it rides with
-		// the quote that opened it (fixed plus tracking reads as
-		// absolute, with the mount untouched). The answer card
-		// rides the same way, off its own open-offset.
-		if (annPop && !annPopClosing && scrollBox) {
-			const dy = scrollBox.scrollTop - annPopTop;
-			if (dy !== 0) {
-				annPopTop = scrollBox.scrollTop;
-				const note = annPop.note;
-				annPop = {
-					...annPop,
-					y: annPop.y - dy,
-					...(note
-						? {
-								note: {
-									...note,
-									anchor: {
-										...note.anchor,
-										top: note.anchor.top - dy,
-										bottom: note.anchor.bottom - dy
-									},
-									clearTop: note.clearTop - dy
-								}
-							}
-						: {})
-				};
-			}
-		}
+		noteEditor.trackScroll();
 		if (annotateMode.answerPop && !annotateMode.answerClosing && scrollBox) {
 			const dy = scrollBox.scrollTop - annotateMode.answerPopTop;
 			if (dy !== 0) {
@@ -1121,37 +1083,72 @@
 	);
 	const editingMsgId = $derived(inlineEditor.id);
 	let highlightAnnId: AnnotationId | null = $state(null);
-	/** Cursor-anchored annotation pill (ChatGPT-style). Null when closed. */
-	let annPop = $state<{
-		id: string;
-		x: number;
-		y: number;
-		fresh: boolean;
-		/** Desktop: hangs off the quote (see placeNoteEditor). */
-		note?: NoteAnchor;
-	} | null>(null);
-	/** Thread scroll offset when the pill opened: the pill sticks to
-	its document point (never the viewport), so scrolls shift it by
-	the delta — fixed plus tracking, no mount move needed. */
-	let annPopTop = 0;
-	/** Pill fade-out in flight (unmounts when the ramp ends). */
-	let annPopClosing = $state(false);
-	let annPopTimer: ReturnType<typeof setTimeout> | null = null;
-	let annDraft = $state("");
-	let annPopBox: HTMLTextAreaElement | undefined = $state();
-	/**
-	 * The Enter that saves an annotation must never double as a send.
-	 * Any pointer press in between proves a distinct gesture, so it
-	 * clears the window (see the pointerdown listener below): without
-	 * this, a fast file-then-send (or its e2e) lands inside the 500ms
-	 * window and the send is silently eaten.
-	 */
-	let sendGuardUntil = 0;
+	const noteEditor = createNoteEditor({
+		get phone() {
+			return androidUI;
+		},
+		get thread() {
+			return scrollBox;
+		},
+		get settings() {
+			return settings;
+		},
+		anchor(id, fallback) {
+			const ann =
+				drafts.list.find((a) => a.id === id) ??
+				(pendingAnn?.id === id ? pendingAnn : null);
+			return ann ? annotateMode.noteAnchor(ann, fallback) : undefined;
+		},
+		commit(note, draft) {
+			stopPillMic();
+			// The create pill commits its pending annotation; the edit
+			// card (orange pencil) rewrites the filed comment and
+			// re-asks at once. A stale pop addressing anything else
+			// just closes.
+			if (
+				annPopSaveKind(note.id, pendingAnn?.id ?? null) === "commit-pending"
+			) {
+				annotateMode.commitPending();
+			} else if (note.fresh === false) {
+				if (drafts.commitCommentEdit(note.id, draft))
+					flashToast(annEditCommitToast(false));
+			}
+		},
+		discard({ id, fresh }) {
+			stopPillMic();
+			// Cancel means "as it was" (see annPopCancelKind): a
+			// never-submitted pending never existed; a fresh annotation
+			// goes no matter what was typed; an existing one keeps its
+			// saved comment (nothing is written until Save).
+			const cancelKind = annPopCancelKind(id, fresh, pendingAnn?.id ?? null);
+			if (cancelKind === "drop-pending") {
+				pendingAnn = null;
+				// The dropped draft owned the highlight (kept for
+				// readings panels while creating): both go with it.
+				annotateMode.clearSelection();
+				readingPanels.dismiss();
+			} else if (cancelKind === "delete-fresh") drafts.deleteById(id);
+		},
+		focusComposer() {
+			editor?.focus();
+		},
+		opened() {
+			if (settings.hapticsEnabled) {
+				lastBeatAt = performance.now();
+				vibrateTick(6);
+			}
+		},
+		hidden() {
+			highlightAnnId = null;
+		}
+	});
+	const annPop = $derived(noteEditor.open);
+	const annPopClosing = $derived(noteEditor.closing);
 	const readingPanels = createReadingPanels({
 		currentQuote: () => annotateMode.currentQuote(),
 		messages: () => chat.messages,
 		replyCode: () => activeReplyCode,
-		refocus: refocusAnnPop
+		refocus: noteEditor.refocus
 	});
 
 	const selectionEvents = createSelectionEvents();
@@ -1221,15 +1218,7 @@
 			: () => {};
 		const stopPresses = selectionEvents.watchPresses();
 		document.addEventListener("visibilitychange", onVisible);
-		window.addEventListener("touchstart", trackAnnTouchStart, {
-			passive: true
-		});
-		window.addEventListener("touchmove", trackAnnTouchMove, {
-			passive: true
-		});
-		window.addEventListener("touchend", trackAnnTouchEnd, {
-			passive: true
-		});
+		const stopNoteTouches = noteEditor.watchTouches();
 		// Fresh boot after a kill never fires visibilitychange (it
 		// starts visible), so reconcile on mount too — a turn that
 		// died with the process restarts here (dots again, reply
@@ -1246,55 +1235,9 @@
 			document.removeEventListener("visibilitychange", onVisible);
 			unlistenTurns();
 			unlistenGrades();
-			window.removeEventListener("touchstart", trackAnnTouchStart);
-			window.removeEventListener("touchmove", trackAnnTouchMove);
-			window.removeEventListener("touchend", trackAnnTouchEnd);
+			stopNoteTouches();
 		};
 	});
-	/**
-	 * Scroll-stroke tracking for the annotation pill: a scroll blurs
-	 * its textbox exactly like a tap-away does, but only a real
-	 * tap-away (which also dismisses the phone keyboard) may cancel
-	 * or save — scrolling around keeps the draft as left.
-	 */
-	let annTouchStart: { x: number; y: number } | null = null;
-	let annTouchMoved = false;
-	let lastAnnScrollAt = 0;
-	/** Last tap (a touch that never moved past the slop). On phones a
-	typed note closes only on a tap away: a scroll, the keyboard's
-	own hide key, or any other blur keeps it open as left. */
-	let lastAnnTapAt = 0;
-	function trackAnnTouchStart(event: TouchEvent): void {
-		const t = event.changedTouches[0];
-		annTouchStart = t ? { x: t.clientX, y: t.clientY } : null;
-		annTouchMoved = false;
-	}
-	function trackAnnTouchMove(event: TouchEvent): void {
-		const t = event.changedTouches[0];
-		const s = annTouchStart;
-		if (!t || !s) return;
-		if (touchPastSlop(s.x, s.y, t.clientX, t.clientY, 12)) {
-			lastAnnScrollAt = Date.now();
-			annTouchMoved = true;
-		}
-	}
-	function trackAnnTouchEnd(event: TouchEvent): void {
-		if (annTouchMoved) return;
-		lastAnnTapAt = Date.now();
-		// A tap away from a typed note whose box already lost focus
-		// (kept open by a scroll or the keyboard's hide key): no blur
-		// will come, so it saves here.
-		const target = event.target instanceof Element ? event.target : null;
-		if (
-			androidUI &&
-			annPop &&
-			!annPopClosing &&
-			annDraft.trim() !== "" &&
-			document.activeElement !== annPopBox &&
-			!target?.closest(".ann-pop")
-		)
-			saveAnnPop();
-	}
 	/** Selection Speak: read the highlight aloud, showing CJK readings
 	in the popup above it — pinyin in Chinese text, furigana in
 	Japanese. Speech always runs; the popup is a silent extra. On
@@ -1620,9 +1563,9 @@
 		setPending: (next) => {
 			pendingAnn = next;
 		},
-		getAnnDraft: () => annDraft,
+		getAnnDraft: () => noteEditor.draft,
 		setAnnDraft: (next) => {
-			annDraft = next;
+			noteEditor.draft = next;
 		},
 		getHighlight: () => highlightAnnId,
 		setHighlight: (id) => {
@@ -1661,63 +1604,11 @@
 			void readingPanels.show(quoted, pin);
 		},
 		dismissSelPanels: readingPanels.dismiss,
-		openCreatePill: (id, x, y, draft, note) => {
-			annDraft = draft;
-			settleAnnPop();
-			annPop = {
-				id,
-				x,
-				y,
-				fresh: true,
-				...(note && !androidUI ? { note } : {})
-			};
-			annPopTop = scrollBox?.scrollTop ?? 0;
-			// The pill mounts async: land the caret once it flushes, or
-			// phone users get a comment box with no keyboard (and desktop
-			// users an extra click). Focus-only — selection is already filed.
-			// Phones re-pin the scroll behind the focus: some WebViews pan
-			// on textbox focus despite preventScroll, snapping the thread.
-			if (androidUI) {
-				const sx = window.scrollX;
-				const sy = window.scrollY;
-				const box = scrollBox;
-				const st = box?.scrollTop ?? 0;
-				void tick().then(() => {
-					annPopBox?.focus({ preventScroll: true });
-					window.scrollTo(sx, sy);
-					if (box) box.scrollTop = st;
-				});
-			} else {
-				void tick().then(() => annPopBox?.focus({ preventScroll: true }));
-			}
-			if (settings.hapticsEnabled) {
-				lastBeatAt = performance.now();
-				vibrateTick(6);
-			}
-		},
-		cancelPillFor: (id) => {
-			if (annPop && !annPopClosing && annPop.id === id) {
-				cancelAnnPop();
-				return true;
-			}
-			return false;
-		},
-		dismissPill: (id) => {
-			if (id !== undefined && id !== null) {
-				if (annPop?.id === id) {
-					settleAnnPop();
-					annPop = null;
-				}
-				return;
-			}
-			settleAnnPop();
-			if (annPop && !annPopClosing) {
-				settleAnnPop();
-				annPop = null;
-			}
-		},
-		stopPillMic: () => stopPillMic(),
-		popWidth: () => popWidth(),
+		openCreatePill: noteEditor.create,
+		cancelPillFor: noteEditor.cancelFor,
+		dismissPill: noteEditor.close,
+		stopPillMic,
+		popWidth: noteEditor.width,
 		hasPromptEdit: () => promptAnnEdit !== null,
 		commitPromptEdit: () => commitPromptAnnEdit(),
 		editInPrompt: (comment) =>
@@ -2277,11 +2168,7 @@
 
 	$effect(() => {
 		const stopIdle = promptVisibility.listen();
-		// A pointer press is a distinct gesture from the filing Enter,
-		// so it ends the anti-double-send window (see sendGuardUntil).
-		const onDown = (): void => {
-			sendGuardUntil = 0;
-		};
+		const onDown = noteEditor.beginGesture;
 		window.addEventListener("pointerdown", onDown);
 		// Find-bar outside dismiss: any press outside the bar closes it.
 		// Prompt-summon safety is structural on desktop (clicks never
@@ -2838,9 +2725,8 @@
 		reviewOpen = false;
 		inlineEditor.clear();
 		highlightAnnId = null;
-		settleAnnPop();
-		annPop = null;
-		annDraft = "";
+		noteEditor.close();
+		noteEditor.draft = "";
 		composerFiles.clear();
 		annotateMode.selMenu = null;
 	}
@@ -3920,177 +3806,12 @@
 		return messageIndexFromId(article.id, viewChat.messages.length);
 	}
 
-	/** Ask flow (single-flight sets, ask, resume scan) lives in the
-	drafts controller. */
-	/** Fade the pill out, then unmount it. Data writes stay synchronous
-	in the caller — only the unmount (and its highlight) waits out the ramp. */
-	function hideAnnPop(): void {
-		if (!annPop || annPopClosing) return;
-		annPopClosing = true;
-		if (annPopTimer) clearTimeout(annPopTimer);
-		annPopTimer = setTimeout(() => {
-			annPopTimer = null;
-			annPop = null;
-			annPopClosing = false;
-			// The highlight lives only while a textbox is open.
-			highlightAnnId = null;
-		}, 160);
-	}
-
-	/** Focus back on an open create/edit box after async panel work
-	moved it (a resolved readings panel, a selection restore): the
-	box is typed into the moment it opens, never after a click. */
-	function refocusAnnPop(): void {
-		if (!annPop || annPopClosing || !annPopBox) return;
-		if (document.activeElement === annPopBox) return;
-		annPopBox.focus({ preventScroll: true });
-	}
-
-	/** Opening (or teardown) cancels a fade-out in flight. */
-	function settleAnnPop(): void {
-		if (annPopTimer) clearTimeout(annPopTimer);
-		annPopTimer = null;
-		annPopClosing = false;
-	}
-
-	function saveAnnPop(fromEnter = false): void {
-		if (!annPop || annPopClosing) return;
-		stopPillMic();
-		// The create pill commits its pending annotation; the edit
-		// card (orange pencil) rewrites the filed comment and
-		// re-asks at once. A stale pop addressing anything else
-		// just closes.
-		if (
-			annPopSaveKind(annPop.id, pendingAnn?.id ?? null) === "commit-pending"
-		) {
-			annotateMode.commitPending();
-		} else if (annPop.fresh === false) {
-			if (drafts.commitCommentEdit(annPop.id, annDraft))
-				flashToast(annEditCommitToast(false));
-		}
-		hideAnnPop();
-		// Only the Enter key needs the anti-double-send guard: a click-away
-		// save involves no Enter that could leak into a send.
-		if (fromEnter) sendGuardUntil = Date.now() + 500;
-		editor?.focus();
-	}
-
-	/** Clicking off the pill: an empty draft cancels (no ghost empty
-	annotations), a typed draft still saves — typed comments are never
-	silently dropped. Enter with no text is the way to file an empty one. */
-	function blurAnnPop(): void {
-		if (!annPop || annPopClosing) return;
-		// A scroll stroke just blurred the box: keep the draft open
-		// for the return tap instead of canceling or filing it.
-		if (Date.now() - lastAnnScrollAt < 800) return;
-		// Phones: typed text closes only on a tap away (see lastAnnTapAt).
-		if (androidUI && annDraft.trim() !== "" && Date.now() - lastAnnTapAt > 800)
-			return;
-		if (annPopBlurAction(annDraft) === "cancel") cancelAnnPop();
-		else saveAnnPop();
-	}
-
-	function cancelAnnPop(): void {
-		if (!annPop || annPopClosing) return;
-		const { id, fresh } = annPop;
-		stopPillMic();
-		hideAnnPop();
-		// Cancel means "as it was" (see annPopCancelKind): a
-		// never-submitted pending never existed; a fresh annotation
-		// goes no matter what was typed; an existing one keeps its
-		// saved comment (nothing is written until Save).
-		const cancelKind = annPopCancelKind(id, fresh, pendingAnn?.id ?? null);
-		if (cancelKind === "drop-pending") {
-			pendingAnn = null;
-			// The dropped draft owned the highlight (kept for
-			// readings panels while creating): both go with it.
-			annotateMode.clearSelection();
-			readingPanels.dismiss();
-		} else if (cancelKind === "delete-fresh") drafts.deleteById(id);
-		editor?.focus();
-	}
-
-	function annPopKey(event: KeyboardEvent): void {
-		if (isImeKey(event)) return;
-		if (event.key === "Enter" && !event.shiftKey) {
-			event.preventDefault();
-			saveAnnPop(true);
-		} else if (event.key === "Escape") {
-			event.preventDefault();
-			cancelAnnPop();
-		}
-	}
-
-	/** Auto-grow action for the annotation pill. Focuses on open so Enter
-	saves immediately without a click. */
-	/* Pill grow/focus action renders in `AnnPop.svelte` (moved with
-	the field it sizes). */
-
-	/** Annotation popover width (see $lib/annPop): card and creation
-	pill alike run 90% of the chat column, clamped to fit narrow
-	phones. */
-	function popWidth(): number {
-		return annPopWidth({
-			chatWidthRem: effectiveChatWidth(
-				androidUI,
-				settings.fontScale,
-				settings.chatWidth ?? 36
-			),
-			viewportWidth: window.innerWidth
-		});
-	}
-
-	/**
-	 * Refit the open Android edit card to its measured height: the
-	 * open-time estimate overshoots short cards (daylight above bottom
-	 * badges) and collapses to the top whenever the keyboard shortens
-	 * the viewport. Re-reads the live badge anchor, so scrolls and
-	 * keyboard transitions re-land the card instead of stranding the
-	 * estimate. y-only: x rides the known width already. No-op unless
-	 * this exact card is still open. (The answer card places itself.)
-	 */
-	function refitAndroidCard(id: string): void {
-		if (!androidUI) return;
-		const width = popWidth();
-		const open = annPop;
-		if (!open || open.id !== id || annPopClosing) return;
-		const card = document.querySelector(".ann-pop");
-		if (!(card instanceof HTMLElement)) return;
-		const height = card.getBoundingClientRect().height;
-		if (!(height > 0)) return;
-		const badge = document.querySelector(`[data-ann-badge="${id}"]`);
-		const rect = badge?.getBoundingClientRect();
-		if (!rect) return;
-		const y = placeAnnCard({
-			anchorX: open.x + width / 2,
-			anchorY: rect.bottom,
-			width,
-			viewportWidth: window.innerWidth,
-			viewportHeight: window.innerHeight,
-			cardHeight: height
-		}).y;
-		if (annPop) annPop = { ...annPop, y };
-	}
-
-	/** Re-hang an open desktop note editor after the window resized:
-	the column and the quote's line boxes moved under it. */
-	function reanchorNote(): void {
-		const open = annPop;
-		if (!open?.note || annPopClosing) return;
-		const ann =
-			drafts.list.find((a) => a.id === open.id) ??
-			(pendingAnn?.id === open.id ? pendingAnn : null);
-		if (!ann) return;
-		annPop = { ...open, note: annotateMode.noteAnchor(ann, open.note.anchor) };
-		annPopTop = scrollBox?.scrollTop ?? 0;
-	}
-
 	/**
 	 * Orange pencil (answer card or dock row): the filed answer
 	 * reopens in the edit card, in place where its answer sat. The
 	 * answer close is instant — a morph, not a dismiss — so the
 	 * comment stays on screen throughout. Saving rewrites the
-	 * comment and re-asks at once (see saveAnnPop).
+	 * comment and re-asks at once (see noteEditor.save).
 	 */
 	function editOrangeAnnotation(id: AnnotationId): void {
 		const current = drafts.list.find((a) => a.id === id);
@@ -4105,65 +3826,8 @@
 		}
 		annotateMode.answerClosing = false;
 		if (annotateMode.answerPop?.id === id) annotateMode.answerPop = null;
-		if (annPop && !annPopClosing) {
-			settleAnnPop();
-			annPop = null;
-		}
-		const quoteRect = document
-			.querySelector(`[data-ann-badge="${id}"]`)
-			?.parentElement?.getBoundingClientRect();
-		const width = popWidth();
-		// Same below-quote placement as the answer card it morphs
-		// from (click anchor unknown: center on the quote); phones
-		// keep the centered card (keyboard geometry).
-		const placed =
-			!androidUI && quoteRect
-				? placeAnnAnswer({
-						viewportWidth: window.innerWidth,
-						menuX: quoteRect.left + quoteRect.width / 2,
-						highlightLeft: quoteRect.left,
-						highlightWidth: quoteRect.width,
-						highlightBottom: quoteRect.bottom,
-						width,
-						fontScale: settings.fontScale
-					})
-				: placeAnnCard({
-						anchorX: quoteRect
-							? quoteRect.left + quoteRect.width / 2
-							: window.innerWidth / 2,
-						anchorY: quoteRect ? quoteRect.bottom : window.innerHeight / 2,
-						width,
-						viewportWidth: window.innerWidth,
-						viewportHeight: window.innerHeight,
-						// Open-time estimate; the tick below refits
-						// to the measured card on Android.
-						cardHeight: 240
-					});
-		// Desktop hangs the card off the quote like the answer card it
-		// replaces (placeNoteEditor); phones keep the centered card.
-		const note =
-			!androidUI && quoteRect
-				? annotateMode.noteAnchor(current, quoteRect)
-				: undefined;
 		highlightAnnId = id;
-		annDraft = current.comment;
-		settleAnnPop();
-		annPop = {
-			id,
-			x: placed.x,
-			y: placed.y,
-			fresh: false,
-			...(note ? { note } : {})
-		};
-		annPopTop = scrollBox?.scrollTop ?? 0;
-		if (androidUI) void tick().then(() => refitAndroidCard(id));
-		// The card mounts async: land the caret once it flushes,
-		// like the create pill.
-		void tick().then(() => annPopBox?.focus({ preventScroll: true }));
-		if (settings.hapticsEnabled) {
-			lastBeatAt = performance.now();
-			vibrateTick(6);
-		}
+		noteEditor.edit(id, current.comment);
 	}
 
 	/** Prompt-inclusion chips for the composer: pinned annotations
@@ -4192,8 +3856,7 @@
 		target: { pending: true },
 		comment: string
 	): void {
-		settleAnnPop();
-		annPop = null;
+		noteEditor.close();
 		promptAnnStash = editor?.getText() ?? "";
 		promptAnnEdit = target;
 		// The in-prompt edit unpins the stream follow: the quote
@@ -4418,10 +4081,7 @@
 	of them means anything over the next chat's messages. */
 	function closeAnnotationSurfaces(): void {
 		annotateMode.selMenu = null;
-		if (annPop && !annPopClosing) {
-			if (annPopBlurAction(annDraft) === "cancel") cancelAnnPop();
-			else saveAnnPop();
-		}
+		noteEditor.finish();
 		if (promptAnnEdit) commitPromptAnnEdit();
 		if (annotateMode.answerPop) {
 			if (annotateMode.answerTimer) clearTimeout(annotateMode.answerTimer);
@@ -4444,7 +4104,7 @@
 		const doomed = drafts.list.filter((a) => a.messageId === messageId);
 		if (doomed.length === 0) return false;
 		const ids = new Set<string>(doomed.map((a) => a.id));
-		if (annPop && ids.has(annPop.id)) cancelAnnPop();
+		if (annPop && ids.has(annPop.id)) noteEditor.cancel();
 		if (pendingAnn && pendingAnn.messageId === messageId) {
 			pendingAnn = null;
 			if (promptAnnEdit) exitPromptAnnEdit();
@@ -4954,7 +4614,7 @@
 	function togglePillMic() {
 		conversation.stop();
 		microphone.toggle("note", (text) => {
-			annDraft = appendDictation(annDraft, text);
+			noteEditor.draft = appendDictation(noteEditor.draft, text);
 		});
 	}
 
@@ -5231,8 +4891,7 @@
 				pendingAnn = null;
 				reviewOpen = false;
 				highlightAnnId = null;
-				settleAnnPop();
-				annPop = null;
+				noteEditor.close();
 				if (annotateMode.answerPop) annotateMode.closeAnswerPop();
 				return true;
 			}
@@ -5316,7 +4975,7 @@
 			annPopOpen: annPop !== null && !annPopClosing,
 			annEdit: promptAnnEdit !== null,
 			canSubmit,
-			sendGuardTripped: Date.now() < sendGuardUntil,
+			sendGuardTripped: noteEditor.guardingSend,
 			kind
 		});
 		if (action === "ignore") {
@@ -5460,15 +5119,14 @@
 	function closeEditOverlays() {
 		reviewOpen = false;
 		highlightAnnId = null;
-		settleAnnPop();
-		annPop = null;
+		noteEditor.close();
 	}
 
 	function cancelMessageEdit(): void {
 		drafts.endOwnEdit(chatState.activeChatId);
 		inlineEditor.clear();
 		closeEditOverlays();
-		annDraft = "";
+		noteEditor.draft = "";
 	}
 
 	/** A vanished message lets the composer fall through to a fresh send.
@@ -6574,7 +6232,7 @@
 				languageMenu.close();
 				return;
 			case "background": {
-				cancelAnnPop();
+				noteEditor.cancel();
 				annotateMode.selMenu = null;
 				readingPanels.dismiss();
 				inspector.close();
@@ -6635,9 +6293,7 @@
 				annotateMode.closeAnswerPop();
 				return;
 			case "note":
-				// As a tap away: typed text saves, an empty note goes.
-				if (annPopBlurAction(annDraft) === "cancel") cancelAnnPop();
-				else saveAnnPop();
+				noteEditor.finish();
 				return;
 			case "lang-menu":
 				languageMenu.close();
@@ -7537,13 +7193,7 @@
 			event.preventDefault();
 			// A re-press toggles closed (cancel): saving first would
 			// restart the fade the toggle is about to cancel.
-			// Another badge is a click away from the box: an empty
-			// draft cancels (no ghost note filed and asked), a typed
-			// one saves — never silently dropped.
-			if (!(annPop && !annPopClosing && annPop.id === id)) {
-				if (annPopBlurAction(annDraft) === "cancel") cancelAnnPop();
-				else saveAnnPop();
-			}
+			if (annPop?.id !== id) noteEditor.finish();
 			// Same boundary as MessageBody's badge click: stamped ids.
 			// The press point anchors the desktop edit menu; phones
 			// edit in the composer and ignore it.
@@ -7863,7 +7513,8 @@
 			) {
 				return;
 			}
-			if (annPop && annPopBox) annPopBox.focus({ preventScroll: true });
+			if (annPop && noteEditor.box)
+				noteEditor.box.focus({ preventScroll: true });
 			else if (settings.promptIdleSec !== PROMPT_IDLE_ALWAYS) {
 				// Remeasure first (a no-op for the textarea composer, kept
 				// for the interface): occlusion or a DPR change while away
@@ -7911,7 +7562,7 @@
 				if (!androidUI) return;
 				const openEdit = annPop;
 				if (annotateMode.answerPop) annotateMode.reanchorAnswer();
-				if (openEdit) refitAndroidCard(openEdit.id);
+				if (openEdit) noteEditor.refitAndroidCard(openEdit.id);
 			}
 		});
 		void listenMenuActions(signal);
@@ -8005,7 +7656,7 @@
 		window.addEventListener("resize", annotateMode.trackSelMenu, {
 			signal
 		});
-		window.addEventListener("resize", reanchorNote, { signal });
+		window.addEventListener("resize", noteEditor.reanchorNote, { signal });
 		window.addEventListener("mouseup", pointerSelection.onMouseUp, { signal });
 		window.addEventListener("dblclick", pointerSelection.onDoubleClick, {
 			signal
@@ -8017,7 +7668,9 @@
 			promptGlide = null;
 			stopKeyboardViewport();
 			pointerSelection.destroy();
+			noteEditor.close();
 			quoteNavigation.destroy();
+
 			threadScroll.destroy();
 			searchPalette.destroy();
 			inspector.close();
@@ -8645,20 +8298,20 @@
 		pill, the field, the grow action, and their surfaces. -->
 		<AnnPop
 			pop={annPop}
-			bind:draft={annDraft}
-			bind:box={annPopBox}
+			bind:draft={noteEditor.draft}
+			bind:box={noteEditor.box}
 			closing={annPopClosing}
 			android={androidUI}
 			micEnabled={canMic && settings.micEnabled}
 			dictating={microphone.active === "note"}
 			{scrollBox}
 			actions={{
-				key: annPopKey,
-				blur: blurAnnPop,
+				key: noteEditor.key,
+				blur: noteEditor.blur,
 				// Wrapped: a bare reference hands the click event
 				// in as fromEnter, arming the anti-double-send
 				// guard on every button save (only Enter sets it).
-				save: () => saveAnnPop(),
+				save: () => noteEditor.save(),
 				remove: (id: string) => {
 					annotateMode.removeAnnotation(id);
 					editor?.focus();

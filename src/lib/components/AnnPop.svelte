@@ -4,11 +4,8 @@ card's sibling: the same dark bubble with a tail, just below the
 quote (above only when the bottom has no room), inside the article
 column, wrapping and growing downward as the note gets longer, then
 scrolling. Phones keep the centered card at x/y (keyboard geometry).
-The page owns the pop state (anchor, fresh flag, open/close timing)
-and the draft save paths; this component owns the markup, the field,
-the mic/save/delete buttons, sizing and placement, and their surfaces
-(Svelte scoping binds the CSS to this markup). Draft and field
-element ride bindables so the page's save/focus paths keep working. -->
+The note editor controller manages the field, focus and dismissal.
+This component measures the textbox and renders the card and controls. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
@@ -17,22 +14,11 @@ element ride bindables so the page's save/focus paths keep working. -->
 		noteEditorWidth,
 		placeNoteEditor,
 		type AnchorRect,
-		type AnswerPlacement,
-		type NoteAnchor
+		type AnswerPlacement
 	} from "$lib/annPop";
 
-	/** Open pill state (rendered fields only). */
-	export interface AnnPopState {
-		id: string;
-		/** Phone placement (no note anchor). */
-		x: number;
-		y: number;
-		fresh: boolean;
-		/** Desktop placement: hangs off the quote. */
-		note?: NoteAnchor;
-	}
+	import type { OpenNote } from "$lib/note-editor.svelte";
 
-	/** Page-owned pill behaviors. */
 	export interface AnnPopActions {
 		key: (event: KeyboardEvent) => void;
 		blur: () => void;
@@ -42,10 +28,10 @@ element ride bindables so the page's save/focus paths keep working. -->
 	}
 
 	interface Props {
-		pop: AnnPopState;
-		/** Draft text (the page seeds it on open/edit). */
+		pop: OpenNote;
+		/** Draft text (the controller seeds it on open/edit). */
 		draft?: string;
-		/** Field element (the page focuses it on open/edit). */
+		/** Field element (the controller focuses it on open/edit). */
 		box?: HTMLTextAreaElement | undefined;
 		/** Fade-out in flight (unmounts when the ramp ends). */
 		closing: boolean;
