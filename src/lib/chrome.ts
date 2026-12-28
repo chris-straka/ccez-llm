@@ -142,17 +142,11 @@ export function gutterSide(
  */
 export function rowWorkRunning(
 	id: string,
-	aidBusy: ReadonlySet<string>,
-	vocalizing: ReadonlySet<string>,
+	aidRunning: boolean,
 	speakingId: string | null,
 	speakingSelection: string | null
 ): boolean {
-	return (
-		aidBusy.has(id) ||
-		vocalizing.has(id) ||
-		speakingId === id ||
-		speakingSelection === id
-	);
+	return aidRunning || speakingId === id || speakingSelection === id;
 }
 
 /**

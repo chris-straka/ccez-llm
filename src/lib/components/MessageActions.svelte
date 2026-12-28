@@ -1,13 +1,5 @@
-<!-- Per-message action row: fold, copy, branch/delete, speak,
-reading aids, edit/rerun/retry, and the speaking dot. The page owns
-selection/focus/voice/aid state and every behavior; this component
-owns the row markup and its surfaces. Computed labels and flags
-cross as plain props (the page's tooltip gate and voice/aid
-helpers stay paged); callbacks cross in one actions object. Row-reveal,
-hover, speaking, aid-loading, and hide-messages seating move with
-the row (paged main/article ancestors stay global); the shared
-.error look and .tdots pulse stay paged as globals for their other
-consumers (composer banner, sending indicator). -->
+<!-- Action row for one message. Desktop and touch share the commands,
+but differ in how the row is revealed and how much space it reserves. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsg } from "$lib/chat";
@@ -20,7 +12,6 @@ consumers (composer banner, sending indicator). -->
 	} from "$lib/reading";
 	import ActionIcon from "./ActionIcon.svelte";
 
-	/** Page-owned row behaviors (state and effects stay in the page). */
 	export interface MessageActionsActions {
 		toggleFold: () => void;
 		copy: () => void;
@@ -32,8 +23,6 @@ consumers (composer banner, sending indicator). -->
 		runModelAid: (aidId: string) => void;
 		unpinLocalAid: (kind: LocalAid) => void;
 		pinLocalAid: (kind: LocalAid) => void;
-		peekAid: (kind: LocalAid) => void;
-		unpeekAid: () => void;
 		commitEdit: () => void;
 		edit: () => void;
 		rerun: () => void;
@@ -188,11 +177,6 @@ cover an off state. -->
 		</button>
 	{/if}
 	{#if msg.role === "assistant" && !streamingThis}
-		<!-- Reading aids live here, right of speak: hover previews,
-		click pins (show original unpins). Model and local aids sit
-		side by side on mixed messages; a model pin composes with
-		local pins (the model revert drops only the vocalized text),
-		while furigana and pinyin pin independently. -->
 		{#if aidId || localKinds.length > 0}
 			{#if aidId}
 				{#if aidModelPinned}
@@ -253,8 +237,6 @@ cover an off state. -->
 							type="button"
 							class="aid-btn"
 							data-tip={ui(LOCAL_AID_ADD_TITLE[localKind])}
-							onmouseenter={() => actions.peekAid(localKind)}
-							onmouseleave={() => actions.unpeekAid()}
 							onclick={() => actions.pinLocalAid(localKind)}
 						>
 							{LOCAL_AID_BUTTON[

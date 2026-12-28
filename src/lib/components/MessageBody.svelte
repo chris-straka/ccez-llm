@@ -108,11 +108,7 @@
 		onUnfold?: () => void;
 		/** Badge hover (paints the quote wash while pointed at). Null on leave. */
 		onBadgeHover?: (id: string | null) => void;
-		/**
-		 * Per-message aid overrides: pinned or hover-peeked local aids
-		 * render them (both at once on mixed messages, each on its own
-		 * lines); empty renders the original (aids are per-message only).
-		 */
+		/** Each pinned local reading applies to its own lines in mixed text. */
 		aidKinds?: LocalAid[] | undefined;
 		/**
 		 * The chat reply pill's local aid: kanji-only lines (Han, no
@@ -137,13 +133,6 @@
 		 * content, paste folds included. Never affects aid mode.
 		 */
 		contentOverride?: string | null;
-		/**
-		 * True when textOverride is a hover preview rather than a pin:
-		 * render it in place with no remount, so peeking can't flash the
-		 * body or shift the row out from under a stationary cursor (which
-		 * left :hover paint stuck on assistant rows).
-		 */
-		aidPreview?: boolean;
 		/**
 		 * True when the whole chat is a sidebar hover preview: mount
 		 * settled (no aid-swap entrance fade), so chrome over the body
@@ -178,7 +167,6 @@
 		textOverride = null,
 		contentOverride = null,
 		correction = null,
-		aidPreview = false,
 		preview = false,
 		aidKinds = undefined,
 		aidPreferred = null,
@@ -812,10 +800,8 @@
 	>
 {:else}
 	<!-- Delegated in-block code copy buttons live inside the sanitized HTML. -->
-	<!-- The key swaps only for pinned model-aid text: previews and local
-	ruby render in place (readings fading in) so hovering never flashes
-	the body or moves the row. -->
-	{#key textOverride && !aidPreview ? "model" : "plain"}
+	<!-- Local ruby updates in place. Only a model reading replaces the body. -->
+	{#key textOverride ? "model" : "plain"}
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_mouse_events_have_key_events -->
 		<!-- Badge wash is hover-only by decision (see onBadgeOver): Tab reaches markers, never highlights. -->
 		<div

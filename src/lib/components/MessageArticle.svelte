@@ -1,12 +1,5 @@
-<!-- Per-message article row: sent file tags, baked-annotation refs,
-in-place own-message edit (or the body), inline image folds, and the
-action row. The page owns every message list, all row state (fold,
-refs pop/edit, wash, aids, voice), and every behavior; this component
-owns the row markup and forwards page-built action groups to the
-nested components (SentAttachments ×2, SentRefs, MessageBody,
-MessageActions) untouched, so each child's contract still checks at
-both ends. The in-place editor crosses as a `use:` action (mounts
-where the text sat, like the composer's promptEl pattern). -->
+<!-- One message with its attachments, references, body and controls.
+The inline editor mounts in the same position as the original text. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
 	import type { Snippet } from "svelte";
@@ -74,7 +67,6 @@ where the text sat, like the composer's promptEl pattern). -->
 		prop also covers selection speech). */
 		speakingNow: boolean;
 		speakingSel: boolean;
-		aidLoading: boolean;
 		actionsOpen: boolean;
 		editing: boolean;
 		sentRefs: { text: string; refs: AnnotationRef[] } | null;
@@ -99,10 +91,8 @@ where the text sat, like the composer's promptEl pattern). -->
 		contentOverride: string | null;
 		/** Correction diff HTML for under a user message (null when none). */
 		correction: string | null;
-		aidPreview: boolean;
 		previewing: boolean;
 		news?: NewsTagControls | null;
-		aidKinds: LocalAid[] | undefined;
 		aidPreferred: LocalAid | null;
 		foldTitle: string;
 		deleteTitle: string;
@@ -110,7 +100,6 @@ where the text sat, like the composer's promptEl pattern). -->
 		speakable: boolean;
 		speakLabel: string;
 		aidId: string | null;
-		aidModelPinned: boolean;
 		aidVocalizing: boolean;
 		localKinds: LocalAid[];
 		pinnedKinds: LocalAid[];
@@ -129,7 +118,6 @@ where the text sat, like the composer's promptEl pattern). -->
 		folded,
 		speakingNow,
 		speakingSel,
-		aidLoading,
 		actionsOpen,
 		editing,
 		sentRefs,
@@ -153,10 +141,8 @@ where the text sat, like the composer's promptEl pattern). -->
 		textOverride,
 		contentOverride,
 		correction,
-		aidPreview,
 		previewing,
 		news = null,
-		aidKinds,
 		aidPreferred,
 		foldTitle,
 		deleteTitle,
@@ -164,7 +150,6 @@ where the text sat, like the composer's promptEl pattern). -->
 		speakable,
 		speakLabel,
 		aidId,
-		aidModelPinned,
 		aidVocalizing,
 		localKinds,
 		pinnedKinds,
@@ -228,9 +213,8 @@ where the text sat, like the composer's promptEl pattern). -->
 		textOverride={override ?? null}
 		contentOverride={content ?? null}
 		correction={launch ? null : correction}
-		{aidPreview}
 		preview={previewing}
-		{aidKinds}
+		aidKinds={pinnedKinds}
 		{aidPreferred}
 		onAidLoadingChange={actions.aidLoadingChange}
 		onAidError={actions.aidError}
@@ -249,7 +233,7 @@ where the text sat, like the composer's promptEl pattern). -->
 	class:news-opener={launch !== null}
 	class:speaking={speakingNow}
 	class:speaking-sel={speakingSel}
-	class:aid-loading={aidLoading}
+	class:aid-loading={aidBusy || aidVocalizing}
 	data-actions-open={actionsOpen}
 	onclick={actions.articleClick}
 	onmouseenter={actions.articleEnter}
@@ -411,9 +395,6 @@ where the text sat, like the composer's promptEl pattern). -->
 		no peek button is ever visible or firing. The
 		Messages toggle removes the row outright on both
 		platforms (desktop shortcuts keep working). -->
-		<!-- Action row renders in `MessageActions.svelte`;
-		the page keeps voice/aid/selection state and every
-		behavior behind computed props and actions. -->
 		<MessageActions
 			{msg}
 			{previewing}
@@ -427,7 +408,7 @@ where the text sat, like the composer's promptEl pattern). -->
 			{speakable}
 			{speakLabel}
 			{aidId}
-			{aidModelPinned}
+			aidModelPinned={textOverride !== null}
 			{aidVocalizing}
 			{localKinds}
 			{pinnedKinds}

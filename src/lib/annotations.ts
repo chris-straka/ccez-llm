@@ -457,26 +457,6 @@ export function buildNewsMarks(
 }
 
 /**
- * Pinned or hover-peeked model-aid text for a message:
- * the peeked message reads its cached vocalization, otherwise the
- * model pin shows the cache when present. The cache survives unpin
- * for one click back (the page keeps it, this only reads).
- */
-export function aidedTextForMsg(
-	messageId: ChatMsgId,
-	peekId: string | null,
-	vocalized: Record<string, string>,
-	modelPinned: ReadonlySet<string>
-): string | null {
-	if (peekId === messageId) {
-		const cached = vocalized[messageId];
-		if (cached !== undefined) return cached;
-	}
-	if (modelPinned.has(messageId)) return vocalized[messageId] ?? null;
-	return null;
-}
-
-/**
  * Seed annotations from a message's baked refs for an own-message
  * edit: the baked block is provider context, not edit text, so saving
  * re-bakes the same context from whichever seeds survive the edit

@@ -120,20 +120,6 @@ function askWorker(text: string, kind?: "tokens"): Promise<ConvertResponse> {
 }
 
 /**
- * Convert Japanese text to sanitized furigana ruby HTML. The worker emits
- * bare inline ruby, so lines are wrapped in paragraphs exactly like the
- * pinyin path — the reserved ruby room keys off `p`.
- */
-/**
- * True when the furigana for every non-blank line of this text is already
- * computed. Hover previews consult this so hovering never starts the
- * dictionary fetch — fetching happens on click alone.
- */
-export function isFuriganaCached(text: string): boolean {
-	return text.split("\n").every((line) => !line.trim() || cache.has(line));
-}
-
-/**
  * Worker-only: runtimes without Web Workers (Vitest, SSR) cannot
  * convert. Unit coverage lives in furiganaRuby.test.ts (pure builder)
  * and the browser e2e spec (real engine end to end).

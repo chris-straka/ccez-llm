@@ -748,28 +748,6 @@ export function localAidsFor(scripts: AidScript[]): LocalAid[] {
 }
 
 /**
- * Which local-aid kinds a message body renders: pinned kinds it still
- * offers (edited text may offer fewer), plus a hover-peeked kind
- * previewed alongside them. Pure — the caller memoizes the reference
- * (see createRefMemo): the render effect subscribes to the array
- * identity, so a fresh array per parent render (every hover near an
- * aid button) rebuilt every body and re-stamped its badges, flickering
- * the text whenever several marks were mounted.
- */
-export function resolveAidKinds(
-	offered: LocalAid[],
-	pinned: LocalAid[],
-	peek: LocalAid | null
-): LocalAid[] {
-	if (offered.length === 0) return [];
-	const kept = pinned.filter((kind) => offered.includes(kind));
-	if (peek !== null && offered.includes(peek) && !kept.includes(peek)) {
-		return [...kept, peek];
-	}
-	return kept;
-}
-
-/**
  * Text the reading aids see: baked annotation blocks are metadata, not
  * prose — detecting or converting them would reserve ruby's room for
  * hidden text and grow annotated history.
@@ -1649,21 +1627,4 @@ export function speechKanaForQuote(
 		kana += reading;
 	}
 	return kana === "" ? null : kana;
-}
-
-/**
- * Local-aid kinds a message renders: pinned kinds that
- * the message still offers (edited text filters the rest out), plus
- * a hover-peeked kind alongside them; empty renders the original.
- * Offer computation is shared with hotkeys and vocalize; the page
- * memos the array by message so bodies keep identity.
- */
-export function messageAidKinds(
-	text: string,
-	replyCode: string | null,
-	peek: LocalAid | null,
-	pinned: LocalAid[]
-): LocalAid[] {
-	const kinds = offeredLocalAids(aidDisplayText(text), replyCode);
-	return resolveAidKinds(kinds, pinned, peek);
 }

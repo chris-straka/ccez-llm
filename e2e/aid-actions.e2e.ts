@@ -29,5 +29,10 @@ test("clicking tashkeel pins it, and show-original restores the text", async ({
 
 	await showOriginal.click();
 	await expect(aidBtn).toBeVisible();
-	await expect(body).toContainText("مرحبا");
+	await expect(body).toHaveText("مرحبا بالعالم");
+	await aidBtn.hover();
+	await expect(body).toHaveText("مرحبا بالعالم");
+	await aidBtn.click();
+	await expect(showOriginal).toBeVisible();
+	await expect(body).toContainText("Mock reply to:");
 });

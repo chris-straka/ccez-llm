@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createMessageAids } from "$lib/message-aids.svelte";
 	// The page connects the active chat to its editors, panels and platform services.
 	// See docs/architecture.md for the interaction map and related regression tests.
 	import { createGameLineSession } from "$lib/game-line-session";
@@ -175,8 +176,7 @@
 	import {
 		trimWarning,
 		canEditMessage,
-		rerunIndexFor,
-		toggleSingleAid
+		rerunIndexFor
 	} from "$lib/message-actions";
 	import Toasts from "$lib/components/Toasts.svelte";
 	import SelMenu from "$lib/components/SelMenu.svelte";
@@ -234,7 +234,6 @@
 		canHoldDeleteBadge,
 		buildMarksFor,
 		buildNewsMarks,
-		aidedTextForMsg,
 		annotationCopyText,
 		promptAnnWashIdFor,
 		annEditCommitToast,
@@ -303,21 +302,12 @@
 	} from "$lib/events";
 	import {
 		aidDisplayText,
-		offeredLocalAids,
 		preferredLocalAid,
 		hanOverlayLangFor,
-		runModelAid,
-		aidTargetLines,
-		aidFailureToast,
-		selectAidInput,
-		spliceAidResult,
-		messageAidKinds,
 		annotationAnswer,
 		annotationFollowUp,
-		tidyAnnotationAnswer,
-		type LocalAid
+		tidyAnnotationAnswer
 	} from "$lib/reading";
-	import { isFuriganaCached } from "$lib/furigana";
 	import { watchNativeTextMenu } from "$lib/promptmenu";
 	import {
 		buildSearchDocs,
@@ -1200,48 +1190,18 @@
 				: menu.quote;
 		if (text) copyPlain(text, "Copied");
 	}
-	let vocalized = $state<Record<string, string>>({});
-	let vocalizing = new SvelteSet<string>();
-	/** Aid runs clicked mid-flight that must pin on completion. */
-	let pendingPin = new SvelteSet<string>();
-	/** Messages whose aid is pinned on (model-aid text or local ruby). */
-	let aidPin = new SvelteSet<string>();
-	/**
-	 * Local aids pinned per message (model pins set no kinds). Each kind
-	 * renders only its own lines, so furigana and pinyin pin
-	 * independently and both stay up together on mixed messages. Model
-	 * aids (tashkeel) compose with them instead of replacing them.
-	 */
-	let aidKindPin = new SvelteMap<string, LocalAid[]>();
-	/** Messages with the model aid (tashkeel) pinned: its vocalized
-	text shows while pinned local kinds render onto it. */
-	let aidModelPin = new SvelteSet<string>();
-	/** Pinned local kinds for a message (never a live reference). */
-	function pinnedKinds(id: string): LocalAid[] {
-		return aidKindPin.get(id) ?? [];
-	}
-	/** Messages whose local aid (furigana dictionary) is loading right now. */
-	let aidBusy = new SvelteSet<string>();
-	/** Message currently hover-previewing its aid (null when none). */
-	let aidPeek = $state<{ id: string; kind?: LocalAid } | null>(null);
-	/**
-	 * Peek lock: clicking swaps the button under a stationary cursor, and the
-	 * browser re-fires mouseenter for the swap — without this, unpinning
-	 * would instantly re-preview. Cleared by a genuine mouse leave, so the
-	 * next enter is a real hover and may peek a loaded aid.
-	 */
-	let aidNoPeek = new SvelteSet<string>();
-	/**
-	 * Local aids clicked at least once, per message and kind. The first
-	 * hover of an aid button is color-only; only after that kind was
-	 * clicked (pinned) may its hovers preview the readings — pinning
-	 * furigana must never unlock pinyin's hover.
-	 */
-	let aidSeen = new SvelteSet<string>();
-	/** Preview-unlock key for one message's local-aid kind. */
-	function aidSeenKey(id: string, kind: LocalAid): string {
-		return `${id}:${kind}`;
-	}
+	const aids = createMessageAids({
+		provider: () => providerKeys.resolveActive(),
+		missingKey: flashMissingKey,
+		modelError(message) {
+			if (message === null) clearNotice(notices, "banner");
+			else {
+				showNotice(notices, "banner", message);
+				if (androidUI) flashErrorToast(message);
+			}
+		},
+		localError: flashErrorToast
+	});
 	/** Unified notice queue: inline/banner/voice/toast replace the five one-off flags. */
 	let notices = $state(emptyNotices());
 	const playback = createSpeechPlayback(() => settings, setVoiceError);
@@ -1452,7 +1412,8 @@
 		getMessageContent: (id) =>
 			chatState.chats.flatMap((c) => c.messages).find((m) => m.id === id)
 				?.content ?? null,
-		isAidPinned: (messageId) => aidModelPin.has(messageId),
+		isAidPinned: (id) =>
+			aids.modelText(viewChat.messages.find((m) => m.id === id)) !== null,
 		getNews: () => newsMode.news,
 		getSettings: () => ({
 			fontScale: settings.fontScale,
@@ -2455,7 +2416,12 @@
 			// stop button out of reach mid-utterance. Re-arm and let
 			// a later tick close it after the work lands.
 			if (
-				rowWorkRunning(id, aidBusy, vocalizing, speakingId, speakingSelection)
+				rowWorkRunning(
+					id,
+					aids.loading(id) || aids.vocalizing(id),
+					speakingId,
+					speakingSelection
+				)
 			) {
 				armActionsTimer(id);
 				return;
@@ -3481,16 +3447,13 @@
 		(m) =>
 			`${m.id}:${m.number}:${m.quote}:${m.at ?? 0}:${m.preview === true ? "preview" : "saved"}:${m.aidScope ?? ""}:${m.answer ?? ""}:${JSON.stringify(m.gloss)}`
 	);
-	function marksFor(messageId: ChatMsgId): AnnotationMark[] {
+	function marksFor(
+		messageId: ChatMsgId,
+		modelPinned: boolean
+	): AnnotationMark[] {
 		return memoMarks(
 			messageId,
-			buildMarksFor(
-				drafts.list,
-				messageId,
-				aidModelPin.has(messageId),
-				pendingAnn,
-				androidUI
-			)
+			buildMarksFor(drafts.list, messageId, modelPinned, pendingAnn, androidUI)
 		);
 	}
 
@@ -3507,114 +3470,6 @@
 	);
 	function repeatsFor(messageId: ChatMsgId): RepeatInk[] {
 		return memoRepeats(messageId, repeatInks.get(messageId) ?? []);
-	}
-
-	/** Pinned or hover-peeked model-aid text for a message (tashkeel). */
-	function aidedTextFor(msg: ChatMsg): string | null {
-		return aidedTextForMsg(msg.id, aidPeek?.id ?? null, vocalized, aidModelPin);
-	}
-
-	/**
-	 * Aid-kind arrays by message, memoized like the badge arrays: the
-	 * body effect subscribes to the array identity, so a fresh array
-	 * per parent render (any hover near an aid button) rebuilt every
-	 * body and re-stamped its badges — flickering text with several
-	 * marks mounted. Same content returns the same reference.
-	 */
-	const memoAids = createRefMemo<LocalAid>((kind) => kind);
-	function localAidsOverrideFor(msg: ChatMsg): LocalAid[] {
-		return memoAids(
-			msg.id,
-			messageAidKinds(
-				msg.content,
-				activeReplyCode,
-				aidPeek?.id === msg.id ? (aidPeek.kind ?? null) : null,
-				pinnedKinds(msg.id)
-			)
-		);
-	}
-
-	/**
-	 * Hover in: preview a local aid, but only when it is already here
-	 * (cached furigana, kind clicked before). Pinyin never previews on
-	 * hover — its swap looped show/hide forever, so it is click-to-show
-	 * only — and the model aid (tashkeel) never previews either:
-	 * hovering its button must neither show nor remove the vocalized
-	 * text. Fetching happens on click alone — hovering must never
-	 * spend a model call or start furigana's dictionary load (that work
-	 * now runs in a worker, but the rule stands: hover previews, click
-	 * fetches). The swap lock wins over everything: right after a click
-	 * the button under a stationary cursor is new, not hovered.
-	 */
-	function peekAid(msg: ChatMsg, kind?: LocalAid): void {
-		// A live selection menu owns the highlight: hover previews swap
-		// the body HTML, which collapses the selection (and strands the
-		// menu) mid-slide toward Annotate. Previews resume on close.
-		if (annotateMode.selMenu) return;
-		if (aidNoPeek.has(msg.id)) return;
-		// Pinyin previews on click alone, never hover: after its
-		// readings render, the button under a stationary cursor is
-		// a new node, and hover-out/in around the swap looped
-		// show/hide forever. Pinyin hovers stay color-only.
-		if (kind === "pinyin") return;
-		// First hover is color-only: previews start after that kind's
-		// first click (pin), never a sibling kind's.
-		if (kind === undefined || !aidSeen.has(aidSeenKey(msg.id, kind))) return;
-		if (kind === "furigana" && !isFuriganaCached(aidDisplayText(msg.content))) {
-			return;
-		}
-		// Hover is color-only by decision (Sep 2026): readings render
-		// on click (pin) alone, never on hover — so the preview is
-		// never assigned here and aidPeek stays null. The guards above
-		// and every clear site stay as-is (harmless no-ops), documenting
-		// the retired preview path without touching render logic.
-		return;
-	}
-
-	/**
-	 * Hover out: drop the preview and release the swap lock, so the next
-	 * enter counts as a genuine hover.
-	 */
-	function unpeekAid(msg: ChatMsg): void {
-		// Frozen with peek above: clearing mid-menu would swap the body
-		// back and take the highlight with it.
-		if (annotateMode.selMenu) return;
-		if (aidPeek?.id === msg.id) aidPeek = null;
-		aidNoPeek.delete(msg.id);
-	}
-
-	/** Track a message's local-aid load without notifying on no-ops. */
-	function setAidBusy(id: ChatMsgId, loading: boolean): void {
-		if (loading) {
-			if (!aidBusy.has(id)) aidBusy.add(id);
-		} else if (aidBusy.has(id)) {
-			aidBusy.delete(id);
-		}
-	}
-
-	/** Click on a local-aid button: pin its kind (others stay as pinned). */
-	function pinLocalAid(msg: ChatMsg, kind: LocalAid): void {
-		const kinds = pinnedKinds(msg.id);
-		if (!kinds.includes(kind)) aidKindPin.set(msg.id, [...kinds, kind]);
-		aidPin.add(msg.id);
-		// A model run still in flight must not steal the pin back when
-		// it lands: the local click is the latest intent.
-		pendingPin.delete(msg.id);
-		if (aidPeek?.id === msg.id) aidPeek = null;
-		aidNoPeek.add(msg.id);
-		aidSeen.add(aidSeenKey(msg.id, kind));
-	}
-
-	/** Per-kind "show original": unpin one kind, keep the other pinned
-	(and a pinned model aid showing). */
-	function unpinLocalAid(msg: ChatMsg, kind: LocalAid): void {
-		const kinds = pinnedKinds(msg.id).filter((pinned) => pinned !== kind);
-		if (kinds.length === 0) {
-			aidKindPin.delete(msg.id);
-			if (!aidModelPin.has(msg.id)) aidPin.delete(msg.id);
-		} else aidKindPin.set(msg.id, kinds);
-		if (aidPeek?.id === msg.id) aidPeek = null;
-		aidNoPeek.add(msg.id);
 	}
 
 	/**
@@ -3639,108 +3494,15 @@
 		}
 	}
 
-	/**
-	 * Pointer leaves the whole message: drop the hover index, any stale
-	 * aid preview for it, and focus inside it. The aid swap remounts the
-	 * body, which can move the actions row out from under a stationary
-	 * cursor — then row-level mouseleave never fires, and without this
-	 * the row stuck visible on :focus-within with a stale preview.
-	 */
-	function onArticleLeave(event: MouseEvent, msg: ChatMsg, i: number): void {
+	// Pinning a reading can move the row out from under the pointer.
+	// Release button focus even when the row itself gets no mouseleave.
+	function onArticleLeave(event: MouseEvent, i: number): void {
 		if (hoveredIdx === i) {
 			hoveredIdx = -1;
 			selectionEvents.changedHover();
 		}
-		if (aidPeek?.id === msg.id) aidPeek = null;
-		// The pointer genuinely left: release the swap lock with it.
-		aidNoPeek.delete(msg.id);
 		annotateMode.hoverBadgeId = null;
 		releaseRowFocus(event);
-	}
-
-	/** Model "show original": drop the vocalized text, keep any pinned
-	local kinds up on their own lines. */
-	function unpinModelAid(msg: ChatMsg): void {
-		aidModelPin.delete(msg.id);
-		if (pinnedKinds(msg.id).length === 0) aidPin.delete(msg.id);
-		if (aidPeek?.id === msg.id) aidPeek = null;
-		aidNoPeek.add(msg.id);
-	}
-
-	/**
-	 * Aid load failed (furigana worker or dictionary): only the furigana
-	 * conversion reports failure (pinyin renders synchronously), so drop
-	 * just that kind — a pinned pinyin stays up. The last kind out
-	 * releases the pin, falling back to the aid name instead of a "show
-	 * original" with nothing applied. Only an explicit pin earns a toast.
-	 */
-	function aidFailed(id: ChatMsgId, reason?: string): void {
-		const kinds = pinnedKinds(id);
-		const had = kinds.includes("furigana");
-		const kept = kinds.filter((kind) => kind !== "furigana");
-		if (kept.length === 0) {
-			aidKindPin.delete(id);
-			if (!aidModelPin.has(id)) aidPin.delete(id);
-		} else aidKindPin.set(id, kept);
-		if (aidPeek?.id === id) aidPeek = null;
-		if (had) flashErrorToast(aidFailureToast(reason));
-	}
-
-	async function runModelAidFor(
-		msg: ChatMsg,
-		aidId: string,
-		pin: boolean
-	): Promise<void> {
-		if (vocalized[msg.id] !== undefined) {
-			if (pin) {
-				aidPin.add(msg.id);
-				// Compose, never replace: pinned local kinds stay up
-				// on their own lines.
-				aidModelPin.add(msg.id);
-				if (aidPeek?.id === msg.id) aidPeek = null;
-				aidNoPeek.add(msg.id);
-			}
-			return;
-		}
-		if (vocalizing.has(msg.id)) {
-			if (pin) pendingPin.add(msg.id);
-			return;
-		}
-		const provider = await providerKeys.resolveActive();
-		if (!provider) {
-			flashMissingKey();
-			return;
-		}
-		clearNotice(notices, "banner");
-		vocalizing.add(msg.id);
-		try {
-			// Multilingual messages vocalize Arabic lines only: the rest
-			// never crosses to the model (faster, cheaper), and the
-			// result splices back so other scripts stay byte-identical.
-			// A shape mismatch falls back to the whole-text replace.
-			const full = aidDisplayText(msg.content);
-			const targets = aidTargetLines(full);
-			const { input, partial } = selectAidInput(full, targets);
-			const text = await runModelAid(provider, aidId, input);
-			const spliced = partial ? spliceAidResult(full, targets, text) : null;
-			vocalized = { ...vocalized, [msg.id]: spliced ?? text };
-			const wantPin = pin || pendingPin.has(msg.id);
-			pendingPin.delete(msg.id);
-			// Compose, never replace: a local pin placed mid-flight (or
-			// before) keeps its kinds; the run still caches either way.
-			if (wantPin) {
-				aidPin.add(msg.id);
-				aidModelPin.add(msg.id);
-				if (aidPeek?.id === msg.id) aidPeek = null;
-				aidNoPeek.add(msg.id);
-			}
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			showNotice(notices, "banner", message);
-			if (androidUI) flashErrorToast(message);
-		} finally {
-			vocalizing.delete(msg.id);
-		}
 	}
 
 	/** Paste-fold toggle: replace the message (never mutate in place). */
@@ -5738,22 +5500,10 @@
 		if (msgAction === "pin-pinyin" || msgAction === "pin-furigana") {
 			const idx = centerMessageIndex();
 			const target = idx >= 0 ? viewChat.messages[idx] : undefined;
-			const want: LocalAid = msgAction === "pin-pinyin" ? "pinyin" : "furigana";
-			const toggle = target
-				? toggleSingleAid(
-						offeredLocalAids(aidDisplayText(target.content), activeReplyCode),
-						pinnedKinds(target.id),
-						want
-					)
-				: null;
-			if (target && toggle !== null) {
-				consumeEvent(event);
-				if (toggle === "unpin") unpinLocalAid(target, want);
-				else pinLocalAid(target, want);
-
-				return true;
-			}
-			return false;
+			const kind = msgAction === "pin-pinyin" ? "pinyin" : "furigana";
+			if (!target || !aids.toggle(target, kind, activeReplyCode)) return false;
+			consumeEvent(event);
+			return true;
 		}
 		if (msgAction === "exit-fullscreen") {
 			consumeEvent(event);
@@ -6561,6 +6311,7 @@
 			promptGlide = null;
 			stopKeyboardViewport();
 			pointerSelection.destroy();
+			aids.destroy();
 			noteEditor.close();
 			quoteNavigation.destroy();
 
@@ -6763,12 +6514,8 @@
 			{selectedIdx}
 			{speakingId}
 			{speakingSelection}
-			{aidBusy}
-			{vocalizing}
-			{aidPin}
-			{aidModelPin}
+			{aids}
 			{foldedIds}
-			{aidPeek}
 			{shownActionsId}
 			{editingMsgId}
 			ocrBusyId={images.busyId}
@@ -6899,9 +6646,6 @@
 				sentTagModels,
 				marksFor,
 				repeatsFor,
-				aidedTextFor,
-				localAidsOverrideFor,
-				pinnedKinds,
 				messageSpeaking,
 				messageSpeakable,
 				speakTitle,
@@ -6924,20 +6668,12 @@
 				attachAction: sentTagAction,
 				toast: flashToast,
 				togglePasteFold,
-				setAidBusy,
-				aidFailed,
 				copyText,
 				branchHere,
 				dropMessage,
 				stopVoice,
 				speakReply,
 				newsSetLevel,
-				unpinModelAid,
-				runModelAidFor,
-				unpinLocalAid,
-				pinLocalAid,
-				peekAid,
-				unpeekAid,
 				commitMessageEdit,
 				editMessage,
 				rerunFrom,

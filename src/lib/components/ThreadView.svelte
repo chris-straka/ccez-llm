@@ -1,10 +1,7 @@
-<!-- Thread column: the scrollable message list. The page owns chat
-state, focus, speech, aids, refs, popovers, and every behavior behind
-the rows; this component owns the per-row derivations, the MessageArticle
-wiring, the empty hero, and the sending indicator (Svelte scoping binds
-the CSS to this markup). Row actions arrive as page callbacks and are
-bound to (msg, i) here, exactly like the paged actions object was. -->
+<!-- Bind thread-level commands to each message and its position.
+Keep message IDs stable across inserts, edits and streamed replacements. -->
 <script lang="ts">
+	import type { MessageAids } from "$lib/message-aids.svelte";
 	import type { NewsModeActions } from "$lib/news-mode.svelte";
 	import { ui } from "$lib/ui.svelte";
 	import type { ChatMsg, ChatMsgId } from "$lib/chat";
@@ -49,17 +46,14 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		releaseScroll: () => void;
 		hoverRow: (index: number) => void;
 		sentTagModels: (msg: ChatMsg, base: string) => AttachTagModel[];
-		marksFor: (messageId: ChatMsgId) => AnnotationMark[];
+		marksFor: (messageId: ChatMsgId, modelPinned: boolean) => AnnotationMark[];
 		repeatsFor: (messageId: ChatMsgId) => RepeatInk[];
-		aidedTextFor: (msg: ChatMsg) => string | null;
-		localAidsOverrideFor: (msg: ChatMsg) => LocalAid[];
-		pinnedKinds: (id: string) => LocalAid[];
 		messageSpeaking: (msg: ChatMsg) => boolean;
 		messageSpeakable: (msg: ChatMsg) => boolean;
 		speakTitle: (msg: ChatMsg) => string;
 		toggleFold: (id: ChatMsgId) => void;
 		toggleMessageActions: (id: ChatMsgId, event: MouseEvent) => void;
-		articleLeave: (event: MouseEvent, msg: ChatMsg, index: number) => void;
+		articleLeave: (event: MouseEvent, index: number) => void;
 		editAction: (node: HTMLElement) => { destroy(): void };
 		toggleSentTag: (msg: ChatMsg, attId: string) => void;
 		copyAttachment: (att: Attachment) => void;
@@ -78,8 +72,6 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		attachAction: (action: SentTagAction, id: string) => void;
 		toast: (message: string) => void;
 		togglePasteFold: (msg: ChatMsg, index: number) => void;
-		setAidBusy: (id: ChatMsgId, loading: boolean) => void;
-		aidFailed: (id: ChatMsgId, reason?: string) => void;
 		copyText: (content: string, role: string) => void;
 		branchHere: (index: number) => void;
 		dropMessage: (index: number) => void;
@@ -87,12 +79,6 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		speakReply: (msg: ChatMsg) => void;
 		/** News opener tag: re-run the session at another level. */
 		newsSetLevel: (level: CefrLevel, msg: ChatMsg) => void;
-		unpinModelAid: (msg: ChatMsg) => void;
-		runModelAidFor: (msg: ChatMsg, aidId: string, pin: boolean) => void;
-		unpinLocalAid: (msg: ChatMsg, kind: LocalAid) => void;
-		pinLocalAid: (msg: ChatMsg, kind: LocalAid) => void;
-		peekAid: (msg: ChatMsg, kind?: LocalAid) => void;
-		unpeekAid: (msg: ChatMsg) => void;
 		commitMessageEdit: () => boolean;
 		editMessage: (index: number) => void;
 		rerunFrom: (index: number) => void;
@@ -108,12 +94,8 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		selectedIdx: number;
 		speakingId: string | null;
 		speakingSelection: string | null;
-		aidBusy: Set<string>;
-		vocalizing: Set<string>;
-		aidPin: Set<string>;
-		aidModelPin: Set<string>;
+		aids: MessageAids;
 		foldedIds: Set<string>;
-		aidPeek: { id: string; kind?: LocalAid } | null;
 		shownActionsId: ChatMsgId | null;
 		editingMsgId: ChatMsgId | null;
 		ocrBusyId: string | null;
@@ -214,12 +196,8 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 		selectedIdx,
 		speakingId,
 		speakingSelection,
-		aidBusy,
-		vocalizing,
-		aidPin,
-		aidModelPin,
+		aids,
 		foldedIds,
-		aidPeek,
 		shownActionsId,
 		editingMsgId,
 		ocrBusyId,
@@ -406,6 +384,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 			sentRefs ? sentRefs.text : msg.content,
 			activeReplyCode
 		)}
+		{@const modelText = aids.modelText(msg)}
 		{@const streamingThis =
 			sending && msg.role === "assistant" && i === messages.length - 1}
 		{@const tagBase =
@@ -501,7 +480,6 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 				folded={isFolded}
 				speakingNow={speakingId === msg.id}
 				speakingSel={speakingSelection === msg.id}
-				aidLoading={aidBusy.has(msg.id) || vocalizing.has(msg.id)}
 				actionsOpen={shownActionsId === msg.id}
 				editing={editingMsgId === msg.id}
 				{sentRefs}
@@ -524,18 +502,17 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 				foldPreview={refsOnly && sentRefs
 					? sentRefs.refs.map((r) => `"${r.quote}"`).join(" ")
 					: null}
-				marks={actions.marksFor(msg.id)}
+				marks={actions.marksFor(msg.id, modelText !== null)}
 				repeats={actions.repeatsFor(msg.id)}
 				{washId}
 				{expandedTags}
-				textOverride={actions.aidedTextFor(msg)}
+				textOverride={modelText}
 				contentOverride={sentRefs
 					? refsOnly && !isFolded
 						? REFS_ONLY_BODY
 						: sentRefs.text
 					: null}
 				{correction}
-				aidPreview={aidPeek?.id === msg.id && !aidPin.has(msg.id)}
 				{previewing}
 				news={newsTag && !previewing
 					? {
@@ -543,7 +520,6 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 							setLevel: (level: CefrLevel) => actions.newsSetLevel(level, msg)
 						}
 					: null}
-				aidKinds={actions.localAidsOverrideFor(msg)}
 				{aidPreferred}
 				{foldTitle}
 				{deleteTitle}
@@ -551,11 +527,10 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 				speakable={actions.messageSpeakable(msg)}
 				speakLabel={actions.speakTitle(msg)}
 				{aidId}
-				aidModelPinned={aidModelPin.has(msg.id)}
-				aidVocalizing={vocalizing.has(msg.id)}
+				aidVocalizing={aids.vocalizing(msg.id)}
 				{localKinds}
-				pinnedKinds={actions.pinnedKinds(msg.id)}
-				aidBusy={aidBusy.has(msg.id)}
+				pinnedKinds={aids.activeKinds(msg.id, localKinds)}
+				aidBusy={aids.loading(msg.id)}
 				actions={{
 					articleClick: (event: MouseEvent) => {
 						if (
@@ -567,8 +542,7 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 						actions.toggleMessageActions(msg.id, event);
 					},
 					articleEnter: () => actions.hoverRow(i),
-					articleLeave: (event: MouseEvent) =>
-						actions.articleLeave(event, msg, i),
+					articleLeave: (event: MouseEvent) => actions.articleLeave(event, i),
 					editAction: (node: HTMLElement) => actions.editAction(node),
 					tags: {
 						toggle: (id: string) => actions.toggleSentTag(msg, id),
@@ -597,9 +571,8 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 					foldToggle: (index: number) => actions.togglePasteFold(msg, index),
 					unfold: () => actions.toggleFold(msg.id),
 					aidLoadingChange: (loading: boolean) =>
-						actions.setAidBusy(msg.id, loading),
-					aidError: (_id: ChatMsgId, reason?: string) =>
-						actions.aidFailed(msg.id, reason),
+						aids.setLoading(msg.id, loading),
+					aidError: aids.failed,
 					ma: {
 						toggleFold: () => actions.toggleFold(msg.id),
 						copy: () => actions.copyText(msg.content, msg.role),
@@ -607,13 +580,11 @@ bound to (msg, i) here, exactly like the paged actions object was. -->
 						drop: () => actions.dropMessage(i),
 						stopVoice: () => actions.stopVoice(),
 						speak: () => void actions.speakReply(msg),
-						unpinModelAid: () => actions.unpinModelAid(msg),
-						runModelAid: (modelId: string) =>
-							void actions.runModelAidFor(msg, modelId, true),
-						unpinLocalAid: (kind: LocalAid) => actions.unpinLocalAid(msg, kind),
-						pinLocalAid: (kind: LocalAid) => actions.pinLocalAid(msg, kind),
-						peekAid: (kind: LocalAid) => actions.peekAid(msg, kind),
-						unpeekAid: () => actions.unpeekAid(msg),
+						unpinModelAid: () => aids.unpinModel(msg.id),
+						runModelAid: (modelId: string) => void aids.pinModel(msg, modelId),
+						unpinLocalAid: (kind: LocalAid) => aids.unpin(msg.id, kind),
+						pinLocalAid: (kind: LocalAid) => aids.pin(msg.id, kind),
+
 						commitEdit: () => void actions.commitMessageEdit(),
 						edit: () => void actions.editMessage(i),
 						rerun: () => actions.rerunFrom(i),
