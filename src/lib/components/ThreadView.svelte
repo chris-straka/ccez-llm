@@ -1,6 +1,7 @@
 <!-- Bind thread-level commands to each message and its position.
 Keep message IDs stable across inserts, edits and streamed replacements. -->
 <script lang="ts">
+	import type { ActionRow } from "$lib/action-row.svelte";
 	import type { MessageAids } from "$lib/message-aids.svelte";
 	import type { NewsModeActions } from "$lib/news-mode.svelte";
 	import { ui } from "$lib/ui.svelte";
@@ -52,7 +53,6 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		messageSpeakable: (msg: ChatMsg) => boolean;
 		speakTitle: (msg: ChatMsg) => string;
 		toggleFold: (id: ChatMsgId) => void;
-		toggleMessageActions: (id: ChatMsgId, event: MouseEvent) => void;
 		articleLeave: (event: MouseEvent, index: number) => void;
 		editAction: (node: HTMLElement) => { destroy(): void };
 		toggleSentTag: (msg: ChatMsg, attId: string) => void;
@@ -84,8 +84,6 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		rerunFrom: (index: number) => void;
 		retryFailed: () => void;
 		releaseRowFocus: (event: MouseEvent) => void;
-		holdActionsOpen: () => void;
-		releaseActionsHold: () => void;
 	}
 
 	interface Props {
@@ -96,7 +94,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		speakingSelection: string | null;
 		aids: MessageAids;
 		foldedIds: Set<string>;
-		shownActionsId: ChatMsgId | null;
+		actionRow: ActionRow;
 		editingMsgId: ChatMsgId | null;
 		ocrBusyId: string | null;
 		android: boolean;
@@ -198,7 +196,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 		speakingSelection,
 		aids,
 		foldedIds,
-		shownActionsId,
+		actionRow,
 		editingMsgId,
 		ocrBusyId,
 		android,
@@ -480,7 +478,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 				folded={isFolded}
 				speakingNow={speakingId === msg.id}
 				speakingSel={speakingSelection === msg.id}
-				actionsOpen={shownActionsId === msg.id}
+				actionsOpen={actionRow.openId === msg.id}
 				editing={editingMsgId === msg.id}
 				{sentRefs}
 				textModels={actions
@@ -539,7 +537,7 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 						)
 							return;
 						if (event.altKey) actions.toggleFold(msg.id);
-						actions.toggleMessageActions(msg.id, event);
+						actionRow.toggle(msg.id, event.target);
 					},
 					articleEnter: () => actions.hoverRow(i),
 					articleLeave: (event: MouseEvent) => actions.articleLeave(event, i),
@@ -591,8 +589,8 @@ Keep message IDs stable across inserts, edits and streamed replacements. -->
 						retry: () => void actions.retryFailed(),
 						releaseRowFocus: (event: MouseEvent) =>
 							actions.releaseRowFocus(event),
-						holdOpen: () => actions.holdActionsOpen(),
-						releaseHold: () => actions.releaseActionsHold()
+						holdOpen: () => actionRow.hold(msg.id),
+						releaseHold: () => actionRow.release(msg.id)
 					}
 				}}
 			/>

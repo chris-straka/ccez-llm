@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createActionRow } from "$lib/action-row.svelte";
 	import { createMessageAids } from "$lib/message-aids.svelte";
 	// The page connects the active chat to its editors, panels and platform services.
 	// See docs/architecture.md for the interaction map and related regression tests.
@@ -362,8 +363,7 @@
 		sendHoldAction,
 		columnBounds,
 		gutterSide,
-		rowWorkRunning,
-		messageActionsTapAllowed
+		rowWorkRunning
 	} from "$lib/chrome";
 	import {
 		setSpeechRate,
@@ -2338,12 +2338,6 @@
 		document.documentElement.dataset.darkStyle = settings.darkStyle;
 	});
 
-	/**
-	 * Hide-messages mode (touch): every body stays hidden until its
-	 * message is tapped — the open one shows text and buttons, then
-	 * closes itself after 3s. Tapping controls never toggles.
-	 */
-	let shownActionsId: ChatMsgId | null = $state(null);
 	const messageTaps = createMessageTaps({
 		get scrollTop() {
 			return scrollBox?.scrollTop ?? 0;
@@ -2363,6 +2357,32 @@
 		},
 		annotate: () => annotateMode.annotateTappedWord()
 	});
+	const actionRow = createActionRow({
+		get android() {
+			return androidUI;
+		},
+		get settings() {
+			return settings;
+		},
+		folded: (id) => foldedIds.has(id),
+		unfold: toggleFold,
+		keepOpen: messageTaps.keepsRowOpen,
+		busy: (id) =>
+			rowWorkRunning(
+				id,
+				aids.loading(id) || aids.vocalizing(id),
+				speakingId,
+				speakingSelection
+			),
+		remeasure: () => editor?.remeasure()
+	});
+	// A held press can outlive its article. Cancel its timer and pending
+	// layout work when leaving the chat or unmounting the page.
+	$effect(() => {
+		void chatState.activeChatId;
+		return actionRow.close;
+	});
+
 	/**
 	 * Chat switcher overlay (phones): a two-finger hold on the main
 	 * chat opens it; swipes inside cycle chats, tapping away closes.
@@ -2400,96 +2420,6 @@
 			transitionToChat(wrapped);
 		else stepChat(direction, false);
 		buzzBeat("send");
-	}
-	let shownActionsTimer: ReturnType<typeof setTimeout> | null = null;
-	/** (Re)arm the 3s auto-dismiss for one reveal. */
-	function armActionsTimer(id: ChatMsgId): void {
-		if (shownActionsTimer) clearTimeout(shownActionsTimer);
-		shownActionsTimer = setTimeout(() => {
-			if (shownActionsId !== id) {
-				shownActionsTimer = null;
-				return;
-			}
-			// A loading aid (tashkeel run, furigana conversion) or
-			// running audio owns the row like a held press: closing
-			// now would strand the spinner with no buttons, or the
-			// stop button out of reach mid-utterance. Re-arm and let
-			// a later tick close it after the work lands.
-			if (
-				rowWorkRunning(
-					id,
-					aids.loading(id) || aids.vocalizing(id),
-					speakingId,
-					speakingSelection
-				)
-			) {
-				armActionsTimer(id);
-				return;
-			}
-			shownActionsId = null;
-			shownActionsTimer = null;
-		}, 3000);
-	}
-	/** A press inside an open row owns it: tap-and-hold must not watch
-	its button vanish on the usual timer. Release re-arms it. */
-	function holdActionsOpen(): void {
-		if (shownActionsTimer) clearTimeout(shownActionsTimer);
-		shownActionsTimer = null;
-	}
-	function releaseActionsHold(): void {
-		if (shownActionsId === null) return;
-		armActionsTimer(shownActionsId);
-	}
-	function toggleMessageActions(id: ChatMsgId, event: MouseEvent): void {
-		// Both platforms honor the Messages checkbox (off removes the
-		// row outright); the gate below decides tap toggling.
-		if (
-			!messageActionsTapAllowed(
-				androidUI,
-				settings.showMessageButtons,
-				settings.hideMessages,
-				settings.hideButtons
-			)
-		)
-			return;
-		if (
-			closestFromTarget(
-				event.target,
-				"button, a, input, textarea, select, summary"
-			)
-		)
-			return;
-		// Tapping a folded message unfolds it: its row is hidden, so no
-		// fold button exists to press. Android only — desktop hovers the
-		// row back into view.
-		if (androidUI && foldedIds.has(id)) {
-			shownActionsId = null;
-			toggleFold(id);
-			return;
-		}
-		if (shownActionsTimer) clearTimeout(shownActionsTimer);
-		shownActionsTimer = null;
-		if (shownActionsId === id) {
-			if (messageTaps.keepsRowOpen(id)) {
-				armActionsTimer(id);
-				return;
-			}
-			shownActionsId = null;
-			return;
-		}
-		shownActionsId = id;
-		// No haptic on a single reveal tap: a reveal is a quiet UI
-		// affordance, not a sent action. Double-tap keeps its own
-		// beat; the send paths keep theirs.
-		// The tap can land mid-frame with keyboard or viewport churn:
-		// settle a re-measure after paint (same settle the send paths
-		// use) so the composer can't strand at zero height, and the
-		// extra paint invalidates a stale tile the fade left behind
-		// on phone GPUs.
-		requestAnimationFrame(() =>
-			requestAnimationFrame(() => editor?.remeasure())
-		);
-		armActionsTimer(id);
 	}
 	/**
 	 * Step through chats with the sidebar closed: +1 goes down (newer,
@@ -6516,7 +6446,7 @@
 			{speakingSelection}
 			{aids}
 			{foldedIds}
-			{shownActionsId}
+			{actionRow}
 			{editingMsgId}
 			ocrBusyId={images.busyId}
 			android={androidUI}
@@ -6650,7 +6580,6 @@
 				messageSpeakable,
 				speakTitle,
 				toggleFold,
-				toggleMessageActions,
 				articleLeave: onArticleLeave,
 				editAction: inlineEditor.mount,
 				toggleSentTag,
@@ -6678,9 +6607,7 @@
 				editMessage,
 				rerunFrom,
 				retryFailed,
-				releaseRowFocus,
-				holdActionsOpen,
-				releaseActionsHold
+				releaseRowFocus
 			}}
 		/>
 
