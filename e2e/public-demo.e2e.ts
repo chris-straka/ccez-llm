@@ -160,6 +160,44 @@ test("switching during a stream keeps each draft and answer in its own chat", as
 	await expect(message).toHaveValue("");
 });
 
+test("keyboard users can hear the reply once and keep focus at narrow widths", async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.setViewportSize({ width: 320, height: 650 });
+	await page.goto("/demo");
+	const input = page.getByRole("textbox", { name: "Message" });
+	await input.fill("coffee");
+	await page.keyboard.press("Tab");
+	const send = page.getByRole("button", { name: "Send", exact: true });
+	await expect(send).toBeFocused();
+	await expect(send).toHaveCSS("outline-style", "solid");
+	const contrast = await send.evaluate((el) => {
+		const rgb = getComputedStyle(el)
+			.color.match(/[0-9.]+/g)!
+			.map(Number);
+		const colors = getComputedStyle(el).color.startsWith("color(")
+			? rgb
+			: rgb.map((channel) => channel / 255);
+		const [r, g, b] = colors.map((channel) =>
+			channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+		);
+		return 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
+	});
+	expect(contrast).toBeGreaterThanOrEqual(4.5);
+	await page.keyboard.press("Enter");
+	await expect(page.getByRole("status")).toContainText("voudrais");
+	await expect(input).toBeFocused();
+	await expect(
+		page.getByRole("region", { name: "Café conversation" })
+	).toHaveAttribute("aria-busy", "false");
+	expect(
+		await page
+			.locator(".demo")
+			.evaluate((el) => el.scrollWidth <= el.clientWidth)
+	).toBe(true);
+});
+
 test("the demo still works when tab storage is unavailable", async ({
 	page
 }) => {

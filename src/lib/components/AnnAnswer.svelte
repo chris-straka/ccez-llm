@@ -1158,7 +1158,7 @@ independently, so the public demo can offer a session-only word list. -->
 		font-size: 0.78em;
 		line-height: 1.25;
 		text-align: center;
-		color: color-mix(in srgb, var(--hue) 60%, var(--muted));
+		color: color-mix(in srgb, var(--hue) 45%, var(--ink));
 	}
 	.wc-part.k-core .wc-label {
 		color: var(--muted);

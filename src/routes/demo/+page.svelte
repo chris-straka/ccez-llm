@@ -26,8 +26,12 @@
 		button: HTMLButtonElement;
 		rect: AnchorRect;
 	} | null>(null);
+	// Announce only completed replies. Token-by-token live updates also
+	// read every new word-card control aloud.
+	let announcement = $state("");
 	let thread: HTMLElement;
 	let title: HTMLHeadingElement;
+	let composer: HTMLInputElement;
 
 	async function openWord(
 		word: string,
@@ -68,6 +72,9 @@
 	function switchChat(id: ChatId) {
 		active = null;
 		selectChat(demo.state, id);
+		announcement = isSending(demo.state, id)
+			? lesson.name + " is replying."
+			: lesson.title;
 		title.scrollIntoView({ block: "nearest" });
 	}
 
@@ -76,15 +83,19 @@
 		if (busy || !question) return;
 		active = null;
 		const origin = chat.id;
+		announcement = lesson.name + " is replying.";
 		if (!suggestion) setDraft(session, "");
 		const reply = askDemo(demo, question);
 		await tick();
 		if (chat.id === origin) {
 			const latest = thread.lastElementChild as HTMLElement;
 			if (suggestion) latest.focus({ preventScroll: true });
+			else composer.focus({ preventScroll: true });
 			latest.scrollIntoView({ block: "nearest" });
 		}
 		await reply;
+		if (chat.id === origin && chat.messages.at(-1)?.role === "assistant")
+			announcement = chat.messages.at(-1)?.content ?? "";
 	}
 
 	function reset() {
@@ -92,6 +103,7 @@
 		stopDemo(demo.state);
 		for (const item of demo.sessions) setDraft(item, "");
 		demo = createDemo();
+		announcement = "";
 		title.focus();
 	}
 </script>
@@ -151,9 +163,12 @@
 			note.
 		</p>
 
+		<div class="screen-reader-only" role="status" aria-atomic="true">
+			{announcement}
+		</div>
+
 		<section
 			aria-label="{lesson.name} conversation"
-			aria-live="polite"
 			aria-busy={busy}
 			bind:this={thread}
 		>
@@ -215,6 +230,7 @@
 		>
 			<input
 				aria-label="Message"
+				bind:this={composer}
 				aria-describedby="draft-hint"
 				placeholder={lesson.hint}
 				autocomplete="off"
@@ -343,9 +359,12 @@
 		line-height: 1.15;
 		font-weight: 650;
 	}
-	h1:focus,
-	article:focus {
-		outline: none;
+	.demo :is(a, button, input, article, h1):focus-visible {
+		outline: 2px solid var(--focus);
+		outline-offset: 3px;
+	}
+	.demo :is(a, button, input, article) {
+		scroll-margin-block-start: 5rem;
 	}
 	section {
 		margin: 2rem 0;
@@ -418,6 +437,7 @@
 		gap: 0.6rem;
 	}
 	.switcher {
+		flex-wrap: wrap;
 		position: sticky;
 		top: 0;
 		background: var(--bg);
@@ -427,6 +447,7 @@
 		gap: 0.5rem;
 	}
 	.switcher div {
+		flex-wrap: wrap;
 		background: var(--bg-wash);
 		border-radius: 1.5rem;
 		padding: 0.2rem;
@@ -474,13 +495,27 @@
 		padding: 0.35rem 0.5rem;
 	}
 	form button {
-		color: var(--accent);
+		color: color-mix(in srgb, var(--accent) 73%, var(--ink));
 		padding: 0.5rem;
 		font-weight: 600;
 	}
 	button:disabled {
 		opacity: 0.55;
 		cursor: default;
+	}
+	@media (max-width: 23rem) {
+		.switcher {
+			position: static;
+		}
+		form {
+			flex-wrap: wrap;
+		}
+		form input {
+			flex-basis: 8rem;
+		}
+		form button {
+			margin-inline-start: auto;
+		}
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		article {

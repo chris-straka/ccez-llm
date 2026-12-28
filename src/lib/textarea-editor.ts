@@ -101,6 +101,7 @@ export interface PromptEditor {
 }
 
 export interface PromptEditorOptions {
+	ariaLabel?: string;
 	initialDoc?: string;
 	/** After every content-driven resize, synchronously (see promptGlide.ts). */
 	onAutogrow?: () => void;
@@ -163,6 +164,7 @@ export function createTextareaEditor(
 ): PromptEditor {
 	const ta = document.createElement("textarea");
 	ta.className = "ta-input";
+	if (options.ariaLabel) ta.setAttribute("aria-label", options.ariaLabel);
 	ta.rows = 1;
 	// Free on-device precision where supported; null elsewhere (fallback
 	// is the isComposing guard above). Never throws.

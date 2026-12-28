@@ -30,12 +30,19 @@ test("editing a message keeps baked refs and filed annotations", async ({
 		);
 	});
 	await page.goto("/");
+	await expect(
+		page.getByRole("textbox", { name: "Message", exact: true })
+	).toBeVisible();
+	await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 	const article = page.locator("article.user");
 	await article.hover();
 	await article
 		.locator('.actions button[aria-label="Edit this message"]')
 		.click();
-	const inline = page.locator(".msg-edit .ta-input");
+	const inline = page.getByRole("textbox", {
+		name: "Edit message",
+		exact: true
+	});
 	await expect(inline).toHaveValue("wo ist er?");
 	await inline.click();
 	await page.keyboard.press("End");

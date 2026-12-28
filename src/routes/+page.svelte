@@ -4007,6 +4007,7 @@
 
 	function promptOptions(): PromptEditorOptions {
 		return {
+			ariaLabel: ui("Message"),
 			onSubmit,
 			// Phones never send from the keyboard: Enter is a carriage
 			// return there and the send button alone submits. Desktop
@@ -5537,13 +5538,17 @@
 		(the active reply language shows on the send button instead).
 		Double-click zooms. -->
 		<header
-			role="toolbar"
-			aria-label={ui("App")}
-			tabindex="-1"
+			role="presentation"
+			aria-hidden="true"
 			onmousedown={dragWindow}
 			ondblclick={zoomWindow}
 		></header>
 
+		{#if chat.messages.length}
+			<h1 class="screen-reader-only" dir="auto">
+				{chatTitle(chat, ui("New chat"))}
+			</h1>
+		{/if}
 		<!-- In-chat find (Cmd/Ctrl+F): message-level cycling browser-style. -->
 		{#if find.open}
 			<FindBar

@@ -1,3 +1,4 @@
+import { ui } from "./ui.svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { annRefsFor, withAnnotations } from "./annotation-block";
 import { seedAnnotationsFromRefs, type Annotation } from "./annotations";
@@ -96,6 +97,7 @@ export function createInlineEditor(
 		let hopping = false;
 		const mounted = createTextareaEditor(node, {
 			...files.handlers,
+			ariaLabel: ui("Edit message"),
 			initialDoc: current.text,
 			onImagesPasted: (items) => {
 				if (editor === mounted) files.handlers.onImagesPasted(items);

@@ -1090,3 +1090,12 @@ annotation washes. Highlight API only: engines without it show none. */
 	background-color: var(--sel-tint);
 	color: inherit;
 }
+
+.screen-reader-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
