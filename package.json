@@ -1,10 +1,11 @@
 {
 	"name": "ccez-llm",
 	"version": "0.88.2",
-	"description": "macOS desktop chatbot (Tauri + Svelte 5) — BYOK chat with language-learner aids",
+	"description": "Cross-platform chat for language learners with word cards, reading aids and grammar practice.",
 	"type": "module",
 	"scripts": {
 		"dev": "vite dev",
+		"demo": "vite build --mode demo && bun scripts/mock-llm.ts --demo",
 		"build": "vite build",
 		"build:web": "vite build",
 		"preview": "vite preview",

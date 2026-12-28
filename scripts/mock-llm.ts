@@ -3,13 +3,28 @@
 // answer with a fixed reply, so a real chat can be screenshotted without
 // an API key. Loopback only.
 //   bun scripts/mock-llm.ts [port]   (default 8787)
+//   bun run demo                    (web build and scripted word card)
+
+import { demoReply } from "./demo-replies";
 
 const REPLY =
 	"Bonjour ! « Je voudrais un café » is the polite way to order: " +
 	"*voudrais* is the conditional of *vouloir*, softer than *je veux*. " +
 	"Add « s'il vous plaît » and you are set.";
 
-const port = Number(process.argv[2] ?? 8787);
+const demo = process.argv[2] === "--demo";
+const port = demo ? 1422 : Number(process.argv[2] ?? 8787);
+// Only serve files listed in the static build. Keep the demo on its
+// own origin, separate from the dev server's chats and settings.
+const assets = new Map<string, string>();
+if (demo) {
+	for (const file of new Bun.Glob("**/*").scanSync({
+		cwd: "build",
+		onlyFiles: true
+	}))
+		assets.set("/" + file, "build/" + file);
+	assets.set("/", "build/index.html");
+}
 const cors = {
 	"Access-Control-Allow-Origin": "*",
 	"Access-Control-Allow-Headers": "*"
@@ -30,6 +45,11 @@ Bun.serve({
 	port,
 	async fetch(req) {
 		const url = new URL(req.url);
+		const asset = assets.get(url.pathname);
+		if (asset)
+			return new Response(Bun.file(asset), {
+				headers: { "Content-Security-Policy": "connect-src 'self'" }
+			});
 		if (req.method === "OPTIONS")
 			return new Response(null, { status: 204, headers: cors });
 		if (url.pathname.endsWith("/models")) {
@@ -40,7 +60,11 @@ Bun.serve({
 		}
 		if (!url.pathname.endsWith("/chat/completions"))
 			return new Response("not found", { status: 404 });
-		const body = (await req.json()) as { stream?: boolean };
+		const body = (await req.json()) as {
+			stream?: boolean;
+			messages?: { content: unknown }[];
+		};
+		const reply = demo ? demoReply(body.messages ?? [], !!body.stream) : REPLY;
 		console.log("chat request");
 		if (!body.stream) {
 			return Response.json(
@@ -51,7 +75,7 @@ Bun.serve({
 					choices: [
 						{
 							index: 0,
-							message: { role: "assistant", content: REPLY },
+							message: { role: "assistant", content: reply },
 							finish_reason: "stop"
 						}
 					],
@@ -60,7 +84,7 @@ Bun.serve({
 				{ headers: cors }
 			);
 		}
-		const words = REPLY.split(" ");
+		const words = reply.split(" ");
 		const stream = new ReadableStream({
 			async start(controller) {
 				const enc = new TextEncoder();
@@ -78,4 +102,8 @@ Bun.serve({
 		});
 	}
 });
-console.log(`mock LLM on http://127.0.0.1:${port}/v1`);
+console.log(
+	demo
+		? `Ccez LLM demo at http://127.0.0.1:${port}/\nAsk “How do I order a coffee politely in French?” then select “voudrais” and press A.`
+		: `mock LLM on http://127.0.0.1:${port}/v1`
+);
