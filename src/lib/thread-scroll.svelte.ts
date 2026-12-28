@@ -20,8 +20,8 @@ import {
 
 /**
  * One viewport is shared across chats. Keep live scroll state separate
- * * from saved positions so a hover preview cannot overwrite the reader's
- * * location. The route supplies the current DOM element and chat ids.
+ * from saved positions so a hover preview cannot overwrite the reader's
+ * location. The route supplies the current DOM element and chat ids.
  */
 export function createThreadScroll(env: {
 	readonly box: HTMLElement | undefined;

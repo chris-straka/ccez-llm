@@ -1,8 +1,10 @@
 import { wordBoundsAt } from "./reading";
 
-/** Resolve words in rendered prose. Hover uses the browser caret alone.
+/**
+ * Resolve words in rendered prose. Hover uses the browser caret alone.
  * A direct press also checks the glyphs at that point, since WebKit can
- * put the caret in a neighboring word or in the pronunciation above it. */
+ * put the caret in a neighboring word or in the pronunciation above it.
+ */
 export function hoverWordRange(point: { x: number; y: number }): {
 	word: string;
 	node: Text;
@@ -84,19 +86,15 @@ function baseCharAtPoint(
 	}
 	return null;
 }
-/** CJK scripts whose double-click (and caret) boundaries round
-engine-dependently: a click on 塔 can resolve the neighbor や. */
+
+/** Caret boundaries can fall on the character beside the click. */
 const CJK_WORD_RE =
 	/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
-/** True when the live message selection's on-screen span covers
-the point (same pad as rangeContainsPoint below): a right-click
-with a highlight reads the highlight only when the click lands
-inside it. WebKit word-selects on right-mousedown with its own
-breaker (ルーブル beside a 館 click); Chromium leaves no
-selection at all — so a highlight the click missed is the
-engine's neighbor pick, never the user's, and the word under
-the cursor wins instead. */
+/**
+ * Use a highlight only when the press lands on it. WebKit can select
+ * a neighboring word on right-click, so a selection alone is ambiguous.
+ */
 export function selectionHitsPoint(x: number, y: number): boolean {
 	try {
 		const live = window.getSelection();

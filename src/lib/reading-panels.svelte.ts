@@ -68,10 +68,12 @@ export function createReadingPanels(deps: {
 		at: number;
 		html: string;
 	} | null>(null);
-	/** One furigana panel: a single back-to-back kanji group's
-readings, anchored to that group's screen rect. `plain` is the
-lone single-run highlight: with nothing to disambiguate it
-renders in ink with no document tint. */
+	/**
+	 * One furigana panel: a single back-to-back kanji group's
+	 * readings, anchored to that group's screen rect. `plain` is the
+	 * lone single-run highlight: with nothing to disambiguate it
+	 * renders in ink with no document tint.
+	 */
 	interface FuriganaPanel {
 		x: number;
 		y: number;
@@ -82,21 +84,18 @@ renders in ink with no document tint. */
 		at: number;
 		runs: GroupedRun[];
 		plain: boolean;
-		/** Resolved slice offsets (sentence offsets plus the quote
-	shift) for scroll re-anchoring: the group re-measures
-	against the live selection instead of its open-frame rect. */
+		/**
+		 * Resolved slice offsets (sentence offsets plus the quote
+		 * shift) for scroll re-anchoring: the group re-measures
+		 * against the live selection instead of its open-frame rect.
+		 */
 		span: { start: number; end: number } | null;
 	}
 	let selFurigana = $state<FuriganaPanel[] | null>(null);
-	/** Pinned panels belong to an open pill/answer, not the live
-highlight: creating/answering steals focus (collapsing the
-document selection), so the watcher must not dismiss them on
-empty — only on a mismatched new highlight, or explicitly on
-submit/cancel/close (dismissSelPanels resets this). */
+	/** A pinned note survives focus loss until it closes or the user selects a different quote. */
 	let panelsPinned = $state(false);
-	/** Drop every selection overlay at once: the flat panel, the
-furigana panels, and the document tint. Every dismiss site below
-uses this — a bare selPinyin clear would strand tinted kanji. */
+
+	/** Remove the tint with the panel so no colored characters remain. */
 	function dismissSelPanels(): void {
 		panelsPinned = false;
 		selPinyin = null;
@@ -446,11 +445,7 @@ uses this — a bare selPinyin clear would strand tinted kanji. */
 		if (pin) panelsPinned = false;
 		return null;
 	}
-	/** Which readings a quote earns (the call readingsForQuote
-makes): ja furigana, zh pinyin, ko romaja or hanja readings, or
-none. The voice follows this too, so the panel and the reading
-never disagree (a pinyin panel over a Korean-script answer used to
-read Korean; hanja in Korean text now show Korean instead). */
+	/** The panel and its spoken reading use the same language decision. */
 	function readingsLangFor(quoted: ReadingContext): QuoteReadingLang | null {
 		const probe =
 			sentenceForQuote(quoted.context, quoted.quote) ?? quoted.context;

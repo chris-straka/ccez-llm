@@ -112,6 +112,29 @@ check card persistence, Japanese readings, and right-to-left Arabic text.
 [Grammar practice](design/grammar-practice.md) uses a separate record
 of what the learner looked up and demonstrated.
 
+## Where chat interactions live
+
+The [chat page](../src/routes/+page.svelte) connects the visible thread,
+composer, and overlays. Each stateful controller belongs to one page
+instance. Getters let an event handler read the current chat or DOM
+element even after the user switches threads.
+
+A useful case to trace is opening a note on the second occurrence of a
+Japanese word. The editor takes focus, the browser can drop its selection,
+and the reading may still be loading. The reading controller keeps the
+message ID and occurrence for a pinned note. When the reading arrives,
+it can find the same text again. A temporary selection that has moved
+on discards the late result.
+
+| Interaction                          | Where to start                                                                                                                                                                                                 | Regression test                                                          |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Select text                          | [Pointer lookup](../src/lib/word-at-point.ts), [multi-tap selection](../src/lib/tap-selection.ts) and [drag boundaries](../src/lib/message-drag.ts) resolve the range. The page preserves browser event order. | [Dragging across messages](../src/lib/message-drag.test.ts)              |
+| Display pronunciation                | [Reading panels](../src/lib/reading-panels.svelte.ts) own the pending reading and text tint. [Layout](../src/lib/reading-panel-layout.ts) locates each word in the rendered message.                           | [Repeated words and delayed readings](../src/lib/reading-panels.test.ts) |
+| Show or hide the composer            | [Prompt visibility](../src/lib/prompt-visibility.svelte.ts) tracks activity and focus. [Composer layout](../src/lib/composer-layout.ts) reserves space for the draft.                                          | [Focus and idle timers](../src/lib/prompt-visibility.test.ts)            |
+| Keep the composer above the keyboard | [Keyboard viewport](../src/lib/keyboard-viewport.ts) measures the visual viewport and applies a height limit when the WebView leaves the layout at full height.                                                | [Keyboard opening and closing](../e2e/keyboard-pin.e2e.ts)               |
+| Keep a reading position              | [Thread scroll](../src/lib/thread-scroll.svelte.ts) restores a saved message offset or follows a reply at the bottom. [Keyboard motion](../src/lib/scroll-motion.ts) handles held keys and taps.               | [Resizing, previews and streaming](../src/lib/thread-scroll.test.ts)     |
+| Jump to a quote                      | [Quote navigation](../src/lib/quote-navigation.ts) checks the space above the composer and starts the highlight once the destination is visible or scrolling settles.                                          | [Overlapping jumps](../src/lib/quote-navigation.test.ts)                 |
+
 ## Storage and network boundaries
 
 | Data                 | Where it goes                                                                                                                                                                                                                                             |

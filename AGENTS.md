@@ -8,13 +8,15 @@ TTS/OCR/dictation, page fetch, Android background turns).
 
 ## Repo map
 
-- `src/routes/+page.svelte` — the app: state, effects, wiring (~16k lines
-  of script; markup lives in components). See "Structural debt".
+- `src/routes/+page.svelte` — the chat route wires together state, effects,
+  and components. See "Structural debt" and the
+  [interaction map](docs/architecture.md#where-chat-interactions-live).
 - `src/lib/components/` — markup + CSS per surface (Composer, ThreadView,
   MessageArticle, NewsPanel, settings panels, …).
-- `src/lib/*.ts` — pure, unit-tested logic, one concern per module.
+- `src/lib/*.ts` — pure logic and separate DOM helpers, one concern per module.
   `src/lib/*.svelte.ts` — domain controllers that own their `$state`
-  (`annotate-mode`, `news-mode`, `annotation-drafts`).
+  (`annotate-mode`, `news-mode`, `annotation-drafts`, `reading-panels`,
+  `prompt-visibility`, `thread-scroll`).
 - `src/lib/providers/` — OpenAI-compatible streaming + tool loop.
 - `src-tauri/src/` — Rust commands. `turn.rs` runs the same turn loop
   natively (Android background turns) and must mirror the TypeScript

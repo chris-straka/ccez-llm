@@ -12,7 +12,7 @@ import {
 
 /**
  * The keyboard dispatcher chooses an action. This module owns motion
- * * and cancels any outstanding frame when another key takes over.
+ * and cancels any outstanding frame when another key takes over.
  */
 export function createScrollMotion(
 	viewport: Pick<ViewportState, "hold" | "holdSeq" | "idleTimer">,

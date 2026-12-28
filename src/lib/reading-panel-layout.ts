@@ -49,12 +49,11 @@ export function panelXY(
 	return { ...placed, x: clampPanelCenterX(placed.x, w, window.innerWidth) };
 }
 
-/** Nudge every readings panel back inside by its true width
-(the placement pass only knows the highlight center): same
-correction the controller runs for the flat panel, mapped by
-order — at settle the nodes ARE the panels in order (the flat
-panel is null while groups are up, and vice versa). A
-mismatch skips instead of shuffling panels. */
+/**
+ * After rendering, use each panel’s measured width to keep it on screen.
+ * The DOM order matches the groups. A count mismatch means the selection
+ * changed before this frame, so discard these measurements.
+ */
 export function correctPanelWidths(
 	current: { x: number; y: number }[],
 	apply: (xs: number[]) => void
