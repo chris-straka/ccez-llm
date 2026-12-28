@@ -1,5 +1,9 @@
 <script lang="ts">
 	import {
+		configureMobileLayout,
+		watchComposerFocus
+	} from "$lib/mobile-layout";
+	import {
 		watchLaunchFiles,
 		watchExternalText,
 		watchKeyboardImages
@@ -344,8 +348,6 @@
 		isAndroidUserAgent,
 		isIOSUserAgent,
 		canWindowDrag,
-		isCoarsePointer,
-		isTouchTablet,
 		currentPlatform,
 		micButtonsShown,
 		altKeyLabel,
@@ -7240,6 +7242,7 @@
 	onMount(() => {
 		const pageEvents = new AbortController();
 		const { signal } = pageEvents;
+		const capture = { capture: true, signal };
 		watchKeyboardImages(signal, (files) => {
 			const at = document.activeElement;
 			if (editingMsgId && at instanceof Element && !at.closest(".prompt"))
@@ -7277,29 +7280,9 @@
 			},
 			{ once: true }
 		);
-		try {
-			// iOS rides the same phone UI (touch composer, no hover,
-			// native voice picker): the name is historical. Touch
-			// tablets join it too: iPads in desktop-mode Safari report
-			// a Macintosh UA, so touch points plus the coarse pointer
-			// and screen size pick them up (see isTouchTablet).
-			androidUI =
-				isAndroidUserAgent(navigator.userAgent) ||
-				isIOSUserAgent(navigator.userAgent) ||
-				isTouchTablet({
-					ua: navigator.userAgent,
-					coarse: isCoarsePointer((q) => window.matchMedia(q)),
-					maxTouchPoints: navigator.maxTouchPoints ?? 0,
-					smallestScreenDim: Math.min(
-						window.screen?.width ?? 0,
-						window.screen?.height ?? 0
-					)
-				});
-			iosUI = isIOSUserAgent(navigator.userAgent);
-		} catch {
-			androidUI = false;
-			iosUI = false;
-		}
+		const layout = configureMobileLayout();
+		androidUI = layout.touch;
+		iosUI = layout.ios;
 		browserHost.mount(signal);
 		void watchDrive(signal, browser);
 		// Phones keep the prompt on screen instead of idle-hiding it:
@@ -7310,37 +7293,6 @@
 			settings.promptIdleSec = PROMPT_IDLE_NEVER;
 			persistSettings();
 			promptVisibility.reveal();
-		}
-		// Phones stay portrait: the native shell pins it in the
-		// manifest (MainActivity screenOrientation); this runtime
-		// attempt covers browser-hosted runs, and rejects harmlessly
-		// where the API needs fullscreen first.
-		try {
-			if (androidUI && typeof screen.orientation?.lock === "function") {
-				void screen.orientation.lock("portrait").catch(() => {});
-			}
-		} catch {
-			// Orientation lock is best-effort outside the native shell.
-		}
-		// Chromium-only viewport key, appended at runtime on Android
-		// alone: a static tag makes WebKit log "not recognized" noise
-		// on every desktop/iOS load, and only the Android WebView
-		// reads it (keyboard resizes the layout viewport there).
-		try {
-			if (isAndroidUserAgent(navigator.userAgent)) {
-				const meta = document.querySelector('meta[name="viewport"]');
-				const content = meta?.getAttribute("content") ?? "";
-				if (meta && !content.includes("interactive-widget")) {
-					// Page zoom off: a pinch only ever steps the text
-					// size (see the pinch tracker), never scales the UI.
-					meta.setAttribute(
-						"content",
-						`${content}, maximum-scale=1, user-scalable=no, interactive-widget=resizes-content`
-					);
-				}
-			}
-		} catch {
-			// Viewport tuning is best-effort; the visualViewport pin covers the rest.
 		}
 		// Shortcuts-modal labels: navigator.platform with User-Agent
 		// Client Hints winning (see currentPlatform). Unknown platforms
@@ -7839,10 +7791,7 @@
 			if (el instanceof HTMLInputElement && el.type === "range")
 				ambientBeat("step", STEP_GAP_MS);
 		};
-		document.addEventListener("click", onPressHaptic, {
-			capture: true,
-			signal
-		});
+		document.addEventListener("click", onPressHaptic, capture);
 		document.addEventListener("input", onStepHaptic, { signal });
 		// Desktop lands in the prompt on launch; phones don't — popping
 		// the keyboard on every cold start is the mobile annoyance.
@@ -8718,43 +8667,6 @@
 				if (destination.pulse) pulseLanded(selectedIdx);
 			}
 		};
-		const onFocusIn = (event: FocusEvent) => {
-			if (closestFromTarget(event.target, ".ta-input")) {
-				focusMode = "edit";
-				// A frame later, like the annotation pill paths: the
-				// pan lands with or just after the focus event.
-				void tick().then(repinThreadBehindPromptFocus);
-			}
-		};
-		/** Thread position stamped on a composer press (the focus pan
-		reads it back). Null outside composer presses. */
-		let promptPressSt: { sx: number; sy: number; st: number } | null = null;
-		/**
-		 * Phones re-pin the thread behind composer focus: the WebView
-		 * pans on textbox focus (same quirk the annotation pill paths
-		 * work around), snapping the thread even though the
-		 * bottom-docked field was already visible — worst mid keyboard
-		 * transition, when the pan targets stale geometry and the
-		 * thread jumps, the keyboard covers, and the native resize
-		 * jumps again. Restore only when the field landed on screen;
-		 * a genuinely hidden field keeps its browser scroll.
-		 */
-		function repinThreadBehindPromptFocus(): void {
-			if (!androidUI || !promptPressSt) return;
-			const { sx, sy, st } = promptPressSt;
-			promptPressSt = null;
-			const field = document.querySelector(".prompt .ta-input");
-			const box = scrollBox;
-			if (!(field instanceof HTMLElement) || !box || !window.visualViewport)
-				return;
-			const r = field.getBoundingClientRect();
-			const vv = window.visualViewport;
-			if (r.top < 0 || r.left < 0 || r.bottom > vv.height || r.right > vv.width)
-				return;
-			if (window.scrollX !== sx || window.scrollY !== sy)
-				window.scrollTo(sx, sy);
-			if (box.scrollTop !== st) box.scrollTop = st;
-		}
 		// Badge press switches the edit box directly (A → B in one
 		// click). Mousedown with preventDefault runs before the open
 		// textarea's blur-save can fire, so the current pop saves and
@@ -9368,54 +9280,21 @@
 		shortcutKeys.watch(signal, browserHost.keydown, onKey);
 		window.addEventListener("keyup", threadScroll.keys.release, { signal });
 		window.addEventListener("blur", onBlur, { signal });
-		window.addEventListener("focusin", onFocusIn, { signal });
-		// Stamp the thread position on every composer press (capture:
-		// the stamp must predate the focus pan). The focusin guard
-		// reads it back a frame after focus lands in the field.
-		const onPromptPress = (event: PointerEvent): void => {
-			if (!androidUI || event.button !== 0) {
-				promptPressSt = null;
-				return;
+		watchComposerFocus(signal, {
+			touch: androidUI,
+			get thread() {
+				return scrollBox;
+			},
+			edit: () => {
+				focusMode = "edit";
 			}
-			const target = event.target instanceof Element ? event.target : null;
-			if (!target?.closest(".prompt")) {
-				promptPressSt = null;
-				return;
-			}
-			promptPressSt = {
-				sx: window.scrollX,
-				sy: window.scrollY,
-				st: scrollBox?.scrollTop ?? 0
-			};
-		};
-		window.addEventListener("pointerdown", onPromptPress, {
-			capture: true,
-			signal
 		});
-		window.addEventListener("mousedown", guardPopupSelection, {
-			capture: true,
-			signal
-		});
-		window.addEventListener("mousedown", dismissReview, {
-			capture: true,
-			signal
-		});
-		window.addEventListener("mousedown", onBadgePress, {
-			capture: true,
-			signal
-		});
-		window.addEventListener("mousedown", preserveMessageHighlight, {
-			capture: true,
-			signal
-		});
-		window.addEventListener("mousedown", snapSelection, {
-			capture: true,
-			signal
-		});
-		window.addEventListener("mousedown", armMessageDrag, {
-			capture: true,
-			signal
-		});
+		window.addEventListener("mousedown", guardPopupSelection, capture);
+		window.addEventListener("mousedown", dismissReview, capture);
+		window.addEventListener("mousedown", onBadgePress, capture);
+		window.addEventListener("mousedown", preserveMessageHighlight, capture);
+		window.addEventListener("mousedown", snapSelection, capture);
+		window.addEventListener("mousedown", armMessageDrag, capture);
 		watchMiddleButton(signal, {
 			messageAt: (index) => chat.messages[index]?.id,
 			fold: toggleFold,
@@ -9454,26 +9333,17 @@
 				}, 120)
 			);
 		};
-		window.addEventListener("scroll", onFadeScroll, { capture: true, signal });
-		window.addEventListener("scroll", readingPanels.track, {
-			capture: true,
-			signal
-		});
+		window.addEventListener("scroll", onFadeScroll, capture);
+		window.addEventListener("scroll", readingPanels.track, capture);
 		window.addEventListener("resize", readingPanels.track, { signal });
-		window.addEventListener("scroll", annotateMode.trackSelMenu, {
-			capture: true,
-			signal
-		});
+		window.addEventListener("scroll", annotateMode.trackSelMenu, capture);
 		window.addEventListener("resize", annotateMode.trackSelMenu, {
 			signal
 		});
 		window.addEventListener("resize", reanchorNote, { signal });
 		window.addEventListener("mouseup", onMouseUp, { signal });
 		window.addEventListener("dblclick", onDoubleClick, { signal });
-		window.addEventListener("contextmenu", onContextMenu, {
-			capture: true,
-			signal
-		});
+		window.addEventListener("contextmenu", onContextMenu, capture);
 		return () => {
 			pageEvents.abort();
 			promptGlide?.detach();
