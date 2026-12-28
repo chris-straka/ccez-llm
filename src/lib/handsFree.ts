@@ -1,7 +1,7 @@
 /**
  * Hands-free conversation loop (learner chats): listen → send →
  * speak the reply → listen, until the button or Esc stops it. Pure
- * state machine over explicit events; the page executes the returned
+ * state machine over explicit events; the session executes the returned
  * effects (dictation, send, TTS) and feeds outcomes back as events.
  * A stopped or failed turn always lands on `idle` with everything
  * halted — the loop never half-runs. Speech and listening never
@@ -25,7 +25,7 @@ export type HandsFreeEffect =
 	"startListening" | "stopListening" | "send" | "readback" | "stopAll";
 
 /**
- * One machine step: the next phase plus the effects the page must
+ * One machine step: the next phase plus the effects the session must
  * run, in order. Stray events (a late reply after a stop, a second
  * toggle echo) resolve to no effects, never a surprise phase.
  */

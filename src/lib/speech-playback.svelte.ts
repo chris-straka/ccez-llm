@@ -51,6 +51,7 @@ interface SpeechOptions {
 	selection?: string;
 	quiet?: boolean;
 	onNaturalEnd?: (() => void) | undefined;
+	onFailure?: (() => void) | undefined;
 }
 
 /** Reader phrases can share an ID, and every quote uses "selection".
@@ -141,6 +142,13 @@ export function createSpeechPlayback(
 		const { voiceEngine, nativeVoiceId } = settings();
 		const useNative = voiceEngine === "native";
 		const quiet = options.quiet ?? false;
+		// A failed hands-free read must leave the speaking phase. The
+		// microphone restarts only after a natural end.
+		function fail() {
+			sequence++;
+			reset();
+			options.onFailure?.();
+		}
 		let fellBack = false;
 		function callbacks(native: boolean): SpeakCallbacks {
 			// Once web fallback starts, the failed native attempt can no longer
@@ -163,7 +171,7 @@ export function createSpeechPlayback(
 							report(
 								`${friendlyNativeError(message)} Falling back to web voices.`
 							);
-						if (!engine.web(text, lang, callbacks(false))) reset();
+						if (!engine.web(text, lang, callbacks(false))) fail();
 						return;
 					}
 					if (!quiet)
@@ -172,7 +180,7 @@ export function createSpeechPlayback(
 								? friendlyNativeError(message)
 								: webSpeechErrorCopy(message, voices().length === 0)
 						);
-					reset();
+					fail();
 				}
 			};
 		}

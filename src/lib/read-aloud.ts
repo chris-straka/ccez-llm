@@ -60,7 +60,8 @@ export function createReadAloud(
 	async function speakReply(
 		msg: ChatMsg,
 		quiet = false,
-		onNaturalEnd?: () => void
+		onNaturalEnd?: () => void,
+		onFailure?: () => void
 	): Promise<boolean> {
 		const text = speechText(msg.content);
 		if (!text) return false;
@@ -83,7 +84,7 @@ export function createReadAloud(
 		const lang = await sentenceLangsFor(stripped, seed, voices, fallback);
 		return (
 			current() &&
-			player.start(msg.id, speakable, lang, { quiet, onNaturalEnd })
+			player.start(msg.id, speakable, lang, { quiet, onNaturalEnd, onFailure })
 		);
 	}
 

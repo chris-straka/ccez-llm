@@ -98,9 +98,11 @@ describe("speech playback", () => {
 
 	it("does not show banners for failed background readback", () => {
 		const { player, native, web, report } = setup("native");
-		player.start("a", "hello", "en-US", { quiet: true });
+		const failed = vi.fn();
+		player.start("a", "hello", "en-US", { quiet: true, onFailure: failed });
 		native[0]!.onError?.("offline");
 		web[0]!.onError?.("no engine");
+		expect(failed).toHaveBeenCalledOnce();
 		expect(report.mock.calls).toEqual([[null]]);
 		expect(player.id).toBeNull();
 	});

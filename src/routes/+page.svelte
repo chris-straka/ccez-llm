@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createHandsFreeSession } from "$lib/hands-free-session.svelte";
+	import { createMicrophone } from "$lib/microphone.svelte";
 	import { sendTurn, replyPractice, type TurnRequest } from "$lib/send-turn";
 	import { createReadAloud } from "$lib/read-aloud";
 	import { createSpeechPlayback } from "$lib/speech-playback.svelte";
@@ -303,11 +305,6 @@
 		saveDraftAnnotations
 	} from "$lib/annotation-drafts-store";
 	import {
-		handsFreeNext,
-		type HandsFreeEvent,
-		type HandsFreePhase
-	} from "$lib/handsFree";
-	import {
 		GAME_LINE_CLOSED_EVENT,
 		GAME_LINE_EVENT,
 		GAME_LINE_FILE_EVENT,
@@ -544,10 +541,8 @@
 		speechAttemptable,
 		appendDictation,
 		dictationInsert,
-		micUnavailableMessage,
 		effectiveSpeechLang,
-		micAvailable,
-		dictateOnce
+		micAvailable
 	} from "$lib/voice";
 	import {
 		prewarmNative,
@@ -557,7 +552,6 @@
 		sentenceLangsFor,
 		currentKeyboardInputSource
 	} from "$lib/nativeTts";
-	import { startNativeDictation } from "$lib/nativeDictate";
 	import {
 		clearStudyBadge,
 		dismissReplyNotificationAsync,
@@ -1769,7 +1763,6 @@
 	const speakingSelection = $derived(playback.selection);
 	const { stop: stopVoice, voices: webVoices } = playback;
 	let canMic = $state(false);
-	let dictating = $state(false);
 	/** Transient top toast (copy confirmations, readings, saved notes).
 	Rendering and tap/copy behavior live in `Toasts.svelte`; the page
 	keeps these flash wrappers for its call sites. */
@@ -1809,7 +1802,6 @@
 		showNotice(notices, "banner", message);
 		if (androidUI) flashErrorToast(message);
 	}
-	let stopDictation: (() => void) | null = null;
 	let openLangMenu: LanguageMenu["id"] | null = $state(null);
 	/** Typeahead inside the open language menu: the landed language
 	and the letters typed so far (reset after a pause). */
@@ -5639,10 +5631,6 @@
 		setVoiceEnabled(!voiceOn());
 	}
 
-	/** Raw speech-recognition errors translated into something actionable. */
-	// Mic errors arrive already translated (friendlyMicError in $lib/voice,
-	// mapped inside dictateOnce) — callers toast the message directly.
-
 	/**
 	 * Speak the word/sentence/paragraph under a window point (the
 	 * Shift+W/S/P chords): the point resolves to a text node, the
@@ -5725,285 +5713,48 @@
 		return ann.messageId ?? `story:${ann.story?.link ?? ""}`;
 	}
 
-	/** Pill-mic dictation into the annotation comment box. */
-	let pillDictating = $state(false);
-	let stopPillDictation: (() => void) | null = null;
-	function stopPillMic(): void {
-		stopPillDictation?.();
-		stopPillDictation = null;
-		pillDictating = false;
+	const microphone = createMicrophone({
+		language: () => latinFallback(settings.voiceLang),
+		dismiss: dismissToast,
+		error: flashErrorToast
+	});
+	const conversation = createHandsFreeSession({
+		get chatId() {
+			return chatState.activeChatId;
+		},
+		get locked() {
+			return providerKeys.locked;
+		},
+		mic: microphone,
+		submit: (text, claim) => {
+			// Dictation appends to anything typed while the mic was listening.
+			editor?.insertText(dictationInsert(text));
+			return submitDraft("send", claim);
+		},
+		abort: stopReply,
+		read: (reply, done, failed) => speakReply(reply, true, done, failed),
+		stopVoice,
+		error: flashErrorToast
+	});
+
+	function stopPillMic() {
+		microphone.stop("note");
 	}
-	/**
-	 * Native-first dictation: the OS recognizer where one exists
-	 * (Android/macOS/Windows shell), web SpeechRecognition otherwise.
-	 * Resolves a stop function, or null when neither path can listen
-	 * (the caller toasts). Native hard errors (denied, busy) surface
-	 * directly and skip the web attempt.
-	 */
-	let micStarting = false;
-	async function dictateNativeFirst(
-		onResult: (transcript: string) => void,
-		onError: (message: string) => void
-	): Promise<(() => void) | null> {
-		micStarting = true;
-		try {
-			const outcome = await startNativeDictation(
-				latinFallback(settings.voiceLang),
-				{
-					onFinal: onResult,
-					onError
-				}
-			);
-			if (outcome.kind === "started") return outcome.stop;
-			if (outcome.kind === "error") {
-				onError(outcome.message);
-				return null;
-			}
-		} catch {
-			// Bridge blew up mid-start; the web path gets its chance below.
-		} finally {
-			micStarting = false;
-		}
-		return dictateOnce(latinFallback(settings.voiceLang), onResult, onError);
-	}
-	/**
-	 * Shared mic-tap engine: start guard, stop-active, native-first
-	 * start, unavailable toast. The composer and the annotation pill
-	 * differ only in where the transcript lands and which cells track
-	 * the run, so both ride this with their own tails in the
-	 * callbacks (a stale stop is always null on entry — every exit
-	 * path clears it — so the optional halt calls stay exact).
-	 */
-	async function runDictationFlow(opts: {
-		startArmed: boolean;
-		stopActive: boolean;
-		haltActive: () => void;
-		beginActive: (stop: () => void) => void;
-		onTranscript: (transcript: string) => void;
-	}): Promise<void> {
-		if (!opts.startArmed) return;
-		if (opts.stopActive) {
-			opts.haltActive();
-			return;
-		}
-		dismissToast();
-		const stop = await dictateNativeFirst(
-			(transcript) => {
-				opts.onTranscript(transcript);
-			},
-			(message) => {
-				flashErrorToast(message);
-				opts.haltActive();
-			}
-		);
-		if (!stop) {
-			flashErrorToast(micUnavailableMessage(tauriBackendAvailable()));
-			return;
-		}
-		opts.beginActive(stop);
-	}
-	async function togglePillMic(): Promise<void> {
-		await runDictationFlow({
-			startArmed: !micStarting,
-			stopActive: stopPillDictation !== null,
-			haltActive: stopPillMic,
-			beginActive: (stop) => {
-				stopPillDictation = stop;
-				pillDictating = true;
-			},
-			onTranscript: (transcript) => {
-				annDraft = appendDictation(annDraft, transcript);
-				stopPillMic();
-			}
+
+	function togglePillMic() {
+		conversation.stop();
+		microphone.toggle("note", (text) => {
+			annDraft = appendDictation(annDraft, text);
 		});
 	}
 
-	async function toggleMic(): Promise<void> {
-		// The mic serves one master: a one-shot tap stops the loop first.
-		if (converse !== "idle") dispatchConverse({ type: "toggle" });
-		await runDictationFlow({
-			startArmed: !micStarting,
-			stopActive: dictating,
-			haltActive: () => {
-				stopDictation?.();
-				stopDictation = null;
-				dictating = false;
-			},
-			beginActive: (stop) => {
-				stopDictation = stop;
-				dictating = true;
-			},
-			onTranscript: (transcript) => {
-				editor?.insertText(dictationInsert(transcript));
-				dictating = false;
-				stopDictation = null;
-			}
+	function toggleMic() {
+		conversation.stop();
+		const origin = chatState.activeChatId;
+		microphone.toggle("composer", (text) => {
+			if (chatState.activeChatId === origin)
+				editor?.insertText(dictationInsert(text));
 		});
-	}
-
-	/**
-	 * Hands-free conversation (learner chats): the machine in
-	 * handsFree.ts owns the phase; this dispatcher runs its effects
-	 * (dictation, send, readback) and feeds outcomes back as events.
-	 * One-shot dictation and converse never overlap: starting one
-	 * stops the other.
-	 */
-	let converse = $state<HandsFreePhase>("idle");
-	/** Pending utterance text for the send effect. */
-	let converseUtterance = "";
-	/** Chat the converse send went to (readback + abort pin). */
-	let converseOriginId: ChatId | null = null;
-	/** True from a converse send until its completion lands: the
-	 * reply belongs to the loop even when the user stopped or
-	 * switched chats mid-stream (no stray normal readback). */
-	let converseOwnedSend = false;
-	let stopConverseListen: (() => void) | null = null;
-
-	function dispatchConverse(event: HandsFreeEvent): void {
-		const step = handsFreeNext(converse, event);
-		converse = step.phase;
-		for (const effect of step.effects) {
-			if (effect === "startListening") void converseListen();
-			else if (effect === "stopListening") converseHaltListen();
-			else if (effect === "send") converseSend();
-			else if (effect === "readback") void converseReadback();
-			else if (effect === "stopAll") converseStopAll();
-		}
-	}
-
-	async function converseListen(): Promise<void> {
-		converseHaltListen();
-		dismissToast();
-		const stop = await dictateNativeFirst(
-			(transcript) => {
-				if (providerKeys.locked) {
-					// The key vanished mid-loop: every turn is doomed
-					// (the composer locks too), so end it.
-					dispatchConverse({ type: "failed" });
-					return;
-				}
-				// Silence re-arms in the machine; a refused send comes
-				// back as sendBlocked from the send effect.
-				converseUtterance = transcript;
-				dispatchConverse({ type: "utterance", text: transcript });
-			},
-			(message) => {
-				flashErrorToast(message);
-				dispatchConverse({ type: "failed" });
-			}
-		);
-		if (!stop) {
-			flashErrorToast(micUnavailableMessage(tauriBackendAvailable()));
-			dispatchConverse({ type: "failed" });
-			return;
-		}
-		// A stop (or a newer listen) may have landed mid-start: only
-		// the live listener keeps its handle.
-		if (converse !== "listening") {
-			stop();
-			return;
-		}
-		stopConverseListen = stop;
-	}
-
-	function converseHaltListen(): void {
-		stopConverseListen?.();
-		stopConverseListen = null;
-	}
-
-	function converseSend(): void {
-		const utterance = converseUtterance;
-		converseUtterance = "";
-		// Append, never replace: the user may have typed while we
-		// listened, and their draft is not ours to wipe.
-		editor?.insertText(dictationInsert(utterance));
-		const action = submitAction({
-			annPopOpen: annPop !== null && !annPopClosing,
-			annEdit: promptAnnEdit !== null,
-			canSubmit:
-				!providerKeys.locked &&
-				!isSending(chatState) &&
-				!nativeTurns.live.has(chatState.activeChatId),
-			sendGuardTripped: Date.now() < sendGuardUntil,
-			kind: "send"
-		});
-		if (action !== "send" || promptAnnEdit !== null || editingMsgId !== null) {
-			// Refused (busy, locked, popup, guard) or rerouted (an
-			// in-prompt note edit / message edit would file through
-			// instead of starting a turn, stranding the loop): the
-			// words stay in the composer and the loop listens again.
-			dispatchConverse({ type: "sendBlocked" });
-			return;
-		}
-		converseOwnedSend = true;
-		converseOriginId = chatState.activeChatId;
-		onSubmit("send");
-	}
-
-	async function converseReadback(): Promise<void> {
-		const origin =
-			(converseOriginId &&
-				chatState.chats.find((c) => c.id === converseOriginId)) ||
-			chat;
-		const last = origin.messages[origin.messages.length - 1];
-		if (!last || last.role !== "assistant" || !last.content.trim()) {
-			dispatchConverse({ type: "failed" });
-			return;
-		}
-		// Quiet (no reader detour): the loop owns the re-listen.
-		const started = await speakReply(last, true, () =>
-			dispatchConverse({ type: "speakDone" })
-		);
-		if (!started) {
-			flashErrorToast("No voice for this language.");
-			dispatchConverse({ type: "failed" });
-		}
-	}
-
-	function converseStopAll(): void {
-		converseHaltListen();
-		stopVoice();
-		// Both engines (a native turn has no abort controller), and the
-		// partial reply stays as it is.
-		if (converseOriginId) void stopReply(converseOriginId);
-		converseUtterance = "";
-	}
-
-	function toggleConverse(): void {
-		if (converse === "idle") {
-			// One-shot dictation yields to the loop (and stays off:
-			// its transcript tail would double-send otherwise).
-			if (dictating) {
-				stopDictation?.();
-				stopDictation = null;
-				dictating = false;
-			}
-		}
-		dispatchConverse({ type: "toggle" });
-	}
-
-	/**
-	 * Converse-owned completions skip the normal readback: while the
-	 * loop runs, the machine reads; after a mid-send stop, nothing
-	 * reads at all. Returns true when this completion belonged to
-	 * the loop (consumed either way).
-	 */
-	function maybeHandsFreeReply(
-		origin: Chat,
-		sent: ChatMsg | undefined
-	): boolean {
-		if (!converseOwnedSend) return false;
-		converseOwnedSend = false;
-		if (converse === "sending") {
-			if (sent?.role === "assistant" && !sent.error && sent.content.trim()) {
-				dispatchConverse({ type: "replyDone" });
-			} else {
-				// Errored/empty reply: end the loop audibly (the
-				// failed effect toasts).
-				dispatchConverse({ type: "failed" });
-			}
-		}
-		return true;
 	}
 
 	/**
@@ -6267,7 +6018,8 @@
 		if (stillHere && threadScroll.stuck)
 			void tick().then(() => threadScroll.maintainPosition());
 		const origin = chatState.chats.find((c) => c.id === originId);
-		if (origin && !maybeHandsFreeReply(origin, sent)) maybeSpeakReply(origin);
+		if (!conversation.complete(originId, sent) && origin)
+			maybeSpeakReply(origin);
 		if (origin && sent?.role === "assistant" && !sent.error)
 			maybeTitleChat(origin);
 		// Native completions skip the frontend ping: Rust pings the
@@ -6282,17 +6034,15 @@
 		);
 	}
 
-	async function doSend() {
+	async function doSend(claim?: () => boolean): Promise<boolean> {
 		// Mobile in-prompt note edit owns the send arrow: file the
 		// comment instead of sending a chat (see commitPromptAnnEdit).
 		if (promptAnnEdit) {
 			commitPromptAnnEdit();
-			return;
+			return false;
 		}
-		// First step lives in sendAction (pinned in submit.test.ts);
-		// the preamble and both continuations stay here as effects.
 		const action = sendAction({ canSubmit, editing: editingMsgId !== null });
-		if (action === "ignore") return;
+		if (action === "ignore") return false;
 		// Typing past the news panel sends a normal turn: the panel
 		// stands down (session launches already cleared it).
 		newsMode.clear();
@@ -6325,6 +6075,7 @@
 					(editor?.getText() ?? "") !== text
 				)
 					return false;
+				if (claim && !claim()) return false;
 				focusMode = "edit";
 				stopVoice();
 				editor?.clear();
@@ -6403,9 +6154,16 @@
 	}
 
 	function onSubmit(kind: SubmitKind) {
-		// Guards live in submitAction (guard order pinned in
-		// submit.test.ts); the always-hide blur and both bodies stay
-		// here as effects.
+		void submitDraft(kind);
+	}
+
+	async function submitDraft(
+		kind: SubmitKind,
+		claim?: () => boolean
+	): Promise<boolean> {
+		// A spoken turn must never commit an open note or message edit.
+		if (claim && (providerKeys.locked || promptAnnEdit || editingMsgId))
+			return false;
 		const action = submitAction({
 			annPopOpen: annPop !== null && !annPopClosing,
 			annEdit: promptAnnEdit !== null,
@@ -6414,6 +6172,7 @@
 			kind
 		});
 		if (action === "ignore") {
+			if (claim) return false;
 			// A send attempted while this chat's reply streams buzzes
 			// denial — except an in-prompt note edit, which files
 			// through (decided above; doSend commits it, never a
@@ -6424,7 +6183,7 @@
 			) {
 				buzzNo();
 			}
-			return;
+			return false;
 		}
 		// Always-hide mode: sending yields focus, so the prompt hides
 		// behind the reply (the focusout below does the hiding; this
@@ -6443,9 +6202,9 @@
 			attachments = [];
 			editor?.clear();
 			if (stuck) threadScroll.afterRender();
-			return;
+			return false;
 		}
-		void doSend();
+		return doSend(claim);
 	}
 
 	function retryFailed() {
@@ -8087,7 +7846,7 @@
 			case "composer":
 				// Blur leaves ordinary speech playing, but ends a hands-free loop.
 				editor?.blur();
-				if (converse !== "idle") dispatchConverse({ type: "toggle" });
+				conversation.stop();
 				annotateMode.selMenu = null;
 				readingPanels.dismiss();
 				openLangMenu = null;
@@ -8101,7 +7860,7 @@
 				settingsOpen = false;
 				shortcutsOpen = false;
 				stopVoice();
-				if (converse !== "idle") dispatchConverse({ type: "toggle" });
+				conversation.stop();
 				// Leave selections in editors and form fields intact.
 				const selection = window.getSelection();
 				const anchor = selection?.anchorNode;
@@ -11396,9 +11155,10 @@
 			searchPalette.destroy();
 			inspector.close();
 			readerSession.close();
+			conversation.stop();
 			stopWatchingVoices?.();
 			stopVoice();
-			stopDictation?.();
+			microphone.stop();
 			editor?.destroy();
 			editor = null;
 		};
@@ -11850,11 +11610,11 @@
 			{canCapture}
 			captureEnabled={settings.captureEnabled}
 			{captureMenu}
-			{dictating}
+			dictating={microphone.active === "composer"}
 			voiceOn={voiceOn()}
 			speaking={speakingId !== null}
-			conversePhase={converse}
-			converseDisabled={providerKeys.locked && converse === "idle"}
+			conversePhase={conversation.phase}
+			converseDisabled={providerKeys.locked && conversation.phase === "idle"}
 			altKey={altm}
 			replyLang={activeReplyLang}
 			correctionOn={chat.correction ?? false}
@@ -11874,9 +11634,9 @@
 				holdEnd: sendHoldEnd,
 				intakeFiles: (files: File[]) =>
 					void addFiles(files).then((kinds) => insertAttachmentMarkers(kinds)),
-				mic: () => void toggleMic(),
+				mic: toggleMic,
 				voice: toggleVoice,
-				converse: () => toggleConverse(),
+				converse: conversation.toggle,
 				captureToggle: () => toggleCaptureMenu(),
 				captureAction: (source: CaptureOneShot) => runCaptureAction(source),
 				wpToggle: () => {
@@ -12036,7 +11796,7 @@
 			closing={annPopClosing}
 			android={androidUI}
 			micEnabled={canMic && settings.micEnabled}
-			dictating={pillDictating}
+			dictating={microphone.active === "note"}
 			{scrollBox}
 			actions={{
 				key: annPopKey,
@@ -12049,7 +11809,7 @@
 					annotateMode.removeAnnotation(id);
 					editor?.focus();
 				},
-				mic: () => void togglePillMic()
+				mic: togglePillMic
 			}}
 		/>
 	{/if}
