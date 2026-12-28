@@ -46,6 +46,11 @@ The [browser tests](e2e/streaming-integrity.e2e.ts) switch chats while a
 reply streams and check that the new chat keeps its draft and scroll position.
 The [recovery tests](src/lib/native-turns.test.ts) simulate an interrupted
 Android reply and check that a late completion prevents a duplicate request.
+[Browser recovery tests](e2e/interrupted-reply.e2e.ts) reload before and
+during the reply, then check that only an explicit retry sends a request.
+The [installed package checks](docs/platforms/installed-checks.md) exercise
+Windows and Linux installers and an Android emulator.
+
 [Run the checks locally](docs/architecture.md#running-the-checks) or
 [see the latest CI results](https://github.com/chris-straka/ccez-llm/actions/workflows/check.yml).
 
