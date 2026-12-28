@@ -48,6 +48,13 @@ Android reply and check that a late completion prevents a duplicate request.
 [Run the checks locally](docs/architecture.md#running-the-checks) or
 [see the latest CI results](https://github.com/chris-straka/ccez-llm/actions/workflows/check.yml).
 
+In a [local Chromium benchmark](docs/performance.md), isolating the scrollbar
+animation cut the median time to display a simulated 80-word reply in a
+300-message thread from 6.45 seconds to 1.35 seconds.
+
+The [contribution guide](CONTRIBUTING.md) covers local setup and pull requests.
+Use the [security policy](SECURITY.md) for sensitive reports.
+
 ## Use your own model
 
 Open the [web app](https://llm.ccez.uk/) or run `bun run dev` at

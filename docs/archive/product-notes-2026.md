@@ -1,3 +1,7 @@
+> **Historical record.** These observations describe earlier versions.
+> See the [open work](../../TODO.md) for current priorities and the
+> [architecture guide](../architecture.md) for implementation details.
+
 # Review, 2026-12-11: the owner's call
 
 Settings' action buttons are now the choices' pill (`set-action`,
@@ -164,7 +168,7 @@ the record). Screenshots the owner attached are in
 
 ## Bug review, 2026-11-13
 
-Findings in docs/review-2026-11-13.md, with each one's status (checked
+Findings in docs/archive/review-2026-11-13.md, with each one's status (checked
 again 2026-12-04). Still open, none hitting the owner in practice:
 fetch_url abort (4), two web tabs (7), Arabic drafts (8), the shell's CSP
 (9), the settings file's key (11), the unsaved placeholder (15), pasted

@@ -109,6 +109,8 @@ at the bottom of Settings.
 
 ## Further reading
 
+- [Performance measurements](performance.md) cover startup, search, retained memory and streaming.
+- [Contributing](../CONTRIBUTING.md) and [security reporting](../SECURITY.md) explain how to send changes or report a problem.
 - [Architecture and tests](architecture.md) follows a reply through the TypeScript and Rust implementations.
 - [Word cards](design/word-cards.md), [grammar practice](design/grammar-practice.md), and [listening drills](design/listening.md) explain the learning tools.
 - [Settings](design/settings.md), [color and contrast](design/colors.md), and the [browser pane](design/browser-pane.md) cover interface decisions.
