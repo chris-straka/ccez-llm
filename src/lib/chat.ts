@@ -1963,9 +1963,37 @@ export function persistChats(state: ChatState, store?: KeyValueStore): void {
 export function decodeChats(raw: string, onDamage?: () => void): Chat[] {
 	const parsed = JSON.parse(raw) as Array<Chat & { pins?: unknown }>;
 	if (Array.isArray(parsed)) {
-		const valid = parsed.filter(
-			(c) => c && typeof c.id === "string" && Array.isArray(c.messages)
-		);
+		const ids = new Set<string>();
+		const valid = parsed.filter((c) => {
+			if (
+				!c ||
+				typeof c.id !== "string" ||
+				!c.id ||
+				ids.has(c.id) ||
+				!Array.isArray(c.messages)
+			)
+				return false;
+			ids.add(c.id);
+			const seen = new Set<string>();
+			const messages = c.messages.filter((m) => {
+				if (
+					!m ||
+					typeof m.id !== "string" ||
+					!m.id ||
+					seen.has(m.id) ||
+					typeof m.content !== "string" ||
+					(m.role !== "user" && m.role !== "assistant")
+				)
+					return false;
+				seen.add(m.id);
+				return true;
+			});
+			if (messages.length !== c.messages.length) {
+				onDamage?.();
+				c.messages = messages;
+			}
+			return true;
+		});
 		if (valid.length !== parsed.length) onDamage?.();
 		return (
 			valid

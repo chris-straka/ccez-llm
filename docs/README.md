@@ -112,7 +112,10 @@ limit. Reconnect your provider separately on a new device.
 
 If the app cannot read a history file, download the damaged file from
 the same section before clearing any storage. This is a raw copy for
-manual recovery. The restore picker accepts a valid backup only.
+manual recovery. The restore picker accepts a valid backup only. When
+restoring into a damaged profile, the app keeps a recovery copy before
+replacing unreadable data. If there is no room, free space or restore in
+a fresh browser profile.
 
 ### Interrupted replies
 

@@ -42,6 +42,9 @@ A chat app for language learners: bring your own API key, chat with the model, a
 - Voice speed and volume are in Settings → Voice, and Add voices there opens the system's voice settings. On a Mac, better voices are installed in System Settings → Accessibility → Read & Speak → System Voice → Manage Voices.
 
 ## Chats
+- Settings → Chat → Backup downloads a private, plain-text file of saved chats, attachments, notes and preferences. Provider keys stay on this device. Restore adds copies. Restoring preferences and the system prompt is optional. Damaged files can be downloaded here for manual recovery.
+- New profiles keep full history. Turning on the five-message limit in Settings → Chat permanently deletes older messages and their notes from every chat. A restore turns the limit off.
+- An unfinished reply may still be streaming in another tab. Check there first. Retry on the final answer starts a new request and can use credit.
 - Chats live in the chat list; messages can be folded, edited, deleted, rerun, or branched into a new chat.
 - Each chat uses its reply language for menus, settings, and controls. Clear the language to return to English. Changing the interface leaves existing messages alone.
 - Picking a reply language turns Correct on, so your own messages in that language get corrected; Settings → Chat → "Correct me in a language" sets that default.

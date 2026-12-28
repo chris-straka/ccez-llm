@@ -12,7 +12,11 @@ import {
 	type ChatState
 } from "./chat";
 import { CHAT_STORAGE_KEY, readArchive } from "./chat-archive";
-import { queueHistoryWrite, recoveryKeys } from "./history-storage";
+import {
+	queueHistoryWrite,
+	recoveryKeys,
+	preserveDamaged
+} from "./history-storage";
 import {
 	defaultSettings,
 	parseSettings,
@@ -294,6 +298,40 @@ function copyChat(source: Chat, notes: Annotation[]) {
 	return { chat, copies };
 }
 
+/** Allow restore even when the destination is why the user needs a
+ * backup. Never discard a damaged original to make the import fit. */
+function existingChats(store: Store) {
+	const raw = readArchive(store);
+	if (raw === null) return [];
+	let damaged = false;
+	let readable: Chat[] = [];
+	try {
+		readable = decodeChats(raw, () => {
+			damaged = true;
+		});
+	} catch {
+		damaged = true;
+	}
+	if (!damaged) return JSON.parse(raw) as Chat[];
+	if (!preserveDamaged(store, "chats", raw))
+		throw new Error("Cannot safely replace the damaged chat file.");
+	return readable;
+}
+
+function existingNotes(store: Store) {
+	const raw = rawNotes(store);
+	if (raw === null) return {};
+	try {
+		const original: unknown = JSON.parse(raw);
+		if (record(original)) return original;
+	} catch {
+		// Preserve the original before rebuilding an unreadable index.
+	}
+	if (!preserveDamaged(store, "notes", raw))
+		throw new Error("Cannot safely replace the damaged notes file.");
+	return {};
+}
+
 export function restoreHistory(
 	store: Store,
 	state: ChatState,
@@ -303,7 +341,6 @@ export function restoreHistory(
 ) {
 	if (state.sending)
 		throw new Error("Wait for replies to finish before restoring.");
-	savedHistory(store);
 	const additions: Record<string, Annotation[]> = {};
 	const added = backup.chats.map((source) => {
 		const { chat, copies } = copyChat(source, backup.notes[source.id] ?? []);
@@ -317,16 +354,12 @@ export function restoreHistory(
 	if (added.length) update.keepRecentOnly = false;
 	const writes = new Map<string, string>();
 	if (added.length) {
-		// Leave other conversations byte-for-byte equivalent, even if a
-		// newer version wrote fields this version does not understand.
+		// Retain unrecognized fields on existing conversations.
 		if (Object.keys(additions).length) {
-			const original = JSON.parse(rawNotes(store) ?? "{}") as Record<
-				string,
-				unknown
-			>;
+			const original = existingNotes(store);
 			writes.set(DRAFT_KEY, JSON.stringify({ ...original, ...additions }));
 		}
-		const original = JSON.parse(readArchive(store) ?? "[]") as unknown[];
+		const original = existingChats(store);
 		writes.set(CHAT_STORAGE_KEY, JSON.stringify([...original, ...added]));
 	}
 	if (Object.keys(update).length)

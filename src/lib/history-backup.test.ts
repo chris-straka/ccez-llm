@@ -170,6 +170,47 @@ describe("portable backups", () => {
 			manualRetry: true
 		});
 	});
+	it("can restore into a damaged profile while keeping readable rows and both originals", () => {
+		const { store, settings } = profile();
+		const backup = parseBackup(exportHistory(store, settings));
+		const broken = JSON.stringify([
+			{
+				id: "old",
+				messages: [null, { id: "ok", role: "user", content: "still here" }]
+			},
+			null
+		]);
+		store.setItem(CHAT_STORAGE_KEY, broken);
+		store.setItem(DRAFT_KEY, "truncated{");
+		const state = createChatState(store);
+		expect(state.chats[0]?.messages).toHaveLength(1);
+		expect(restoreHistory(store, state, settings, backup, false)).toBe(1);
+		expect(recoveryFiles(store)).toEqual({
+			chats: broken,
+			notes: "truncated{"
+		});
+		const reloaded = createChatState(store);
+		expect(reloaded.chats.map((c) => c.messages[0]?.content)).toEqual([
+			"still here",
+			"Bonjour"
+		]);
+		expect(
+			parseBackup(exportHistory(store, settings)).notes[reloaded.chats[1]!.id]
+		).toHaveLength(1);
+	});
+	it("refuses to restore over a damaged profile without space for the original", () => {
+		const { store, settings, state } = profile();
+		const backup = parseBackup(exportHistory(store, settings));
+		store.setItem(CHAT_STORAGE_KEY, "broken");
+		store.setItem = () => {
+			throw new Error("Quota");
+		};
+		expect(() => restoreHistory(store, state, settings, backup, false)).toThrow(
+			/safely/
+		);
+		expect(store.getItem(CHAT_STORAGE_KEY)).toBe("broken");
+		expect(state.chats).toHaveLength(1);
+	});
 	it("offers unreadable bytes before a successful save", () => {
 		const { store } = profile();
 		store.setItem(CHAT_STORAGE_KEY, "partial[");
