@@ -1,8 +1,7 @@
 /**
- * Offline fallback: when the network drops, a cloud chat provider is
- * parked on the on-device ML Kit option; reconnecting restores exactly
- * what the drop parked — never a provider the user picked meanwhile.
- * Pure helpers (tested); the event wiring lives in `+page.svelte`.
+ * A network drop temporarily switches a cloud chat to a local provider.
+ * settings-persistence.svelte.ts uses the same restore decision when
+ * saving and reconnecting, preserving a manual switch while offline.
  */
 import { asProviderId, builtin, type ProviderId } from "./providers/registry";
 

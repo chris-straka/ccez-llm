@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createSettingsPersistence } from "$lib/settings-persistence.svelte";
 	import { watchBackgroundUpdates } from "$lib/background-updates";
 	import { createNoteEditor } from "$lib/note-editor.svelte";
 	import { createSelectionMenu } from "$lib/selection-menu.svelte";
@@ -123,8 +124,6 @@
 	import {
 		loadSettings,
 		hasSavedPromptTimeout,
-		saveSettings,
-		createSettingsSaver,
 		activeThinkingSupport,
 		activeThinkingId,
 		resolveTheme,
@@ -140,7 +139,6 @@
 		PROMPT_IDLE_ALWAYS,
 		PROMPT_IDLE_NEVER
 	} from "$lib/settings";
-	import { settingsFileEdit, settingsForFile } from "$lib/settings-file";
 	import { serveAgent } from "$lib/agent";
 	import { QUICK_ASK_PREFIX, serveQuickAsk } from "$lib/quickAsk";
 	import { NotePrefetch, noteKey, wordsToPrefetch } from "$lib/note-prefetch";
@@ -161,12 +159,7 @@
 		thinkingLabelFor,
 		type ReplyLanguage
 	} from "$lib/languages";
-	import { listProviders, type ProviderId } from "$lib/providers/registry";
-	import {
-		OFFLINE_FALLBACK_ID,
-		offlineTarget,
-		onlineRestore
-	} from "$lib/offline";
+	import { listProviders } from "$lib/providers/registry";
 	import { mockProviderEnabled } from "$lib/providers/mock";
 	import { ProviderKeys } from "$lib/provider-keys.svelte";
 	import { isOnDeviceProvider } from "$lib/ondevice/bridge";
@@ -182,11 +175,8 @@
 	import { indexAtViewportLine, viewCursorLine } from "$lib/scrollkeys";
 	import {
 		hydrateSecrets,
-		secretsSurviveReload,
 		migrateLegacySecret,
-		persistSecrets,
-		tauriBackendAvailable,
-		withBlankedKeys
+		tauriBackendAvailable
 	} from "$lib/secrets";
 	import {
 		trimWarning,
@@ -488,8 +478,6 @@
 		shareOutcomeToast,
 		printStudySheet,
 		desktopSleepBlock,
-		watchSettingsFile,
-		writeSettingsFile,
 		desktopSleepUnblock,
 		exportStudySheet
 	} from "$lib/desktop";
@@ -507,38 +495,6 @@
 	bootSettings.voice = false;
 	let settings = $state(bootSettings);
 
-	// Settings save themselves: every change persists (debounced), with
-	// secrets mirrored to the Keychain in the Tauri shell. No Save button.
-	let saveTimer: ReturnType<typeof setTimeout> | null = null;
-	let skipFirstSave = true;
-	$effect(() => {
-		// Subscribe to nested changes now. The writer snapshots after hydration.
-		$state.snapshot(settings);
-		if (skipFirstSave) {
-			skipFirstSave = false;
-			return;
-		}
-		if (saveTimer) clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => {
-			saveTimer = null;
-			void saveSettingsNow();
-		}, 400);
-		return () => {
-			if (saveTimer) {
-				clearTimeout(saveTimer);
-				saveTimer = null;
-			}
-		};
-	});
-	/** Leaving the app (quit, swipe-away, tab close) saves at once: a
-	change in the last 400ms would otherwise die with the page. */
-	function flushSettingsSave(): void {
-		if (!saveTimer) return;
-		clearTimeout(saveTimer);
-		saveTimer = null;
-		void saveSettingsNow();
-	}
-
 	const useMock = mockProviderEnabled();
 	/** Keys, the no-key lock, and provider resolution (see provider-keys). */
 	const providerKeys = new ProviderKeys({
@@ -549,6 +505,13 @@
 		hydrate: hydrateSecrets,
 		migrateLegacy: migrateLegacySecret
 	});
+
+	const settingsPersistence = createSettingsPersistence(
+		() => settings,
+		providerKeys.ready
+	);
+	const persistSettings = settingsPersistence.persist;
+	$effect(settingsPersistence.watchChanges);
 	let editor: PromptEditor | null = $state(null);
 	/** Composer height glide (attached with the editor on mount). */
 	let promptGlide: PromptGlide | null = null;
@@ -2194,11 +2157,7 @@
 			if (expandedTags.length > 0) expandedTags = [];
 		};
 		window.addEventListener("pointerdown", onSentTagOutside, { capture: true });
-		window.addEventListener("offline", handleOffline);
-		window.addEventListener("online", handleOnline);
-		// Boot already offline (plane, dead wifi): park on Gemma now
-		// instead of showing a dead cloud provider.
-		if (typeof navigator !== "undefined" && !navigator.onLine) handleOffline();
+		const stopNetwork = untrack(settingsPersistence.watchNetwork);
 		return () => {
 			stopIdle();
 			window.removeEventListener("pointerdown", onDown);
@@ -2209,8 +2168,7 @@
 			window.removeEventListener("pointerdown", onSentTagOutside, {
 				capture: true
 			});
-			window.removeEventListener("offline", handleOffline);
-			window.removeEventListener("online", handleOnline);
+			stopNetwork();
 		};
 	});
 	$effect(() => promptVisibility.syncChat(previewing));
@@ -4471,55 +4429,6 @@
 	}
 
 	/**
-	 * Immediate settings save. Keys mirror to secret storage first, then
-	 * the settings copy persists blanks wherever that storage outlives a
-	 * reload (the shell, and the web's encrypted store). Every save path
-	 * must use this: a bare saveSettings(settings) would write live
-	 * in-memory keys to disk next to the stored copy.
-	 */
-	const saveSettingsNow = createSettingsSaver(providerKeys.ready, async () => {
-		const live = $state.snapshot(settings);
-		// Offline parking is session state: disk keeps the parked-from
-		// provider, so a reload while offline can't strand the user on
-		// the on-device fallback (the mount re-parks if still offline).
-		const snapshot =
-			offlineParkedFrom !== null &&
-			live.activeProviderId === OFFLINE_FALLBACK_ID
-				? { ...live, activeProviderId: offlineParkedFrom }
-				: live;
-		await persistSecrets(snapshot);
-		saveSettings(
-			(await secretsSurviveReload()) ? withBlankedKeys(snapshot) : snapshot
-		);
-		await writeSettingsFile(settingsForFile(snapshot));
-	});
-
-	/**
-	 * Settings edited from the command line (`scripts/settings.ts`):
-	 * the desktop shell mirrors every save to settings.json and hands
-	 * back outside edits, live or from while the app was closed. The
-	 * changed fields apply like any change, so they save themselves.
-	 */
-	async function wireSettingsFile(signal: AbortSignal): Promise<void> {
-		const apply = (raw: string): void => {
-			const edit = settingsFileEdit(raw, $state.snapshot(settings));
-			if (edit) Object.assign(settings, edit);
-		};
-		await providerKeys.ready;
-		if (signal.aborted) return;
-		const watched = await watchSettingsFile(signal, apply);
-		if (!watched || signal.aborted) return;
-		if (watched.now !== null) apply(watched.now);
-		// The file now matches the app (the backend skipped the saves
-		// made before this read).
-		void saveSettingsNow();
-	}
-
-	function persistSettings() {
-		void saveSettingsNow();
-	}
-
-	/**
 	 * Desktop requests share the main window’s provider. Quick Ask
 	 * saves a chat. CLI requests through the local socket leave the
 	 * conversation history unchanged.
@@ -4576,38 +4485,6 @@
 				online: navigator.onLine
 			})
 		});
-	}
-
-	/**
-	 * Offline fallback parking: the drop parks a cloud provider on the
-	 * on-device Gemma option; the reconnect restores only what the drop
-	 * parked. Not rendered state — the provider switch re-renders itself.
-	 */
-	let offlineParkedFrom: ProviderId | null = null;
-
-	/** A Mac (not an iPad asking for the desktop site): Apple's model is the offline one. */
-	function offlineOnMac(): boolean {
-		return currentPlatform().isMac && !isIOSUserAgent(navigator.userAgent);
-	}
-
-	function handleOffline(): void {
-		const target = offlineTarget(settings.activeProviderId, offlineOnMac());
-		if (!target) return;
-		offlineParkedFrom = settings.activeProviderId;
-		settings.activeProviderId = target;
-		persistSettings();
-	}
-
-	function handleOnline(): void {
-		const restore = onlineRestore(
-			offlineParkedFrom,
-			settings.activeProviderId,
-			offlineOnMac()
-		);
-		offlineParkedFrom = null;
-		if (!restore) return;
-		settings.activeProviderId = restore;
-		persistSettings();
 	}
 
 	const workingChats = $derived(replyActivity.working());
@@ -4988,7 +4865,7 @@
 		void viewChat.messages.length;
 		return threadScroll.observeMessages();
 	});
-	$effect(() => threadScroll.watchPage(flushSettingsSave));
+	$effect(() => threadScroll.watchPage(settingsPersistence.flush));
 	$effect(() => {
 		const sending = isSending(chatState, viewChat.id);
 		const msgs = viewChat.messages;
@@ -7392,7 +7269,7 @@
 			pick: () => void openAreaOverlay(),
 			change: (area) => {
 				settings.captureArea = area;
-				void saveSettingsNow();
+				persistSettings();
 				flashToast(area ? "Capture area saved." : "Capture area cleared.");
 			}
 		});
@@ -7411,7 +7288,7 @@
 		void listenMenuActions(signal);
 		void listenGameLine(signal);
 		void wireDeepLinks(signal);
-		void wireSettingsFile(signal);
+		void settingsPersistence.watchFile(signal);
 		wireAgent(signal);
 		shortcutKeys.watch(signal, browserHost.keydown, onKey);
 		window.addEventListener("keyup", threadScroll.keys.release, { signal });
