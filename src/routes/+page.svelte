@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createReplyActivity } from "$lib/reply-activity.svelte";
 	import { createHandsFreeSession } from "$lib/hands-free-session.svelte";
 	import { createMicrophone } from "$lib/microphone.svelte";
 	import { sendTurn, replyPractice, type TurnRequest } from "$lib/send-turn";
@@ -68,7 +69,6 @@
 		messageIndexFromId,
 		deleteMessage,
 		restoreDeletedMessages,
-		cancelSend,
 		type DeletedMessage,
 		stageMessage,
 		branchFrom,
@@ -99,12 +99,7 @@
 		type ChatId,
 		type ChatMsgId
 	} from "$lib/chat";
-	import {
-		fileComposerDraft,
-		sendAgeSec,
-		syncSendStarts,
-		type ComposerDraft
-	} from "$lib/chatSwitch";
+	import { fileComposerDraft, type ComposerDraft } from "$lib/chatSwitch";
 	import {
 		loadSettings,
 		hasSavedPromptTimeout,
@@ -485,7 +480,6 @@
 		submitAction,
 		sendAction,
 		editMessageAction,
-		editReasks,
 		newestUserMessageIndex,
 		commitEditTarget,
 		shouldRumbleOnFirstToken
@@ -613,7 +607,7 @@
 		exportStudySheet
 	} from "$lib/desktop";
 
-	let chatState = $state(createChatState());
+	const chatState = $state(createChatState());
 	/** Settings as loaded, with the launch-only resets applied (boot
 	reads go through this; the live object below is bound into the
 	settings panels). */
@@ -777,12 +771,8 @@
 	let lastHoverChangeAt = 0;
 	/** Message ids already toasted for send errors (Android shows no inline error). */
 	const errorToasted = new SvelteSet<ChatMsgId>();
-	/** Last token stamp per chat (both engines): the phase chip reads
-	staleness off the 1s send ticker, so the think between tool
-	rounds brings Thinking back instead of leaving a dead gap. */
-	const lastTokenAt = new SvelteMap<ChatId, number>();
 	/** Android background turns (see native-turns.svelte.ts). */
-	const nativeTurns = new NativeTurns({
+	const nativeTurns: NativeTurns = new NativeTurns({
 		getChatState: () => chatState,
 		getSettings: () => settings,
 		routeFacts: () => ({
@@ -809,11 +799,12 @@
 		stuckToBottom: threadScroll.atBottom,
 		scrollAfterRender: threadScroll.afterRender,
 		afterSend: (chatId) => afterSend(chatId, { native: true }),
-		markToken: (chatId) => lastTokenAt.set(chatId, Date.now()),
+		markToken: (chatId) => replyActivity.markToken(chatId),
 		buzzFirst: (foreground) => buzzBeat("first", foreground),
 		dismissReplyNotification: () =>
 			void dismissReplyNotificationAsync({ shell: tauriBackendAvailable() })
 	});
+	const replyActivity = createReplyActivity(chatState, nativeTurns);
 	/**
 	 * Android reports errors as toasts, never inline chrome: a phone
 	 * column has no room for a persistent banner, and a font-scaled
@@ -5731,7 +5722,7 @@
 			editor?.insertText(dictationInsert(text));
 			return submitDraft("send", claim);
 		},
-		abort: stopReply,
+		abort: replyActivity.stop,
 		read: (reply, done, failed) => speakReply(reply, true, done, failed),
 		stopVoice,
 		error: flashErrorToast
@@ -5896,41 +5887,9 @@
 		persistSettings();
 	}
 
-	/** Seconds since the viewed chat started sending (the Thinking
-	chip counts the wait up). Each chat keeps its own start time, so
-	leaving a thinking chat and coming back shows the request's true
-	age instead of restarting at zero. Native turns never raise the
-	TS sending flag, so a detached turn counts on its own liveness. */
-	const sendStarts = new Map<ChatId, number>();
-	let sendNow = $state(Date.now());
-	let sendTick: ReturnType<typeof setInterval> | null = null;
-	$effect(() => {
-		const live = [
-			...chatState.sendingChatIds,
-			...nativeTurns.fetching,
-			...nativeTurns.live
-		];
-		syncSendStarts(sendStarts, live, Date.now());
-		sendNow = Date.now();
-		if (live.length > 0 && sendTick === null) {
-			sendTick = setInterval(() => {
-				sendNow = Date.now();
-			}, 1000);
-		} else if (live.length === 0 && sendTick !== null) {
-			clearInterval(sendTick);
-			sendTick = null;
-		}
-	});
-	const sendElapsed = $derived(sendAgeSec(sendStarts, viewChat.id, sendNow));
-	/** Chats with a reply in flight, for the chat list's working mark:
-	every TS send and native turn, detached ones included. */
-	const workingChats = $derived(
-		new Set<ChatId>([
-			...chatState.sendingChatIds,
-			...nativeTurns.fetching,
-			...nativeTurns.live
-		])
-	);
+	const workingChats = $derived(replyActivity.working());
+	$effect(() => replyActivity.watch(workingChats));
+	const sendElapsed = $derived(replyActivity.elapsed(viewChat.id));
 
 	/** Inline chat rename (sidebar row): the page owns it so the Esc
 	ladder can cancel it like every other inline edit. */
@@ -5980,7 +5939,7 @@
 			originId,
 			chat.id
 		);
-		lastTokenAt.delete(originId);
+		replyActivity.finish(originId);
 		if (sent?.role === "assistant" && !sent.error) {
 			// Foreground only: backgrounded, the reply-ready ping owns
 			// the moment — any haptic here would buzz behind the user's
@@ -6117,7 +6076,7 @@
 							document.visibilityState === "visible"
 						)
 					),
-				markToken: (origin) => lastTokenAt.set(origin, Date.now())
+				markToken: replyActivity.markToken
 			},
 			request
 		);
@@ -6396,7 +6355,6 @@
 	 */
 	function saveMessageEdit(): void {
 		const id = editingMsgId;
-		const chatId = chatState.activeChatId;
 		const before = activeChat(chatState).messages.find((m) => m.id === id);
 		if (id) {
 			const src = msgEditor ?? editor;
@@ -6432,66 +6390,7 @@
 			flashToast("Message edited");
 		}
 		resetInlineEdit();
-		const after = activeChat(chatState).messages.find((m) => m.id === id);
-		const sending =
-			isSending(chatState, chatId) ||
-			nativeTurns.live.has(chatId) ||
-			nativeTurns.fetching.has(chatId);
-		if (
-			id &&
-			editReasks(activeChat(chatState).messages, id, {
-				sending,
-				changed: after?.content !== before?.content
-			})
-		) {
-			void reaskAfterEdit(chatId);
-		}
-	}
-
-	/** The pending reply's question changed: stop the old request
-	and ask again with the edited text. */
-	async function reaskAfterEdit(chatId: ChatId): Promise<void> {
-		await stopReply(chatId);
-		// The edit may have outlived its chat, or the user moved on.
-		if (chatState.activeChatId !== chatId) return;
-		const live = activeChat(chatState);
-		const last = live.messages[live.messages.length - 1];
-		// A reply that had started streaming stays as partial text:
-		// it answered the old question, so it goes before re-asking.
-		if (last?.role === "assistant") dismissTrailingReply(chatId);
-		void resend();
-	}
-
-	/**
-	 * Stop a chat's reply in flight (both engines) and wait until it
-	 * settled. A reply that never started leaves no empty bubble.
-	 * Returns whether anything was running.
-	 */
-	async function stopReply(chatId: ChatId): Promise<boolean> {
-		let stopped = false;
-		if (nativeTurns.live.has(chatId) || nativeTurns.fetching.has(chatId)) {
-			await nativeTurns.stopChat(chatId);
-			const target = chatState.chats.find((c) => c.id === chatId);
-			const last = target?.messages[target.messages.length - 1];
-			if (last?.role === "assistant" && last.content === "")
-				dismissTrailingReply(chatId);
-			stopped = true;
-		}
-		if (cancelSend(chatState, chatId)) {
-			stopped = true;
-			// The stream settles on its own tick once the abort lands.
-			for (let i = 0; i < 100 && isSending(chatState, chatId); i++)
-				await new Promise((r) => setTimeout(r, 20));
-		}
-		return stopped;
-	}
-
-	/** Drop a chat's trailing assistant message (a stopped reply). */
-	function dismissTrailingReply(chatId: ChatId): void {
-		const target = chatState.chats.find((c) => c.id === chatId);
-		const last = target?.messages[target.messages.length - 1];
-		if (!target || last?.role !== "assistant") return;
-		restoreChatMessages(chatState, chatId, target.messages.slice(0, -1));
+		if (id) void replyActivity.reaskIfEdited(id, before?.content, resend);
 	}
 
 	/**
@@ -7022,7 +6921,7 @@
 		flashToast(ui("Restarted at {0}", level), () => {
 			const chatNow = chatState.chats.find((c) => c.id === chatId);
 			if (!chatNow) return;
-			if (isSending(chatState, chatId)) void stopReply(chatId);
+			if (isSending(chatState, chatId)) void replyActivity.stop(chatId);
 			restoreChatMessages(chatState, chatId, before);
 		});
 	}
@@ -7134,10 +7033,7 @@
 		const action = sendHoldAction({
 			timerRunning: sendHoldTimer !== null,
 			promptNoteEditing: !!promptAnnEdit,
-			replyLive:
-				isSending(chatState, id) ||
-				nativeTurns.live.has(id) ||
-				nativeTurns.fetching.has(id)
+			replyLive: workingChats.has(id)
 		});
 		if (action === null) return;
 		sendHoldTimer = setTimeout(() => {
@@ -7148,7 +7044,7 @@
 				return;
 			}
 			buzzBeat("done", androidUI);
-			void stopReply(id).then((stopped) => {
+			void replyActivity.stop(id).then((stopped) => {
 				if (stopped) flashToast("Reply stopped");
 			});
 		}, SEND_HOLD_MS);
@@ -11422,7 +11318,7 @@
 				started: hasReplyStarted(chatState, viewChat.id),
 				tick: sendElapsed,
 				nowMs: Date.now(),
-				lastTokenMs: lastTokenAt.get(viewChat.id) ?? null
+				lastTokenMs: replyActivity.lastToken(viewChat.id)
 			})}
 			lookupLabel={lookupLabelFor(chatState, viewChat.id)}
 			{sendElapsed}
