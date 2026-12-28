@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { watchKeyboardViewport } from "$lib/keyboard-viewport";
 	import { createThreadScroll } from "$lib/thread-scroll.svelte";
 	import { createComposerLayout } from "$lib/composer-layout";
 	import { createPromptVisibility } from "$lib/prompt-visibility.svelte";
@@ -587,13 +588,6 @@
 		isPhraseQuote,
 		phraseFormMessages
 	} from "$lib/phrase-list";
-	import {
-		isKeyboardOpen,
-		kbFreshOpen,
-		keyboardOverlapPx,
-		pinArmStart,
-		settlePin
-	} from "$lib/viewportReflow";
 	import {
 		stageOwnedByOverlay,
 		pointInRect,
@@ -13286,128 +13280,18 @@
 				flashToast("Capture area saved.");
 			}
 		});
-		// Soft-keyboard transitions resize the visual viewport without
-		// ever touching the document, and old phone WebViews time
-		// resizes unreliably around them — the emptied composer can
-		// strand at zero height after send until the next keystroke
-		// re-grows it. A settled viewport re-measures up front instead
-		// (typing would heal it anyway; this heals it before the next
-		// keystroke).
-		let viewportTimer: number | undefined;
-		let kbPin = pinArmStart();
-		let fullInnerHeight = window.innerHeight;
-		// Consecutive firmly-closed frames (see kbFreshOpen): a fresh
-		// open episode resets to the clean disarmed state.
-		let kbClosedFrames = 0;
-		const onViewportResize = (): void => {
-			// Pin synchronously on every viewport frame: the old trailing
-			// debounce let the composer lag a beat behind the keyboard
-			// animation, then jump. Only the remeasure stays debounced.
-			// Animation frames never engage the pin — only the settle
-			// step below does, on stable geometry. Mid-animation the
-			// layout height and the visual viewport update at different
-			// rates, so engaging here grabs a transitional height and
-			// the composer visibly moves twice (settle then releases
-			// mid-flight). Frames only release on closed geometry.
-			// Phone keyboard without resizes-content: the layout
-			// viewport doesn't shrink, so the full-height flex
-			// column (and the latest messages) slides under the
-			// keyboard with no way to reach it. Pin .app to the
-			// visual height while the keyboard is open, and expose
-			// the overlap as --kb-height so the composer reflows
-			// just above it. Modern Chrome tracks via the viewport
-			// meta, so the heights agree and this stays inert — it
-			// is the pre-108 fallback. Desktop and keyboard-closed
-			// phones keep stylesheet height.
-			if (androidUI && appEl && window.visualViewport) {
-				const vv = window.visualViewport;
-				const overlap = keyboardOverlapPx(window.innerHeight, vv.height);
-				const open = isKeyboardOpen(window.innerHeight, vv.height);
-				if (kbFreshOpen(kbClosedFrames, open)) {
-					// Fresh episode starts clean like the first tap: a
-					// leaked armed pin (or a baseline refreshed mid-close)
-					// would otherwise engage on transitional heights and
-					// move the composer twice. Settle re-arms on stable
-					// geometry if the fallback is truly needed.
-					kbPin = pinArmStart();
-					appEl.style.height = "";
-					appEl.style.setProperty("--kb-height", "0px");
-				}
-				kbClosedFrames = open ? 0 : kbClosedFrames + 1;
-				if (!open) {
-					// No baseline refresh here: closed frames include the
-					// close animation, and stamping a mid-close height as
-					// the baseline poisons the next open's settle (native
-					// resize reads as full layout, the pin mis-arms).
-					// Stable closed settles below own the baseline.
-					if (kbPin.armed) {
-						kbPin = pinArmStart();
-						appEl.style.height = "";
-						appEl.style.setProperty("--kb-height", "0px");
-					}
-				} else if (kbPin.armed) {
-					// Settle-armed fallback pin tracks per frame.
-					appEl.style.height = `${vv.height}px`;
-					appEl.style.setProperty("--kb-height", `${overlap}px`);
-				}
-			}
-			if (viewportTimer !== undefined) window.clearTimeout(viewportTimer);
-			viewportTimer = window.setTimeout(() => {
-				viewportTimer = undefined;
-				// Settle with fresh geometry — the ONLY place the pin
-				// engages. Closed geometry releases the pin and refreshes
-				// the baseline (rotation-safe). Open geometry with a
-				// shrunken layout means the native resize glides: stay
-				// disarmed. Open geometry with a full layout is the
-				// no-shrink fallback: arm here, on stable heights.
-				if (androidUI && appEl && window.visualViewport) {
-					const vv = window.visualViewport;
-					const overlap = keyboardOverlapPx(window.innerHeight, vv.height);
-					// Baseline discipline (see settlePin): a focused
-					// editable means the keyboard may be up with both
-					// viewports shrunk (reads closed) — grow the
-					// baseline only, never stamp the glide low.
-					const ae = document.activeElement;
-					const editableFocused =
-						ae instanceof HTMLElement &&
-						ae.closest(
-							'textarea, input:not([type="checkbox"]):not([type="radio"]), [contenteditable="true"]'
-						) !== null;
-					const settled = settlePin(
-						kbPin,
-						fullInnerHeight,
-						window.innerHeight,
-						isKeyboardOpen(window.innerHeight, vv.height),
-						100,
-						!editableFocused
-					);
-					const wasArmed = kbPin.armed;
-					kbPin = settled.pin;
-					fullInnerHeight = settled.fullHeight;
-					if (kbPin.armed && !wasArmed) {
-						appEl.style.height = `${vv.height}px`;
-						appEl.style.setProperty("--kb-height", `${overlap}px`);
-					} else if (wasArmed && !kbPin.armed) {
-						appEl.style.height = "";
-						appEl.style.setProperty("--kb-height", "0px");
-					}
-				}
+		const stopKeyboardViewport = watchKeyboardViewport({
+			phoneRoot: () => (androidUI ? appEl : undefined),
+			onSettled: () => {
+				// A soft keyboard can resize the visual viewport without a
+				// document resize. Remeasure the editor and any open cards.
 				editor?.remeasure();
-				// Settled keyboard geometry re-lands open cards: the
-				// open-time estimate strands them when the viewport
-				// grew or shrank underneath (edit focus summons the
-				// keyboard, badge taps dismiss it). Android only —
-				// desktop re-places its own way.
-				if (androidUI) {
-					const openAnswer = annotateMode.answerPop;
-					const openEdit = annPop;
-					if (openAnswer) annotateMode.reanchorAnswer();
-					if (openEdit) refitAndroidCard(openEdit.id);
-				}
-			}, 250);
-		};
-		window.visualViewport?.addEventListener("resize", onViewportResize);
-		window.visualViewport?.addEventListener("scroll", onViewportResize);
+				if (!androidUI) return;
+				const openEdit = annPop;
+				if (annotateMode.answerPop) annotateMode.reanchorAnswer();
+				if (openEdit) refitAndroidCard(openEdit.id);
+			}
+		});
 		void listenMenuActions();
 		void listenGameLine();
 		void wireDeepLinks();
@@ -13568,9 +13452,7 @@
 			promptGlide = null;
 			document.removeEventListener("click", onPressHaptic, true);
 			document.removeEventListener("input", onStepHaptic);
-			window.visualViewport?.removeEventListener("resize", onViewportResize);
-			window.visualViewport?.removeEventListener("scroll", onViewportResize);
-			if (viewportTimer !== undefined) window.clearTimeout(viewportTimer);
+			stopKeyboardViewport();
 			window.removeEventListener("focus", onWinFocus);
 			// Never let invoke throw into teardown (three-runtime rule).
 			try {

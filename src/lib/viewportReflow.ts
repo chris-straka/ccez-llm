@@ -1,10 +1,5 @@
-/**
- * Viewport reflow helpers (search-mobile bucket): pure math for the
- * VisualViewport-based composer reflow above the Android keyboard.
- * Call sites feed `window.innerHeight` plus the visual viewport's
- * height; tests pass explicit values — Vitest runs in node, where no
- * viewport exists.
- */
+/** Pure geometry for the keyboard-viewport listener. Measurements are
+ * CSS pixels in the layout and visual viewports. */
 
 /**
  * Pixels of the layout viewport covered by the keyboard (0 when
@@ -33,13 +28,8 @@ export function isKeyboardOpen(
 	return keyboardOverlapPx(innerHeight, viewportHeight) >= minOverlap;
 }
 
-/**
- * Arming state for the `.app` height pin. The pin must hold for two
- * consecutive open frames before engaging: mid-animation the layout
- * height and the visual viewport update at different rates, so a lone
- * frame can cross the open gate and flick the pin on for a frame
- * against the native resize. Release is always immediate.
- */
+/** A height pin can engage only after geometry settles. A close
+ * releases the pin on the first frame. */
 export interface PinArmState {
 	armed: boolean;
 	sawOpen: boolean;
