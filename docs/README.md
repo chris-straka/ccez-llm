@@ -5,8 +5,12 @@
 ## Choose a version
 
 [Try a French café conversation](https://llm.ccez.uk/demo) without a login
-or API key. Pick an underlined word, star it, and try a follow-up.
-Reloading clears the scripted conversation and starred words.
+or API key. Star an underlined word to add a note. Ask for a croissant,
+switch to **Station** during the reply, and ask which platform your
+train leaves from. The replies follow a script. Reloading resets chats,
+stars and notes. Unsent text stays in this tab when storage is available.
+Choose **Start over** to clear both conversations and drafts.
+
 The [local demo](../README.md#try-the-local-demo) lets you try the full
 chat interface with the same example. For open-ended chat, use the
 [web app](https://llm.ccez.uk/) or download a build from

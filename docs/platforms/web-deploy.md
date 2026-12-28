@@ -10,9 +10,18 @@ news, page fetching, and the private login provider.
 ## Public demo
 
 The [demo](https://llm.ccez.uk/demo) is a separate [SvelteKit route](../../src/routes/demo/+page.svelte).
-It renders the app’s [word cards](../../src/lib/components/AnnAnswer.svelte)
-from the [café script](../../src/lib/demo-replies.ts). It keeps turns and
-starred words in memory and never calls a model or the practice service.
+A [scripted provider](../../src/lib/demo-workspace.ts) feeds the app’s
+[chat and streaming logic](../../src/lib/chat.ts). Try **Café** and
+**Station** together to see how simultaneous replies stay in their
+original chats. The [word cards](../../src/lib/components/AnnAnswer.svelte)
+use [built-in definitions](../../src/lib/demo-replies.ts).
+
+The route uses a separate in-memory store for replies, stars and notes.
+Only unsent drafts use session storage, one entry per lesson. Sending a
+draft clears its entry. **Start over** cancels pending replies and removes
+both entries. The demo also works with storage blocked. It never calls
+a model or the practice service.
+
 The [browser tests](../../e2e/public-demo.e2e.ts) cover direct visits,
 navigation from the app, and isolation from stored chats and credentials.
 

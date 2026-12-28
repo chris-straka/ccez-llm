@@ -1,16 +1,26 @@
 <script lang="ts">
 	import "../../app.css";
 	import { resolve } from "$app/paths";
-	import { tick } from "svelte";
-	import { SvelteSet } from "svelte/reactivity";
+	import { onDestroy, tick } from "svelte";
+	import { activeChat, isSending, selectChat, type ChatId } from "$lib/chat";
 	import { annPopWidth, type AnchorRect } from "$lib/annPop";
 	import AnnAnswer from "$lib/components/AnnAnswer.svelte";
-	import { demoCard, followUps, order } from "$lib/demo-replies";
+	import { demoCard } from "$lib/demo-replies";
+	import { createDemo, askDemo, setDraft, stopDemo } from "$lib/demo-workspace";
 
-	// This route never boots the chat workspace. Even the starred words
-	// live only for the lifetime of this walkthrough.
-	let turns = $state<(typeof order)[]>([order]);
-	const saved = new SvelteSet<string>();
+	let demo = $state(createDemo());
+	const chat = $derived(activeChat(demo.state));
+	const session = $derived(demo.sessions.find((s) => s.id === chat.id)!);
+	const lesson = $derived(session.lesson);
+	const busy = $derived(isSending(demo.state, chat.id));
+	const turns = $derived(chat.messages.filter((m) => m.role === "user"));
+	const suggestions = $derived(
+		lesson.suggestions.filter(
+			(turn) => !turns.some((m) => m.content === turn.question)
+		)
+	);
+	onDestroy(() => stopDemo(demo.state));
+
 	let active = $state.raw<{
 		word: string;
 		button: HTMLButtonElement;
@@ -55,25 +65,39 @@
 		active = null;
 	}
 
-	async function ask(turn: typeof order) {
+	function switchChat(id: ChatId) {
 		active = null;
-		turns.push(turn);
+		selectChat(demo.state, id);
+		title.scrollIntoView({ block: "nearest" });
+	}
+
+	async function ask(suggestion?: string) {
+		const question = suggestion ?? session.draft.trim();
+		if (busy || !question) return;
+		active = null;
+		const origin = chat.id;
+		if (!suggestion) setDraft(session, "");
+		const reply = askDemo(demo, question);
 		await tick();
-		const latest = thread.lastElementChild as HTMLElement;
-		latest.focus({ preventScroll: true });
-		latest.scrollIntoView({ block: "nearest" });
+		if (chat.id === origin) {
+			const latest = thread.lastElementChild as HTMLElement;
+			if (suggestion) latest.focus({ preventScroll: true });
+			latest.scrollIntoView({ block: "nearest" });
+		}
+		await reply;
 	}
 
 	function reset() {
 		active = null;
-		saved.clear();
-		turns = [order];
+		stopDemo(demo.state);
+		for (const item of demo.sessions) setDraft(item, "");
+		demo = createDemo();
 		title.focus();
 	}
 </script>
 
 <svelte:head>
-	<title>At a French café · Ccez LLM demo</title>
+	<title>{lesson.title} · Ccez LLM demo</title>
 </svelte:head>
 
 <svelte:window
@@ -108,65 +132,103 @@
 
 	<main>
 		<p class="meta">Scripted demo · No API key needed</p>
-		<h1 tabindex="-1" bind:this={title}>At a French café</h1>
+		<div class="switcher">
+			<div role="group" aria-label="Conversations">
+				{#each demo.sessions as item (item.id)}
+					<button
+						aria-pressed={item.id === chat.id}
+						onclick={() => switchChat(item.id)}
+					>
+						{item.lesson.name}{isSending(demo.state, item.id) ? "…" : ""}
+					</button>
+				{/each}
+			</div>
+			<button class="restart" onclick={reset}>Start over</button>
+		</div>
+		<h1 tabindex="-1" bind:this={title}>{lesson.title}</h1>
 		<p class="hint">
-			Choose an underlined word to see its meaning and grammar.
+			Choose an underlined word to see its meaning and grammar. Star it to add a
+			note.
 		</p>
 
 		<section
-			aria-label="Café conversation"
+			aria-label="{lesson.name} conversation"
 			aria-live="polite"
+			aria-busy={busy}
 			bind:this={thread}
 		>
-			{#each turns as turn, n (turn.question)}
+			{#each turns as turn, n (turn.id)}
+				{@const answer = chat.messages[n * 2 + 1]?.content ?? ""}
+				{@const [lead, french] = answer.split("\n")}
 				<article tabindex="-1">
-					<p class="question">{turn.question}</p>
+					<p class="question">{turn.content}</p>
 					<p>
-						{turn.lead}
-						<strong lang="fr" class:example={n > 0}>
-							{#each turn.french.split(/(\p{L}+)/u) as piece, i (i)}{#if demoCard(piece)}{@render wordButton(
-										piece,
-										`word-${n}-${i}`
-									)}{:else}{piece}{/if}{/each}
-						</strong>
+						{lead || "…"}
+						{#if french}
+							<strong lang="fr" class:example={n > 0}>
+								{#each french.split(/(\p{L}+)/u) as piece, i (i)}{#if demoCard(piece)}{@render wordButton(
+											piece,
+											`word-${n}-${i}`
+										)}{:else}{piece}{/if}{/each}
+							</strong>
+						{/if}
 					</p>
 				</article>
 			{/each}
 		</section>
 
-		{#if turns.length <= followUps.length}
-			<div class="suggestions">
-				<h2>Ask a follow-up</h2>
-				{#each followUps as turn (turn.question)}
-					{#if !turns.some((sent) => sent.question === turn.question)}
-						<button class="send" onclick={() => ask(turn)}>
-							{turn.question}
-							<svg
-								viewBox="0 0 24 24"
-								width="20"
-								height="20"
-								aria-hidden="true"
-							>
-								<path d="M4 12h16m-7-7 7 7-7 7" />
-							</svg>
-						</button>
-					{/if}
-				{/each}
-			</div>
-		{/if}
-
-		{#if saved.size}
+		{#if Object.keys(session.notes).length}
 			<div class="saved">
 				<h2>Saved in this demo</h2>
-				{#each saved as word (word)}
-					{@render wordButton(word, `saved-${word}`)}
+				{#each Object.entries(session.notes) as [word, note] (word)}
+					<div class="note">
+						{@render wordButton(word, `saved-${word}`)}
+						<input
+							aria-label="Note for {word}"
+							placeholder="Add a note"
+							value={note}
+							oninput={(event) =>
+								(session.notes[word] = event.currentTarget.value)}
+						/>
+					</div>
 				{/each}
 			</div>
 		{/if}
 
-		{#if turns.length > 1 || saved.size}
-			<button class="restart" onclick={reset}>Start over</button>
-		{/if}
+		<div class="suggestions">
+			<h2>Ask a follow-up</h2>
+			{#each suggestions as turn (turn.question)}
+				<button class="send" disabled={busy} onclick={() => ask(turn.question)}>
+					{turn.question}
+					<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+						<path d="M4 12h16m-7-7 7 7-7 7" />
+					</svg>
+				</button>
+			{/each}
+		</div>
+
+		<form
+			onsubmit={(event) => {
+				event.preventDefault();
+				void ask();
+			}}
+		>
+			<input
+				aria-label="Message"
+				aria-describedby="draft-hint"
+				placeholder={lesson.hint}
+				autocomplete="off"
+				value={session.draft}
+				oninput={(event) => setDraft(session, event.currentTarget.value)}
+			/>
+			<button disabled={busy || !session.draft.trim()}
+				>{busy ? "Replying…" : "Send"}</button
+			>
+		</form>
+		<p id="draft-hint" class="meta">
+			Switch chats during a reply. Drafts stay in this tab until you send them
+			or start over.
+		</p>
 	</main>
 
 	{#if active}
@@ -187,12 +249,12 @@
 				gap={6}
 				closing={false}
 				badgeId={active.button.id}
-				starred={saved.has(word)}
+				starred={word in session.notes}
 				onToggleStar={() => {
-					if (saved.has(word)) {
-						saved.delete(word);
+					if (word in session.notes) {
+						delete session.notes[word];
 						if (active?.button.closest(".saved")) active = null;
-					} else saved.add(word);
+					} else session.notes[word] = "";
 				}}
 			/>
 		{/if}
@@ -219,7 +281,9 @@
 	.brand,
 	nav,
 	.send,
-	.saved {
+	.switcher,
+	.note,
+	form {
 		display: flex;
 		align-items: center;
 	}
@@ -253,7 +317,7 @@
 	}
 	main {
 		max-width: 38rem;
-		margin: clamp(1.5rem, 6vh, 5rem) auto 0;
+		margin: clamp(0.75rem, 3vh, 2rem) auto 0;
 		overflow-wrap: anywhere;
 	}
 	p,
@@ -349,13 +413,74 @@
 		fill: none;
 	}
 	.saved {
-		margin-top: 1.5rem;
-		gap: 0.75rem;
-		flex-wrap: wrap;
+		display: grid;
+		margin-bottom: 1.5rem;
+		gap: 0.6rem;
+	}
+	.switcher {
+		position: sticky;
+		top: 0;
+		background: var(--bg);
+		z-index: 1;
+		justify-content: space-between;
+		padding: 0.75rem 0;
+		gap: 0.5rem;
+	}
+	.switcher div {
+		background: var(--bg-wash);
+		border-radius: 1.5rem;
+		padding: 0.2rem;
+		display: flex;
+	}
+	.switcher div button {
+		border-radius: 1.5rem;
+		font-size: 0.925rem;
+		padding: 0.4rem 0.9rem;
+	}
+	.switcher button[aria-pressed="true"] {
+		background: var(--bg);
+		box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+		font-weight: 600;
 	}
 	.restart {
-		margin-top: 1.5rem;
 		font-size: 0.925rem;
+	}
+	h1 {
+		scroll-margin-top: 5rem;
+	}
+	input {
+		font: inherit;
+		color: inherit;
+		background: transparent;
+		min-width: 0;
+		flex: 1;
+		border: none;
+		padding: 0.5rem;
+	}
+	input::placeholder {
+		color: var(--muted);
+	}
+	.note {
+		gap: 1rem;
+	}
+	.note input {
+		border-bottom: 1px solid var(--line);
+	}
+	form {
+		margin: 1rem 0 0.5rem;
+		border: 1px solid var(--line);
+		border-radius: 1rem;
+		gap: 0.5rem;
+		padding: 0.35rem 0.5rem;
+	}
+	form button {
+		color: var(--accent);
+		padding: 0.5rem;
+		font-weight: 600;
+	}
+	button:disabled {
+		opacity: 0.55;
+		cursor: default;
 	}
 	@media (prefers-reduced-motion: no-preference) {
 		article {

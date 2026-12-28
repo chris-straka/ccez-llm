@@ -8,7 +8,8 @@ message you were writing.
 **[Try the demo](https://llm.ccez.uk/demo)** · [Web app](https://llm.ccez.uk/) · [Downloads](https://github.com/chris-straka/ccez-llm/releases/latest) · [Architecture](docs/architecture.md) · [User guide](docs/README.md)
 
 Open the [French café conversation](https://llm.ccez.uk/demo), choose
-**voudrais** to see why it means “would like,” then ask for a croissant.
+**voudrais** and star it to add a note. Ask for a croissant and switch
+to **Station** as the answer streams. Type a draft, then switch back.
 The scripted demo runs in your browser without a download, login, or API key.
 
 <p align="center">
@@ -36,8 +37,8 @@ connect it to native speech, text recognition, and background services.
 
 ## Testing
 
-The [demo tests](e2e/public-demo.e2e.ts) open a word card, order a croissant,
-and verify that saved chats and settings stay untouched. You can
+The [demo tests](e2e/public-demo.e2e.ts) switch between concurrent replies,
+restore unsent drafts, and verify that saved chats and settings stay untouched. You can
 [run them against the live site](docs/platforms/web-deploy.md#public-demo)
 in Chromium and WebKit.
 

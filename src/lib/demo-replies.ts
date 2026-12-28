@@ -22,6 +22,51 @@ export const followUps = [
 
 const cards = new Map<string, WordCard>([
 	[
+		"billet",
+		{
+			lang: "fr",
+			meaning: "ticket",
+			pos: "noun",
+			parts: [],
+			facts: [{ text: "masculine", kind: "agree" }],
+			phrase: { words: "un billet pour Lyon", meaning: "a ticket to Lyon" },
+			here: "A billet can also be a banknote. At the station, it means a ticket."
+		}
+	],
+	[
+		"quai",
+		{
+			lang: "fr",
+			meaning: "platform",
+			pos: "noun",
+			parts: [],
+			facts: [{ text: "masculine", kind: "agree" }],
+			phrase: { words: "de quel quai", meaning: "from which platform" }
+		}
+	],
+	[
+		"train",
+		{
+			lang: "fr",
+			meaning: "train",
+			pos: "noun",
+			parts: [],
+			facts: [{ text: "masculine", kind: "agree" }],
+			phrase: { words: "le train pour Lyon", meaning: "the train to Lyon" }
+		}
+	],
+	[
+		"heure",
+		{
+			lang: "fr",
+			meaning: "hour",
+			pos: "noun",
+			parts: [],
+			facts: [{ text: "feminine", kind: "agree" }],
+			phrase: { words: "à quelle heure", meaning: "at what time" }
+		}
+	],
+	[
 		"voudrais",
 		{
 			lang: "fr",
