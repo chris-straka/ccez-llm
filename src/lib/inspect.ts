@@ -1,17 +1,7 @@
 /**
- * Inspect: single-character Han (kanji/hanzi) lookup overlay.
- *
- * Fully offline, fully data-driven (no hand-curated entries): splits
- * from the generated cjk-decomp subset plus readings, definitions,
- * stroke counts, and Kangxi radicals from the generated Unihan bundle.
- * No fetch, no worker, no network at runtime.
- *
- * Follow-up (reported honestly, not shipped): full stroke-ORDER path
- * animation needs per-character vector data (KanjiVG, ~10MB unpacked
- * for full coverage) plus a path player. Until that lands, the overlay
- * shows a schematic stroke-step preview driven by the stroke count —
- * clearly labeled as such — alongside components, count, radical,
- * and definition.
+ * Offline Han character data from the cjk-decomp subset and Unihan.
+ * The character inspector loads optional stroke vectors separately
+ * through kanjivg.ts, so these lookups also work without a network.
  */
 import { CJKDECOMP_SUBSET } from "./cjkdecomp-subset.generated";
 import { toHiragana, toKatakana } from "wanakana";
@@ -40,11 +30,7 @@ export interface InspectData {
 	japaneseOn: string | null;
 	/** Space-separated kun readings (Unihan kJapaneseKun), or null. */
 	japaneseKun: string | null;
-	/**
-	 * True when per-stroke vector paths are bundled for this character.
-	 * Always false until the KanjiVG follow-up lands; the overlay then
-	 * renders the schematic step preview instead of path animation.
-	 */
+	/** The offline dataset contains counts only. */
 	hasStrokePaths: false;
 }
 

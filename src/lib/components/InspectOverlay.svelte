@@ -1,13 +1,5 @@
-<!-- Character Inspect overlay: the single Han character under
-review with stroke order, components, count, radical, definition,
-and readings (Mandarin, Japanese on/kun) — all offline. Rendered
-through the shared `Modal.svelte` shell. The page owns the open
-character, its trail (components open in place, Back returns), the
-stroke vectors, the step, the reading locale default, and the
-voice; this component owns the overlay markup, the stepper, the
-locale toggle, the reading chips, and their surfaces (Svelte
-scoping binds the CSS to this markup). Data lookups already live in
-`$lib/inspect` and `$lib/reading` (unit-pinned). -->
+<!-- Readings and decomposition come from local data. The inspector loads
+stroke paths on demand and keeps the trail while opening components. -->
 <script lang="ts">
 	import { ui } from "$lib/ui.svelte";
 	import ActionIcon from "./ActionIcon.svelte";
@@ -24,7 +16,6 @@ scoping binds the CSS to this markup). Data lookups already live in
 	} from "$lib/reading";
 	import Modal from "./Modal.svelte";
 
-	/** Page-owned inspect behaviors. */
 	export interface InspectOverlayActions {
 		close: () => void;
 		/** Back along the trail of opened components. */
@@ -47,8 +38,7 @@ scoping binds the CSS to this markup). Data lookups already live in
 		strokes: string[] | null;
 		/** Current stroke step, 1-based. */
 		stroke: number;
-		/** Reading locale (the page defaults it on open; the
-		toggle writes it here). */
+		/** The toggle overrides the context-based reading language. */
 		lang?: HanOverlayLang;
 		/** A component was opened from a parent: Back shows. */
 		canBack?: boolean;

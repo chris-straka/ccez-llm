@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createReaderSession } from "$lib/reader-session.svelte";
+	import { createCharacterInspector } from "$lib/character-inspector.svelte";
 	import { createSearchPalette } from "$lib/search-palette.svelte";
 	import { createThreadFind } from "$lib/thread-find.svelte";
 	import { watchMultiTouch, type MultiTouchAction } from "$lib/multi-touch";
@@ -341,14 +343,7 @@
 		type CefrLevel
 	} from "$lib/news";
 	import { AnnotateMode } from "$lib/annotate-mode.svelte";
-	/* decomposeTree + readingChips render in `InspectOverlay.svelte`. */
-	import {
-		getInspectData,
-		inspectLangFor,
-		isHanChar,
-		shouldShowInspect,
-		clampStrokeStep
-	} from "$lib/inspect";
+	import { isHanChar, shouldShowInspect } from "$lib/inspect";
 	import {
 		correctSelMenuX,
 		selMenuIdleDecision,
@@ -372,7 +367,6 @@
 	} from "$lib/updates";
 	import { NativeTurns } from "$lib/native-turns.svelte";
 	import { replySystemPrompt } from "$lib/replyPrompt";
-	import { fetchStrokePaths } from "$lib/kanjivg";
 	import {
 		isAndroidUserAgent,
 		isIOSUserAgent,
@@ -406,7 +400,6 @@
 		chromeChord,
 		commandChord,
 		deleteScope,
-		inspectStepAction,
 		keyFacts,
 		answerCardKeyAction,
 		messageKeyAction,
@@ -461,8 +454,7 @@
 		annotationAnswer,
 		annotationFollowUp,
 		tidyAnnotationAnswer,
-		type LocalAid,
-		type HanOverlayLang
+		type LocalAid
 	} from "$lib/reading";
 	import { isFuriganaCached } from "$lib/furigana";
 	import {
@@ -524,15 +516,6 @@
 	import { backLayer, type BackLayer } from "$lib/androidBack";
 	import { filesFromNative } from "$lib/imageIn";
 	import ReaderView from "$lib/components/ReaderView.svelte";
-	import {
-		phraseIndexAtOffset,
-		readerKeyAction,
-		readerPhrases,
-		readerStep,
-		startReader,
-		type ReaderEvent,
-		type ReaderState
-	} from "$lib/reader";
 	import { WordList } from "$lib/wordList.svelte";
 	import { learnGrammar } from "$lib/grammarPractice";
 	import {
@@ -1663,7 +1646,7 @@
 		buzzTap();
 		if (settings.readerMode !== "off") {
 			annotateMode.selMenu = null;
-			void openReader(menu.quote);
+			void readerSession.open(menu.quote);
 			return;
 		}
 		// Japanese kanji speak their sentence reading, never the raw
@@ -2326,67 +2309,25 @@
 		note: (text) => flashToast(text),
 		lang: () => activeReplyCode
 	});
-	/**
-	 * Big-word reader (see reader.ts): the open session (null closed)
-	 * and the voice routing for its text. The reader speaks phrase by
-	 * phrase through startSpeech; a generation guard drops ends from
-	 * phrases a pause, jump, or close already replaced.
-	 */
 	// Voice speed rides module state in voice.ts (every speak path,
 	// web and native, reads it there).
 	$effect(() => setSpeechRate(settings.voiceSpeed ?? 1));
 	$effect(() => setSpeechVolume(settings.voiceVolume));
-	let reader = $state<ReaderState | null>(null);
+	const readerSession = createReaderSession(() => settings, {
+		language: async (text) => {
+			const fallback = latinFallback(settings.voiceLang);
+			const voices = webVoices();
+			const seed = await quoteLangFor(text, fallback);
+			return sentenceLangsFor(text, seed, voices, fallback);
+		},
+		speak: (text, lang, ended) =>
+			startSpeech("reader", text, lang, false, ended),
+		stop: () => {
+			if (speakingId === "reader") stopVoice();
+		}
+	});
+	const reader = $derived(readerSession.state);
 	const readerOpen = $derived(reader !== null);
-	let readerLang: string | ((sentence: string) => string) = "en-US";
-	let readerSeq = 0;
-	async function openReader(text: string, offset = 0): Promise<void> {
-		const mode = settings.readerMode;
-		if (mode === "off") return;
-		const phrases = readerPhrases(text, undefined, settings.readerWords ?? 0);
-		if (phrases.length === 0) return;
-		const fallback = latinFallback(settings.voiceLang);
-		const voices = webVoices();
-		const seed = await quoteLangFor(text, fallback);
-		readerLang = await sentenceLangsFor(text, seed, voices, fallback);
-		reader = startReader(
-			phrases,
-			mode,
-			phraseIndexAtOffset(text, phrases, offset)
-		);
-		speakReaderPhrase();
-	}
-	function speakReaderPhrase(): void {
-		const phrase = reader?.phrases[reader.index];
-		if (!phrase) return;
-		const seq = ++readerSeq;
-		const lang =
-			typeof readerLang === "function"
-				? readerLang(phrase.sentence)
-				: readerLang;
-		startSpeech("reader", phrase.text, lang, false, () => {
-			if (seq === readerSeq) stepReader("spoken");
-		});
-	}
-	function stepReader(event: ReaderEvent): void {
-		if (!reader) return;
-		const next = readerStep(reader, event);
-		reader = next.state;
-		if (next.effects.close) {
-			closeReader();
-			return;
-		}
-		if (next.effects.stop) {
-			readerSeq++;
-			stopVoice();
-		}
-		if (next.effects.speak) speakReaderPhrase();
-	}
-	function closeReader(): void {
-		readerSeq++;
-		reader = null;
-		if (speakingId === "reader") stopVoice();
-	}
 	/** Filter text for the shortcuts modal (⌘F focuses it while open). */
 	let shortcutQuery = $state("");
 	let shortcutInputEl: HTMLInputElement | null = $state(null);
@@ -2396,34 +2337,7 @@
 		shortcutQuery = "";
 		shortcutsOpen = true;
 	}
-	/**
-	 * Inspect overlay: the single Han character under review, or null
-	 * when closed. Same modal-veil/modal pattern as the shortcuts
-	 * overlay. Set from openInspect (selection menu), cleared by Esc,
-	 * backdrop click, or the × button.
-	 */
-	let inspectChar = $state<string | null>(null);
-	/** Characters inspected before the open one (a component tapped
-	in the decomposition pushes the parent here): Back pops. */
-	let inspectHistory = $state<string[]>([]);
-	/** Close the overlay and forget its trail. */
-	function closeInspect(): void {
-		inspectChar = null;
-		inspectHistory = [];
-	}
-	/** Open a component from the decomposition in place, keeping the
-	parent on the trail so Back returns to it. */
-	function inspectInto(ch: string): void {
-		if (!inspectChar || !isHanChar(ch) || ch === inspectChar) return;
-		inspectHistory = [...inspectHistory, inspectChar];
-		inspectChar = ch;
-	}
-	function inspectBack(): void {
-		const prev = inspectHistory.at(-1);
-		if (prev === undefined) return;
-		inspectHistory = inspectHistory.slice(0, -1);
-		inspectChar = prev;
-	}
+	const inspector = createCharacterInspector();
 	/** Read one Inspect reading aloud in its own voice: kana for the
 	Japanese on/kun chips, the character itself for Mandarin (the
 	voice gives it its tone). */
@@ -2436,77 +2350,6 @@
 		}
 		startSpeech("inspect", text, voiceLang);
 	}
-	/**
-	 * Reading locale for the Inspect overlay: kana present reads as
-	 * Japanese, else Chinese — the same rule as `ttsLangFor`.
-	 * Han-only text is genuinely ambiguous, so the overlay offers a
-	 * small JP/中文 toggle that writes this state.
-	 */
-	let inspectLang = $state<HanOverlayLang>("zh");
-	/** Current stroke step (1-based, manual only — never autoplay). */
-	let inspectStroke = $state(1);
-	const inspectData = $derived(
-		inspectChar ? getInspectData(inspectChar) : null
-	);
-	/** KanjiVG stroke paths for the open character (null until loaded). */
-	let inspectStrokes = $state<string[] | null>(null);
-	$effect(() => {
-		const ch = inspectChar;
-		inspectStroke = 1;
-		inspectStrokes = null;
-		if (!ch) return;
-		let live = true;
-		void fetchStrokePaths(ch).then((paths) => {
-			if (!live || inspectChar !== ch) return;
-			if (paths && paths.length > 0) inspectStrokes = paths;
-		});
-		return () => {
-			live = false;
-		};
-	});
-	/** Step the stroke preview, clamped to 1..total (never wraps). */
-	function stepInspect(delta: number): void {
-		const total = inspectStrokes?.length ?? inspectData?.strokeCount ?? 1;
-		inspectStroke = clampStrokeStep(inspectStroke, delta, total);
-	}
-	/**
-	 * Hold-to-repeat on the stepper arrows: a tap steps once via
-	 * click, holding past the beat keeps stepping every tick (brisk:
-	 * strokes are many, taps are for singles). The release click
-	 * after a hold is swallowed so it never double-steps; a close
-	 * mid-hold stops the chain.
-	 */
-	let strokeHoldTimer: ReturnType<typeof setTimeout> | null = null;
-	let strokeHeld = false;
-	const STROKE_HOLD_BEAT_MS = 280;
-	const STROKE_HOLD_TICK_MS = 85;
-	function startStrokeHold(delta: 1 | -1): void {
-		strokeHeld = false;
-		stopStrokeHold();
-		const tick = (): void => {
-			if (!inspectChar || !inspectStrokes?.length) {
-				strokeHoldTimer = null;
-				return;
-			}
-			strokeHeld = true;
-			stepInspect(delta);
-			strokeHoldTimer = setTimeout(tick, STROKE_HOLD_TICK_MS);
-		};
-		strokeHoldTimer = setTimeout(tick, STROKE_HOLD_BEAT_MS);
-	}
-	function stopStrokeHold(): void {
-		if (strokeHoldTimer) {
-			clearTimeout(strokeHoldTimer);
-			strokeHoldTimer = null;
-		}
-	}
-	function strokeStep(delta: 1 | -1): void {
-		if (strokeHeld) {
-			strokeHeld = false;
-			return;
-		}
-		stepInspect(delta);
-	}
 	/** Open the Inspect overlay for the live selection (single Han char only). */
 	function openInspect(): void {
 		if (!annotateMode.selMenu) return;
@@ -2515,9 +2358,7 @@
 		// One delegated tick for every open path (dock, menu, key):
 		// Android-only and toggle-gated inside, so desktop stays silent.
 		buzzTap();
-		inspectHistory = [];
-		inspectChar = quote;
-		inspectLang = inspectLangFor(quote, annotateMode.selMenu.context);
+		inspector.open(quote, annotateMode.selMenu.context);
 		annotateMode.clearSelection();
 		annotateMode.selMenu = null;
 	}
@@ -5924,7 +5765,7 @@
 		}
 		const stripped = speakable.replace(/```[\s\S]*?```/g, " ");
 		if (!quiet && settings.readerMode !== "off") {
-			void openReader(stripped);
+			void readerSession.open(stripped);
 			return true;
 		}
 		// Whole-message voice seeds the Latin sentences; each one then
@@ -6098,7 +5939,7 @@
 		}
 		// Reader on: read from this sentence to the end of the message.
 		if (settings.readerMode !== "off") {
-			void openReader(full, at);
+			void readerSession.open(full, at);
 			return;
 		}
 		void speakQuote(quote, msg.id, false, paragraph);
@@ -8390,7 +8231,7 @@
 			shortcutsOpen ||
 			palette.open ||
 			readerOpen ||
-			inspectChar !== null ||
+			inspector.char !== null ||
 			licensesView.open ||
 			dictManager.open ||
 			browserFloat;
@@ -8675,7 +8516,7 @@
 		androidUI
 			? backLayer({
 					"settings-sub": dictManager.open || licensesView.open,
-					inspect: inspectChar !== null,
+					inspect: inspector.char !== null,
 					shortcuts: shortcutsOpen,
 					"chat-switcher": chatSwitcherOpen,
 					palette: palette.open,
@@ -8709,8 +8550,7 @@
 				licensesView.open = false;
 				return;
 			case "inspect":
-				if (inspectHistory.length > 0) inspectBack();
-				else closeInspect();
+				inspector.back();
 				return;
 			case "shortcuts":
 				shortcutsOpen = false;
@@ -8763,7 +8603,7 @@
 				newsMode.unpick();
 				return;
 			case "reader":
-				closeReader();
+				readerSession.close();
 				return;
 			case "edit":
 				cancelMessageEdit();
@@ -9233,7 +9073,7 @@
 				!start.clean ||
 				shortcutsOpen ||
 				readerOpen ||
-				inspectChar
+				inspector.char
 			)
 				return null;
 			if (window.getSelection()?.isCollapsed === false) return null;
@@ -9395,7 +9235,7 @@
 					settingsOpen ||
 					shortcutsOpen ||
 					readerOpen ||
-					inspectChar ||
+					inspector.char ||
 					foldedIds.has(messageId)
 				)
 					return;
@@ -9586,7 +9426,7 @@
 					edgeTouch.inSwitcher ||
 					shortcutsOpen ||
 					readerOpen ||
-					inspectChar ||
+					inspector.char ||
 					!holdSwipeOpensChats(
 						edgeTouch,
 						edgeTouch.leftAt,
@@ -9879,7 +9719,13 @@
 				} else if (multiTouchSeen) {
 					return;
 				}
-				if (!androidUI || shortcutsOpen || readerOpen || inspectChar || !start)
+				if (
+					!androidUI ||
+					shortcutsOpen ||
+					readerOpen ||
+					inspector.char ||
+					!start
+				)
 					return;
 				const touch = event.changedTouches[0];
 				if (!touch) return;
@@ -10142,7 +9988,7 @@
 				return shortcutsOpen || readerOpen;
 			},
 			get modalOpen() {
-				return palette.open || inspectChar !== null;
+				return palette.open || inspector.char !== null;
 			},
 			dispatch: applyMultiTouch
 		});
@@ -10201,10 +10047,10 @@
 				// Opened from Settings: Esc closes it, Settings stays.
 				dictManager.open = false;
 				licensesView.open = false;
-			} else if (shortcutsOpen || inspectChar) {
+			} else if (shortcutsOpen || inspector.char) {
 				// A modal always wins Esc, even from inside the prompt.
 				shortcutsOpen = false;
-				closeInspect();
+				inspector.close();
 			} else if (chatSwitcherOpen) {
 				// The phone switcher dismisses like any modal.
 				closeChatSwitcher();
@@ -10286,7 +10132,7 @@
 				cancelAnnPop();
 				annotateMode.selMenu = null;
 				readingPanels.dismiss();
-				closeInspect();
+				inspector.close();
 				openLangMenu = null;
 				settingsOpen = false;
 				shortcutsOpen = false;
@@ -10331,17 +10177,8 @@
 				consumeEvent(event);
 				return;
 			}
-			// The reader owns the keyboard while open (same fence as
-			// the deck below): Space taps, arrows step, Esc closes.
 			if (reader) {
-				const readerKey = readerKeyAction({
-					...keyFacts(event),
-					repeat: event.repeat
-				});
-				if (readerKey === "pass") return;
-				consumeEvent(event);
-				if (readerKey === "close") closeReader();
-				else if (readerKey !== "swallow") stepReader(readerKey);
+				readerSession.handleKey(event);
 				return;
 			}
 			// Listening drill keys: Space stops what sounds or plays the
@@ -10431,7 +10268,7 @@
 					overlayOpen: stageOwnedByOverlay({
 						shortcutsOpen,
 						searchOpen: palette.open,
-						inspectOpen: inspectChar !== null,
+						inspectOpen: inspector.char !== null,
 						findOpen: find.open,
 						settingsOpen,
 						sidebarOpen: !settings.sidebarCollapsed
@@ -10452,19 +10289,7 @@
 					return;
 				}
 			}
-			// H/L step the Inspect stroke preview while it is open
-			// (never leaves the menu): bare keys only, never from a
-			// field, and never with modifiers.
-			const inspectStep = inspectStepAction({
-				...keyFacts(event),
-				inspectOpen: inspectChar !== null,
-				inField: isInspectFieldTarget(event.target)
-			});
-			if (inspectStep !== null) {
-				consumeEvent(event);
-				stepInspect(inspectStep);
-				return;
-			}
+			if (inspector.handleKey(event)) return;
 			// The shortcuts filter types freely: bare keys never reach
 			// the global bindings — only Esc (close) and ⌘F (focus)
 			// keep theirs, both handled below. Modified chords pass
@@ -11298,7 +11123,7 @@
 				settingsOpen,
 				settingsEl,
 				searchOpen: palette.open,
-				inspectOpen: inspectChar !== null,
+				inspectOpen: inspector.char !== null,
 				findOpen: find.open,
 				selectedIndex: selectedIdx,
 				hoveredIndex: hoveredIdx,
@@ -12403,6 +12228,8 @@
 			quoteNavigation.destroy();
 			threadScroll.destroy();
 			searchPalette.destroy();
+			inspector.close();
+			readerSession.close();
 			stopSpeaking();
 			stopNative();
 			releaseStudyWake();
@@ -13203,7 +13030,11 @@
 	{/if}
 
 	{#if reader}
-		<ReaderView {reader} onEvent={stepReader} onClose={closeReader} />
+		<ReaderView
+			{reader}
+			onEvent={readerSession.step}
+			onClose={readerSession.close}
+		/>
 	{/if}
 
 	{#if licensesView.open && settingsOpen}
@@ -13249,25 +13080,22 @@
 			chatTitle={searchChatTitle}
 		/>
 	{/if}
-	{#if inspectChar && inspectData}
-		<!-- Character Inspect overlay through the shared shell: the page
-		keeps the open character, vectors, step, and locale default;
-		InspectOverlay owns the overlay, stepper, toggle, and surfaces. -->
+	{#if inspector.char && inspector.data}
 		<InspectOverlay
-			char={inspectChar}
-			data={inspectData}
-			strokes={inspectStrokes}
-			stroke={inspectStroke}
-			bind:lang={inspectLang}
-			canBack={inspectHistory.length > 0}
+			char={inspector.char}
+			data={inspector.data}
+			strokes={inspector.paths}
+			stroke={inspector.stroke}
+			bind:lang={inspector.lang}
+			canBack={inspector.canBack}
 			actions={{
-				close: closeInspect,
-				back: inspectBack,
-				open: inspectInto,
+				close: inspector.close,
+				back: inspector.back,
+				open: inspector.into,
 				speak: speakInspectReading,
-				step: strokeStep,
-				holdStart: startStrokeHold,
-				holdStop: stopStrokeHold,
+				step: inspector.click,
+				holdStart: inspector.startHold,
+				holdStop: inspector.stopHold,
 				buzz: buzzInspectTap
 			}}
 		/>
