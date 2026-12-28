@@ -115,3 +115,58 @@ test("two tabs can save a new chat and rename the original without losing either
 		"Renamed"
 	);
 });
+
+test("a later question cannot take the first tab's slow reply", async ({
+	page,
+	context,
+	pageErrors
+}) => {
+	const archive = "ccez-llm-chats-v1";
+	await page.addInitScript((key) => {
+		localStorage.setItem("ccez-mock-provider", "1");
+		if (!localStorage.getItem(key)) {
+			localStorage.setItem(
+				key,
+				JSON.stringify([{ id: "shared", title: "Shared", messages: [] }])
+			);
+		}
+	}, archive);
+	// Both tabs share the clock. Hold the first request at the provider
+	// while the second tab sends and finishes an entire turn.
+	await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+	await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+	await page.goto("/");
+	await expect(page.locator(".hero")).toBeVisible();
+	const other = await context.newPage();
+	other.on("pageerror", (err) => pageErrors.push(err.message));
+	await other.goto("/");
+	await expect(other.locator(".hero")).toBeVisible();
+	const stored = () =>
+		page.evaluate((key) => localStorage.getItem(key), archive);
+	const started = () =>
+		(window as unknown as { __ccezMockStreams?: number }).__ccezMockStreams;
+	await page.evaluate(() => localStorage.setItem("ccez-mock-first-ms", "2000"));
+	const first = page.locator(".prompt .ta-input");
+	await first.fill("First question");
+	await first.press("Enter");
+	await expect.poll(stored).toContain("First question");
+	await expect.poll(() => page.evaluate(started)).toBe(1);
+	await page.evaluate(() => localStorage.removeItem("ccez-mock-first-ms"));
+	const second = other.locator(".prompt .ta-input");
+	await second.fill("Second question");
+	await second.press("Enter");
+	await expect.poll(() => other.evaluate(started)).toBe(1);
+	await page.clock.runFor(1000);
+	await expect.poll(stored).toContain("Mock reply to: Second question");
+	expect(await stored()).not.toContain("Mock reply to: First question");
+	await page.clock.runFor(2000);
+	await expect.poll(stored).toContain("Mock reply to: First question");
+	await other.reload();
+	await expect(other.locator("article .rendered")).toHaveText([
+		"First question",
+		"Mock reply to: First question",
+		"Second question",
+		"Mock reply to: Second question"
+	]);
+	await other.close();
+});

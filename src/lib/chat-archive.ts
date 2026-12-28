@@ -52,6 +52,30 @@ function mergeRows<T extends Chat | ChatMsg>(
 	return result;
 }
 
+/** A send saves its question immediately and its reply later. Another
+ * tab may have added a whole turn in between. Put the new answer beside
+ * its question without disturbing other rows or reviving a deleted one. */
+function mergeMessages(
+	before: ChatMsg[],
+	edited: ChatMsg[],
+	current: ChatMsg[]
+) {
+	const rows = mergeRows(before, edited, current);
+	const question = before.at(-1);
+	if (question?.role !== "user") return rows;
+	const localIndex = edited.findIndex((m) => m.id === question.id);
+	if (localIndex < 0) return rows;
+	const reply = edited[localIndex + 1];
+	if (reply?.role !== "assistant") return rows;
+	const promptAt = rows.findIndex((m) => m.id === question.id);
+	const replyAt = rows.findIndex((m) => m.id === reply.id);
+	if (promptAt >= 0 && replyAt > promptAt + 1) {
+		const [answer] = rows.splice(replyAt, 1);
+		rows.splice(promptAt + 1, 0, answer!);
+	}
+	return rows;
+}
+
 function mergeChat(before: Chat, edited: Chat, current: Chat): Chat {
 	const result = { ...current };
 	for (const key of new Set([
@@ -62,7 +86,7 @@ function mergeChat(before: Chat, edited: Chat, current: Chat): Chat {
 		if (!(key in edited)) delete result[key];
 		else Object.assign(result, { [key]: edited[key] });
 	}
-	result.messages = mergeRows(
+	result.messages = mergeMessages(
 		before.messages,
 		edited.messages,
 		current.messages

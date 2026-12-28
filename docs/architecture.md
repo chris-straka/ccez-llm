@@ -333,7 +333,8 @@ history. Web Locks serialize browser saves where available. A tab can
 keep streaming without replacing the conversation it has open. Reload
 to see another tab’s changes.
 
-Separate appends survive, and an unrelated save cannot revive a deleted
+Separate appends survive. If two tabs send at once, each answer stays
+beside its original question. An unrelated save cannot revive a deleted
 chat. When both tabs edit the same message, the stored version wins and
 the other tab warns the reader to copy their edits before reloading.
 [Merge tests](../src/lib/chat-archive.test.ts) cover conflicts and failed

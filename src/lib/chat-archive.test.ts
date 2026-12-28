@@ -7,9 +7,19 @@ import {
 	appendAssistantMessage,
 	activeChat,
 	deleteMessage,
+	editMessageContent,
+	sendMessage,
 	persistChats
 } from "./chat";
 import { onSaveFailure } from "./save-failure";
+
+function reply(content: string) {
+	return {
+		id: "fake",
+		chat: vi.fn(),
+		stream: () => Promise.resolve({ content, usage: null })
+	};
+}
 
 function tabs() {
 	const data = new Map<string, string>();
@@ -61,6 +71,34 @@ describe("saving from multiple tabs", () => {
 			"Again"
 		]);
 		expect(activeChat(second)).toBe(original);
+	});
+	it("keeps each streamed reply with its own question when two tabs send together", async () => {
+		const { first, second, store, load } = tabs();
+		await Promise.all([
+			sendMessage(first, reply("Answer A"), "", "Question A", {}, store),
+			sendMessage(second, reply("Answer B"), "", "Question B", {}, store)
+		]);
+		expect(activeChat(load()).messages.map((m) => m.content)).toEqual([
+			"Hello",
+			"Question A",
+			"Answer A",
+			"Question B",
+			"Answer B"
+		]);
+	});
+
+	it("preserves the saved edit and warns the other writer about a conflicting edit", async () => {
+		const { first, store, load } = tabs();
+		await sendMessage(first, reply("Reply"), "", "Question", {}, store);
+		const second = load();
+		const id = activeChat(first).messages[1]!.id;
+		const warn = vi.fn();
+		onSaveFailure(warn);
+		editMessageContent(first, id, "First version", {}, store);
+		editMessageContent(second, id, "Different version", {}, store);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("another tab"));
+		expect(activeChat(load()).messages[1]?.content).toBe("First version");
+		expect(activeChat(second).messages[1]?.content).toBe("Different version");
 	});
 	it("keeps a message deletion when a late reply arrives elsewhere", () => {
 		const { first, second, id, load, store } = tabs();
