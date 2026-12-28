@@ -46,9 +46,9 @@ interface ScrollContext {
 	newestIndex: number;
 }
 
-// The route owns focus and selection. All scrolling, including key repeats,
+// The thread cursor owns focus and selection. All scrolling, including key repeats,
 // belongs to the viewport that received the first press.
-type Destination =
+export type ScrollDestination =
 	| "enter-scroll"
 	| "enter-edit"
 	| "exit-scroll"
@@ -113,7 +113,7 @@ export function createScrollShortcuts(
 		facts: KeyEventFacts,
 		context: ScrollContext,
 		editable: boolean
-	): Destination {
+	): ScrollDestination {
 		const modalOpen =
 			context.shortcutsOpen || context.searchOpen || context.inspectOpen;
 		const typing = editable || context.inSidebar;
@@ -160,7 +160,7 @@ export function createScrollShortcuts(
 		event: KeyboardEvent,
 		facts: KeyEventFacts,
 		context: ScrollContext
-	): Destination {
+	): ScrollDestination {
 		const now = Date.now();
 		const action = scrollModeAction({
 			...facts,
@@ -206,7 +206,7 @@ export function createScrollShortcuts(
 	return function handle(
 		event: KeyboardEvent,
 		context: ScrollContext
-	): Destination {
+	): ScrollDestination {
 		const facts = keyFacts(event);
 		if (
 			scrollEnterAction({

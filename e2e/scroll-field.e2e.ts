@@ -37,3 +37,21 @@ test("scroll mode keeps field keys in settings", async ({ page }) => {
 	await expect(target).toHaveValue(/dijk/);
 	await expect(target).toBeFocused();
 });
+
+test("Ctrl+G only returns to the composer when the cursor started there", async ({
+	page
+}) => {
+	const prompt = page.locator(".prompt .ta-input");
+	await enterScroll(page);
+	await page.keyboard.press("Control+g");
+	await expect(prompt).toBeFocused();
+	await prompt.blur();
+	await page.keyboard.press("Control+g");
+	// A short thread can end above the reading line. The cursor still
+	// selects its last message without moving DOM focus to that row.
+	await expect(page.locator("article.selected")).toHaveCount(1);
+	await expect(prompt).not.toBeFocused();
+	await page.keyboard.press("Control+g");
+	await expect(page.locator("article.selected")).toHaveCount(0);
+	await expect(prompt).not.toBeFocused();
+});

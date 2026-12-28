@@ -179,7 +179,7 @@
 	} from "$lib/editor";
 	import { createTextareaEditor } from "$lib/textarea-editor";
 	import { errorMessage } from "$lib/errors";
-	import { indexAtViewportLine, viewCursorLine } from "$lib/scrollkeys";
+	import { createThreadCursor } from "$lib/thread-cursor.svelte";
 	import {
 		hydrateSecrets,
 		migrateLegacySecret,
@@ -472,15 +472,26 @@
 		}
 		threadScroll.onScroll(updateWpPos);
 	}
-	let focusMode: "edit" | "scroll" = $state("edit");
-	/**
-	 * Whether scroll mode started in the prompt: only then does Ctrl+G
-	 * hop back to a focused, type-ready composer. Entering from a
-	 * deactivated prompt (Ctrl+G at the view, search/find landings)
-	 * stays out — there is nothing to hop back to.
-	 */
-	let scrollFromPrompt = false;
-	let selectedIdx = $state(-1);
+	const cursor = createThreadCursor({
+		get box() {
+			return scrollBox;
+		},
+		get view() {
+			return viewChat;
+		},
+		get activeCount() {
+			return chat.messages.length;
+		},
+		get editor() {
+			return editor;
+		},
+		get prompt() {
+			return promptVisibility;
+		},
+		get sidebarCollapsed() {
+			return settings.sidebarCollapsed;
+		}
+	});
 	let hoveredIdx = $state(-1);
 	/**
 	 * Latest window pointer point (keyboard speech chords read the
@@ -871,7 +882,7 @@
 		enter: () => {
 			settings.sidebarCollapsed = true;
 			persistSettings();
-			enterEditMode();
+			cursor.edit();
 		}
 	});
 	const shortcutKeys = createShortcutKeys(exitFullscreen);
@@ -915,13 +926,13 @@
 		hoverBadge: (id) => {
 			annotateMode.hoverBadgeId = id;
 		},
-		pulse: pulseLanded
+		pulse: cursor.pulse
 	});
 	const inlineEditor = createInlineEditor(
 		{
 			commit: commitMessageEdit,
 			cancel: cancelMessageEdit,
-			hopOut: enterScrollMode
+			hopOut: () => cursor.enterScroll("thread")
 		},
 		attachmentFeedback
 	);
@@ -1649,14 +1660,14 @@
 			case "dismiss-or-sidebar":
 				if (settingsOpen) {
 					settingsOpen = false;
-					enterEditMode();
+					cursor.edit();
 				} else toggleSidebarFromKeyboard();
 				break;
 			case "dismiss-or-settings":
 				if (!settings.sidebarCollapsed) {
 					settings.sidebarCollapsed = true;
 					persistSettings();
-					enterEditMode();
+					cursor.edit();
 				} else toggleSettingsPanel();
 				break;
 			case "shortcuts-toggle":
@@ -1772,14 +1783,8 @@
 			if (index >= 0 && androidUI && threadFind.openAt(chat, query, index))
 				return;
 			if (index >= 0) {
-				// The jump lands silently: the message scrolls into view
-				// and takes DOM focus (Tab still walks message order),
-				// but nothing is selected — edit mode owns j/k from here
-				// so they glide instead of walking from a cursor. (No
-				// enterEditMode: focus stays on the message, not the
-				// composer.)
-				focusMode = "edit";
-				selectedIdx = -1;
+				// Keep focus on the match and let J/K scroll freely.
+				cursor.clear();
 				revealMatch(index, hitMatchText(hit), true);
 				return;
 			}
@@ -1800,18 +1805,14 @@
 			const el = document.getElementById(`msg-${index}`);
 			if (focus) el?.focus({ preventScroll: true });
 			if (flashText) quoteNavigation.jump(msg.id, flashText);
-			else {
-				el?.scrollIntoView({ block: "center", behavior: "smooth" });
-				pulseLanded(index);
-			}
+			else cursor.reveal(index, "center");
 		});
 	}
 
 	const threadFind = createThreadFind(
 		() => viewChat,
 		(index, text) => {
-			enterScrollMode();
-			selectedIdx = index;
+			cursor.enterScroll("thread", index);
 			revealMatch(index, text, false);
 		}
 	);
@@ -1843,8 +1844,7 @@
 	function closeFind(): void {
 		threadFind.close();
 		// Clear the parked selection before the composer takes focus.
-		focusMode = "edit";
-		selectedIdx = -1;
+		cursor.clear();
 		editor?.focus();
 	}
 
@@ -2378,7 +2378,7 @@
 			// keep the old path — and a stay IS a fresh chat (past
 			// the newest end while it is still empty), so the mint
 			// flag lands it in the prompt too, ready to type.
-			if (focus || focusMint) enterEditMode();
+			if (focus || focusMint) cursor.edit();
 			return;
 		}
 		if (step.kind === "mint") {
@@ -2403,7 +2403,7 @@
 			settings.sidebarCollapsed = true;
 			settingsOpen = false;
 			persistSettings();
-			if (focus || focusMint) enterEditMode();
+			if (focus || focusMint) cursor.edit();
 			buzzBeat("send");
 			return;
 		}
@@ -2417,7 +2417,7 @@
 		// mint flag lands it in the prompt too, never a visible but
 		// unfocused composer.
 		const landedEmpty = activeChat(chatState).messages.length === 0;
-		if (focus || (focusMint && landedEmpty)) enterEditMode();
+		if (focus || (focusMint && landedEmpty)) cursor.edit();
 	}
 
 	/** Unsent composer extras quote one chat's messages — never carry over. */
@@ -2461,7 +2461,7 @@
 		settings.sidebarCollapsed = true;
 		settingsOpen = false;
 		persistSettings();
-		if (!androidUI) enterEditMode();
+		if (!androidUI) cursor.edit();
 		else promptVisibility.restore();
 		// Every caller is an explicit user action (button, menu,
 		// deep link, chord) — never the auto-mint — so this never
@@ -3095,10 +3095,7 @@
 			flashErrorToast("Annotation no longer exists");
 			return;
 		}
-		document
-			.querySelector(`#msg-${target.index}`)
-			?.scrollIntoView({ block: "center", behavior: "smooth" });
-		pulseLanded(target.index);
+		cursor.reveal(target.index, "center");
 	}
 
 	/** Leaving a chat closes every annotation surface it owned: the
@@ -3486,10 +3483,7 @@
 					// Land on the new reply's start and pulse it.
 					requestAnimationFrame(() => {
 						const last = Math.max(viewChat.messages.length - 1, 0);
-						document
-							.getElementById(`msg-${last}`)
-							?.scrollIntoView({ block: "start", behavior: "smooth" });
-						pulseLanded(last);
+						cursor.reveal(last, "start");
 					});
 				});
 			}
@@ -3559,7 +3553,7 @@
 				)
 					return false;
 				if (claim && !claim()) return false;
-				focusMode = "edit";
+				cursor.markEditing();
 				stopVoice();
 				editor?.clear();
 				composerFiles.reset();
@@ -3830,179 +3824,6 @@
 	});
 	$effect(() => threadScroll.reflectStick());
 
-	function jumpTo(index: number) {
-		// A trim hides the prefix: selection never parks on an
-		// unmounted row (gg lands on the first visible message).
-		selectedIdx = Math.max(index, Math.max(trimPointIndex(viewChat), 0));
-		document
-			.getElementById(`msg-${selectedIdx}`)
-			?.scrollIntoView({ block: "start", behavior: "smooth" });
-	}
-
-	/** Tint a landed message once (see `article.landed` in app.css),
-	starting when the jump's scroll settles so the fade plays in view.
-	A repeat landing restarts it. */
-	function pulseLanded(index: number): void {
-		const start = (): void => {
-			const el = document.getElementById(`msg-${index}`);
-			if (!el) return;
-			el.classList.remove("landed");
-			void el.offsetWidth;
-			el.classList.add("landed");
-			el.addEventListener("animationend", () => el.classList.remove("landed"), {
-				once: true
-			});
-		};
-		const box = scrollBox;
-		if (!(box instanceof HTMLElement) || !("onscrollend" in box)) {
-			setTimeout(start, 450);
-			return;
-		}
-		let done = false;
-		const go = (): void => {
-			if (done) return;
-			done = true;
-			box.removeEventListener("scrollend", go);
-			start();
-		};
-		box.addEventListener("scrollend", go);
-		// No scroll (already in view) never fires scrollend.
-		setTimeout(go, 600);
-	}
-
-	/**
-	 * Ctrl+G with the prompt unfocused: enter scroll mode with the cursor
-	 * on the current message in view (topmost visible), so j/k/gg/G walk
-	 * from where the user is looking instead of the newest message.
-	 */
-	function scrollToViewCursor(): void {
-		// Detached entry: a later Ctrl+G stays out of the prompt (a
-		// stale prompt-entry must not hop back).
-		scrollFromPrompt = false;
-		enterScrollMode();
-		const messages = chat.messages;
-		if (messages.length === 0) return;
-		const viewport = scrollBox?.getBoundingClientRect();
-		const top = viewport?.top ?? 0;
-		const bottom = viewport?.bottom ?? window.innerHeight;
-		// The message crossing a line a few lines below the viewport
-		// top — a bottom sliver of the message above never wins, and a
-		// taller-than-viewport message still matches by coverage.
-		const line = viewCursorLine(top, bottom);
-		for (let i = 0; i < messages.length; i++) {
-			const el = document.getElementById(`msg-${i}`);
-			if (!el) continue;
-			const r = el.getBoundingClientRect();
-			if (r.bottom > line && r.top < bottom) {
-				selectedIdx = i;
-				el.focus({ preventScroll: true });
-				return;
-			}
-		}
-		selectedIdx = messages.length - 1;
-	}
-
-	/**
-	 * Index of the rendered message in the middle of the screen (the
-	 * m/n pick): viewport-center line through the message rects, -1
-	 * with no messages on screen. Missing nodes are skipped, so the
-	 * measured array re-aligns to rendered indexes before picking.
-	 */
-	function centerMessageIndex(): number {
-		const box = scrollBox;
-		if (!box) return -1;
-		const rect = box.getBoundingClientRect();
-		const line = rect.top + rect.height / 2;
-		const items: { index: number; top: number; bottom: number }[] = [];
-		for (let i = 0; i < viewChat.messages.length; i++) {
-			const el = document.getElementById(`msg-${i}`);
-			if (!el) continue;
-			const r = el.getBoundingClientRect();
-			items.push({ index: i, top: r.top, bottom: r.bottom });
-		}
-		const at = indexAtViewportLine(
-			items.map((item) => ({ top: item.top, bottom: item.bottom })),
-			line
-		);
-		return at < 0 ? -1 : (items[at]?.index ?? -1);
-	}
-
-	function enterScrollMode() {
-		focusMode = "scroll";
-		// The prompt goes fully dormant: no caret and no typing —
-		// keystrokes land on the window, where scroll mode owns the
-		// J/K keys and ignores the rest.
-		editor?.blur();
-		if (selectedIdx < 0 && chat.messages.length > 0) {
-			selectedIdx = chat.messages.length - 1;
-		}
-	}
-
-	function enterEditMode() {
-		focusMode = "edit";
-		// A fresh editing context always shows the prompt: a minted
-		// chat (or any landing here) must never inherit a hidden bar.
-		promptVisibility.restore();
-		// Where focus sat on entry (a settings panel, a toolbar
-		// button) is not "moved since": the retries below must land
-		// past it, or a parked composer never takes the caret.
-		const from = document.activeElement;
-		editor?.focus();
-		// Landed at once: no retries, or a blur right after (Esc, a
-		// click away) would be undone by the next frame's refocus.
-		if (closestFromTarget(document.activeElement, ".prompt .ta-input")) return;
-		// The visible flip (including its visibility ramp) lands async:
-		// arriving from a hidden or parked composer, the sync focus
-		// above hits a hidden node and no-ops. Retry on frames until
-		// the composer is truly focusable, unless focus has since moved
-		// somewhere meaningful (a message, modal, or field).
-		void tick().then(() => {
-			let frames = 0;
-			const land = (): void => {
-				// A frame scheduled before a dismiss must not fire
-				// after it: focusing a re-hidden composer restores it
-				// via focusin, undoing the dismiss (or un-idling under
-				// a summon key, which then types instead of summoning).
-				if (promptVisibility.idle) return;
-				const active = document.activeElement;
-				// A closing sidebar's row is not a settled home: entering
-				// from the list focuses the composer only after the
-				// collapse drops that row, so keep retrying through it.
-				const settled =
-					active &&
-					active !== document.body &&
-					active !== from &&
-					!(settings.sidebarCollapsed && active.closest("aside"));
-				if (settled) return;
-				const node = document.querySelector<HTMLElement>(".prompt .ta-input");
-				if (node && getComputedStyle(node).visibility !== "hidden") {
-					editor?.focus();
-					// A parked-composer focus no-ops silently: only stop
-					// when the caret actually landed.
-					const landed = closestFromTarget(
-						document.activeElement,
-						".prompt .ta-input"
-					);
-					if (landed) return;
-				}
-				if (++frames < 60) requestAnimationFrame(land);
-			};
-			requestAnimationFrame(land);
-		});
-	}
-
-	/**
-	 * Leave scroll mode without touching the prompt: for entries from
-	 * a deactivated prompt, Ctrl+G and Esc step back out to the same
-	 * deactivated state (nothing selected, no focus stolen).
-	 */
-	function exitScrollMode(): void {
-		focusMode = "edit";
-		selectedIdx = -1;
-		if (document.activeElement instanceof HTMLElement)
-			document.activeElement.blur();
-	}
-
 	/**
 	 * Fullscreen toggle (Cmd+E, Ctrl+Cmd+F): Tauri window chrome when
 	 * shelled, the web Fullscreen API in a browser. The shell path
@@ -4062,7 +3883,7 @@
 		} catch {
 			// Fall through to focusing the composer.
 		}
-		enterEditMode();
+		cursor.edit();
 	}
 
 	function cycleProvider(direction: 1 | -1) {
@@ -4443,10 +4264,7 @@
 			// keeps Enter/Alt+Enter. (Snapshot-safe: the UA detection
 			// above runs in this same mount, before the editor builds.)
 			enterSubmits: !androidUI,
-			onHopOut: () => {
-				scrollFromPrompt = true;
-				enterScrollMode();
-			},
+			onHopOut: () => cursor.enterScroll("prompt"),
 			...composerFiles.handlers,
 			onLongTextPasted: composerFiles.addText,
 			onAutogrow: () => promptGlide?.measure(),
@@ -4661,7 +4479,7 @@
 		swapComposerDraft(chatState.activeChatId, chatId as ChatId);
 		selectChat(chatState, chatId as ChatId);
 		drafts.restoreChat(chatId);
-		enterEditMode();
+		cursor.edit();
 	}
 
 	/**
@@ -4880,7 +4698,7 @@
 					el?.closest(".messages .rendered, .news-card-title")
 				)
 					annotateMode.clearSelection();
-				if (focusMode === "scroll" && !scrollFromPrompt) exitScrollMode();
+				cursor.escape();
 				return;
 			}
 			default:
@@ -5054,7 +4872,7 @@
 	function restorePrompt() {
 		promptVisibility.restore();
 		// Focus only after the hidden composer is back in the layout.
-		void tick().then(() => enterEditMode());
+		void tick().then(() => cursor.edit());
 	}
 
 	function runCommand(command: CommandAction, inEditor: boolean) {
@@ -5204,7 +5022,7 @@
 		composerFiles.setText(
 			expandDraft(editor.getText(), quote, expandAskFor(activeReplyCode))
 		);
-		enterEditMode();
+		cursor.edit();
 		void tick().then(() => editor?.caretToEnd());
 	}
 
@@ -5230,7 +5048,7 @@
 				return true;
 			case "pin-pinyin":
 			case "pin-furigana": {
-				const target = viewChat.messages[centerMessageIndex()];
+				const target = viewChat.messages[cursor.centerIndex()];
 				const kind = action === "pin-pinyin" ? "pinyin" : "furigana";
 				if (!target || !aids.toggle(target, kind, activeReplyCode))
 					return false;
@@ -5344,25 +5162,18 @@
 		const destination = threadScroll.handleKey(event, {
 			inEditor,
 			inSidebar: isSidebarTarget(event.target),
-			inScrollMode: focusMode === "scroll",
-			scrollFromPrompt,
+			inScrollMode: cursor.mode === "scroll",
+			scrollFromPrompt: cursor.fromPrompt,
 			phone: androidUI,
 			...keyboardOverlays(),
 			sheetOpen: dictManager.open || licensesView.open,
 			settingsEl,
-			selectedIndex: selectedIdx,
+			selectedIndex: cursor.selected,
 			hoveredIndex: hoveredIdx,
 			visibleCount: viewChat.messages.length,
 			newestIndex: chat.messages.length - 1
 		});
-		if (destination === "enter-scroll") scrollToViewCursor();
-		else if (destination === "enter-edit") enterEditMode();
-		else if (destination === "exit-scroll") exitScrollMode();
-		else if (destination) {
-			jumpTo(destination.index);
-			// jumpTo clamps the selection to the visible part of a trimmed chat.
-			if (destination.pulse) pulseLanded(selectedIdx);
-		}
+		cursor.move(destination);
 	}
 
 	// Run handlers lazily. A field may keep its browser default while
@@ -5763,9 +5574,7 @@
 			get thread() {
 				return scrollBox;
 			},
-			edit: () => {
-				focusMode = "edit";
-			}
+			edit: cursor.markEditing
 		});
 
 		signal.addEventListener(
@@ -5843,6 +5652,7 @@
 			refsCard.close();
 			noteEditor.close();
 			quoteNavigation.destroy();
+			cursor.destroy();
 			threadScroll.destroy();
 			searchPalette.destroy();
 			inspector.close();
@@ -5870,7 +5680,7 @@
 <div
 	class="app"
 	bind:this={appEl}
-	data-focus-mode={focusMode}
+	data-focus-mode={cursor.mode}
 	data-shell={tauriBackendAvailable() ? "tauri" : "browser"}
 	data-android={androidUI || null}
 	data-ios={iosUI || null}
@@ -6019,8 +5829,7 @@
 					wpOpen = false;
 				},
 				jump: (index: number, event: MouseEvent) => {
-					jumpTo(index);
-					pulseLanded(selectedIdx);
+					cursor.move({ index, pulse: true });
 					wpOpen = false;
 					buzzTap();
 					// Mouse jumps release focus so hover-outside can
@@ -6038,8 +5847,8 @@
 			messages={viewChat.messages}
 			trimIdx={trimPointIndex(viewChat)}
 			onUndoTrim={() => undoTrim(viewChat)}
-			{focusMode}
-			{selectedIdx}
+			focusMode={cursor.mode}
+			selectedIdx={cursor.selected}
 			{speakingId}
 			{speakingSelection}
 			{aids}
