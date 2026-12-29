@@ -213,6 +213,24 @@ function selectedContext(text: string, start: number, end: number): string {
 	);
 }
 
+/** A star sends just the sentence containing the tapped occurrence. */
+export function learningContext(context: string, quote: string) {
+	const marked = context.startsWith(selectionNotice);
+	const raw = marked ? context.slice(selectionNotice.length) : context;
+	const at = marked ? raw.indexOf("【") : raw.indexOf(quote);
+	if (!quote.trim() || at < 0) return;
+	const text = marked ? raw.replace("【", "").replace("】", "") : raw;
+	const term = quote.trim();
+	const stop = /[.!?。！？\n]/u;
+	let start = at;
+	let end = at + quote.length;
+	while (start > 0 && !stop.test(text[start - 1]!)) start--;
+	while (end < text.length && !stop.test(text[end]!)) end++;
+	const sentence = text.slice(start, end + 1).trim();
+	if (sentence.length <= 360 && sentence !== term && sentence.includes(term))
+		return { term, sentence };
+}
+
 /** Preserve the occurrence chosen by paragraphForQuote even when a long
  * paragraph must be shortened for the grammar request. */
 export function studyContext(context: string, quote: string) {

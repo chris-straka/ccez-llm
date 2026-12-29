@@ -147,7 +147,7 @@
 	import { serveAgent } from "$lib/agent";
 	import { QUICK_ASK_PREFIX, serveQuickAsk } from "$lib/quickAsk";
 	import { NotePrefetch, noteKey, wordsToPrefetch } from "$lib/note-prefetch";
-	import { paragraphForQuote } from "$lib/quote-match";
+	import { learningContext, paragraphForQuote } from "$lib/quote-match";
 	import { resolveProviderFor } from "$lib/providers/resolve";
 	import { createSleepClaim } from "$lib/sleep-claim";
 	import { cycleThinkingId } from "$lib/providers/thinking";
@@ -1384,6 +1384,12 @@
 			null
 		);
 	}
+	function usageFor(ann: Annotation) {
+		const context =
+			ann.story?.title ??
+			annotateMode.answerContextFor(ann, ann.quote, ann.at ?? 0, "prompt");
+		return learningContext(context, ann.quote);
+	}
 	/**
 	 * Ask for the dictionary form on the first star and reuse it on
 	 * later toggles. Without a model, save the quoted phrase itself.
@@ -1393,7 +1399,7 @@
 		lang: string
 	): Promise<void> {
 		if (ann.listForm) {
-			await wordList.toggleLearning(lang, ann.listForm);
+			await wordList.toggleLearning(lang, ann.listForm, usageFor(ann));
 			return;
 		}
 		if (phraseStarring.has(ann.id)) return;
@@ -1424,7 +1430,7 @@
 		drafts.setListForm(ann.id, form);
 		phraseStarring.delete(ann.id);
 		if (wordList.status(lang, form) !== "learning")
-			await wordList.toggleLearning(lang, form);
+			await wordList.toggleLearning(lang, form, usageFor(ann));
 	}
 	/** The browser beside the chat (desktop shell; docs/design/browser-pane.md). */
 	const browser = new BrowserPane({
@@ -5990,7 +5996,8 @@
 							const c = answered.card!;
 							void wordList.toggleLearning(
 								c.lang!,
-								listWord(c, answered.quote)
+								listWord(c, answered.quote),
+								usageFor(answered)
 							);
 						}
 					: plang

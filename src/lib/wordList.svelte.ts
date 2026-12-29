@@ -19,6 +19,7 @@ interface Change {
 	status: WordStatus;
 	at: number;
 	from: string;
+	context?: { term: string; sentence: string };
 }
 
 const KEY = "ccez-llm-word-list-v1";
@@ -222,7 +223,11 @@ export class WordList {
 	}
 
 	/** Learning, or back to new: the star. */
-	async toggleLearning(lang: string, word: string): Promise<void> {
+	async toggleLearning(
+		lang: string,
+		word: string,
+		context?: Change["context"]
+	): Promise<void> {
 		// Saved under its headword, the same form in every app; a word
 		// with none saves nothing (unstarring one kept from before the
 		// move still works, by the form it was kept in). A phrase with
@@ -245,6 +250,7 @@ export class WordList {
 			// capital ("Wasser"); the server folds case for its key.
 			word: w,
 			status: next,
+			...(next === "learning" && context ? { context } : {}),
 			at: Date.now(),
 			from: "ccez-llm"
 		});

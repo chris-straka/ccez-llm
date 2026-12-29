@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { learningContext, paragraphForQuote } from "./quote-match";
 import { WordList } from "./wordList.svelte";
 
 const path = (url: RequestInfo | URL) =>
@@ -10,6 +11,26 @@ const reply = (body: unknown, ok = true) =>
 
 describe("the shared word list", () => {
 	beforeEach(() => localStorage.clear());
+
+	it("only shares the starred sentence for a learning save", async () => {
+		const source = "Il vole haut. Il vole mon sac. Fin.";
+		const context = learningContext(
+			paragraphForQuote(source, "vole", 1, "prompt"),
+			"vole"
+		);
+		expect(context).toEqual({ term: "vole", sentence: "Il vole mon sac." });
+		const posted: unknown[] = [];
+		const list = new WordList("https://words.test", async (url, init) => {
+			if (path(url) === "/headwords") return reply({ voler: "voler" });
+			if (init?.method === "POST")
+				posted.push(...(JSON.parse(init.body as string) as unknown[]));
+			return reply({ words: [], seq: 0 });
+		});
+		await list.toggleLearning("fr", "voler", context);
+		await list.toggleLearning("fr", "voler", context);
+		expect(posted[0]).toMatchObject({ word: "voler", context });
+		expect(posted[1]).not.toHaveProperty("context");
+	});
 
 	it("stars a word as learning, sends it, and takes in other apps' changes", async () => {
 		const send = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
