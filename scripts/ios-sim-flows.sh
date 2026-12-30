@@ -16,14 +16,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 
 # Newest available iPhone runtime + a non-Max Pro device type.
-DEVICE_TYPE="$(xcrun simctl list devicetypes -j | python3 -c '
-import json, sys
-types = [t for t in json.load(sys.stdin)["devicetypes"] if t["name"].startswith("iPhone") and "Pro" in t["name"] and "Max" not in t["name"]]
-print(types[-1]["identifier"])')"
-RUNTIME="$(xcrun simctl list runtimes -j | python3 -c '
-import json, sys
-rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS" and r["isAvailable"]]
-print(rts[-1]["identifier"])')"
+cargo build --quiet --locked --manifest-path "$HERE/sim-query/Cargo.toml" --target-dir "$HERE/sim-query/target"
+QUERY="$HERE/sim-query/target/debug/sim-query"
+DEVICE_TYPE="$(xcrun simctl list devicetypes -j | "$QUERY" devicetypes)"
+RUNTIME="$(xcrun simctl list runtimes -j | "$QUERY" runtimes)"
 echo "device type: $DEVICE_TYPE"
 echo "runtime:     $RUNTIME"
 UDID="$(xcrun simctl create ccez-preview "$DEVICE_TYPE" "$RUNTIME")"
@@ -57,26 +53,7 @@ shot() {
 # matches the regex (case-insensitive), as "x y" in points.
 find_ax() {
   [ "$HAVE_IDB" = 1 ] || return 1
-  idb ui describe-all --udid "$UDID" --json 2>/dev/null | python3 -c '
-import json, re, sys
-pat = re.compile(sys.argv[1], re.I)
-want_type = sys.argv[2] if len(sys.argv) > 2 else ""
-raw = sys.stdin.read().strip()
-try:
-    els = json.loads(raw)
-except ValueError:
-    els = [json.loads(line) for line in raw.splitlines() if line.strip()]
-    if els and isinstance(els[0], list):
-        els = els[0]
-for e in els:
-    fields = [str(e.get(k) or "").strip() for k in ("AXLabel", "AXValue", "title")]
-    if want_type and want_type.lower() not in str(e.get("type", "")).lower():
-        continue
-    if any(f and pat.search(f) for f in fields):
-        f = e["frame"]
-        print(int(f["x"] + f["width"] / 2), int(f["y"] + f["height"] / 2))
-        sys.exit(0)
-sys.exit(1)' "$@"
+  idb ui describe-all --udid "$UDID" --json 2>/dev/null | "$QUERY" all "$@"
 }
 
 tap_ax() {
@@ -98,20 +75,7 @@ scan_xy() {
   [ "$HAVE_IDB" = 1 ] || return 1
   local pat="$1" x="${2:-120}" y
   for y in $(seq 60 10 800); do
-    idb ui describe-point --udid "$UDID" --json "$x" "$y" 2>/dev/null | python3 -c '
-import json, re, sys
-try:
-    e = json.load(sys.stdin)
-except ValueError:
-    sys.exit(1)
-if isinstance(e, list):
-    e = e[0] if e else {}
-fields = [str(e.get(k) or "").strip() for k in ("AXLabel", "AXValue", "title")]
-if any(f and re.search(sys.argv[1], f, re.I) for f in fields):
-    f = e["frame"]
-    print(int(f["x"] + f["width"] / 2), int(f["y"] + f["height"] / 2))
-    sys.exit(0)
-sys.exit(1)' "$pat" && return 0
+    idb ui describe-point --udid "$UDID" --json "$x" "$y" 2>/dev/null | "$QUERY" point "$pat" 2>/dev/null && return 0
   done
   return 1
 }

@@ -39,4 +39,5 @@ if kill -0 "$pid" 2>/dev/null; then
 	grep -o 'https://login.tailscale.com/[^ ]*' "$OUT"
 	exit 1
 fi
-echo "relay: $(curl -s http://127.0.0.1:8789/health) · https://$(tailscale status --self --json | python3 -c 'import sys,json;print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'):10000"
+host="$(tailscale status --self --json | /usr/bin/plutil -extract Self.DNSName raw -expect string -o - -)"
+echo "relay: $(curl -s http://127.0.0.1:8789/health) · https://${host%.}:10000"

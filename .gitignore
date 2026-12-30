@@ -28,3 +28,4 @@ pnpm-workspace.yaml
 .wrangler/
 
 /.github/scripts/target/
+/scripts/sim-query/target/
