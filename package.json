@@ -27,6 +27,7 @@
 	},
 	"license": "MIT",
 	"dependencies": {
+		"@ccez/words-client": "https://github.com/chris-straka/ccez-lang-core/releases/download/v0.3.0/words-client-0.3.0.tgz",
 		"@tauri-apps/api": "^2.11.1",
 		"@tauri-apps/plugin-clipboard-manager": "^2.3.1",
 		"@tauri-apps/plugin-dialog": "^2.7.3",

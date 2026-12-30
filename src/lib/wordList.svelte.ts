@@ -9,9 +9,19 @@
 
 export const WORDS_SERVER = "https://z.tailfe37c2.ts.net:8448";
 
+import {
+	WordsClient,
+	SelectionError,
+	selectionKey,
+	type ExpectedReading,
+	type Reading,
+	type Cue,
+	type Selection,
+	type WordStatus
+} from "@ccez/words-client";
 import type { ReviewCard } from "./weakSpots";
 
-export type WordStatus = "known" | "learning" | "new";
+export type { WordStatus };
 
 interface Change {
 	lang: string;
@@ -60,16 +70,10 @@ function replyWords(text: string, lang: string): string[] {
 	return [...words.values()];
 }
 
-export interface Selection {
-	term: string;
-	sentence: string;
-	start: number;
-}
-
 interface Star extends Selection {
-	lang: string;
 	status: WordStatus;
 	at: number;
+	expected?: ExpectedReading;
 }
 
 interface Stored {
@@ -112,6 +116,34 @@ export class WordList {
 	private stars = $state<Record<string, Star>>({});
 	private forms = $state<Record<string, string>>({});
 	private seq = 0;
+	/** Mock-only profiles use their scripted answers and never contact Words. */
+	enabled = true;
+	private get client() {
+		return new WordsClient(this.server, this.send);
+	}
+	/** Kept only for handing an answer to its opening popup. */
+	private recent: { key: string; reading: Reading; at: number } | undefined;
+	invalidated = $state<{ id: string; at: number } | null>(null);
+
+	async preview(
+		selection: Selection,
+		signal?: AbortSignal
+	): Promise<Reading | undefined> {
+		const key = selectionKey(selection);
+		if (this.recent?.key === key && Date.now() - this.recent.at < 10000)
+			return this.recent.reading;
+		try {
+			const reading = await this.client.preview(selection, signal);
+			signal?.throwIfAborted();
+			this.recent = { key, reading, at: Date.now() };
+			this.statuses[wordKey(selection.lang, reading.word)] = reading.status;
+			return reading;
+		} catch (e) {
+			if (signal?.aborted || (e instanceof SelectionError && !e.retryable))
+				throw e;
+			return undefined;
+		}
+	}
 
 	constructor(
 		private server = WORDS_SERVER,
@@ -121,11 +153,15 @@ export class WordList {
 		// Demo stars stay in the demo profile. Browser tests can name
 		// a stand-in server, but never reach the shared word list.
 		if (import.meta.env.MODE === "demo") {
+			this.enabled = false;
 			this.send = () => Promise.reject(new Error("offline demo"));
 		} else if (localStorage.getItem("ccez-mock-provider") === "1") {
 			const stand = localStorage.getItem("ccez-words-server");
 			if (stand) this.server = stand;
-			else this.send = () => Promise.reject(new Error("no word list in tests"));
+			else {
+				this.enabled = false;
+				this.send = () => Promise.reject(new Error("no word list in tests"));
+			}
 		}
 		const s = read();
 		this.stars = s.stars;
@@ -229,26 +265,39 @@ export class WordList {
 	starred(id: string, lang: string, previousForm?: string): boolean {
 		const queued = this.stars[id];
 		if (queued) return queued.status === "learning";
-		const form = this.forms[id] ?? previousForm;
+		const form = previousForm ?? this.forms[id];
 		return !!form && this.statuses[wordKey(lang, form)] === "learning";
 	}
 
 	async toggleLearning(
 		id: string,
 		lang: string,
-		selection: Selection,
-		previousForm?: string
+		selection: Cue,
+		previousForm?: string,
+		expected?: ExpectedReading
 	): Promise<boolean> {
-		const status = this.starred(id, lang, previousForm) ? "new" : "learning";
+		const status = this.starred(id, lang, expected?.word ?? previousForm)
+			? "new"
+			: "learning";
 		this.mergeStars();
 		const at = Math.max(Date.now(), (this.stars[id]?.at ?? 0) + 1);
-		this.stars[id] = { ...selection, lang: wordLanguage(lang), status, at };
+		this.stars[id] = {
+			...selection,
+			lang: wordLanguage(lang),
+			status,
+			at,
+			...(expected
+				? { expected: { word: expected.word, meaning: expected.meaning } }
+				: {})
+		};
 		this.save();
 		await this.sync();
 		// A second tap while this one was in flight supersedes it.
 		return (
 			(this.stars[id]?.at ?? 0) > at ||
-			this.starred(id, lang, previousForm) === (status === "learning")
+			(this.invalidated?.at !== at &&
+				this.starred(id, lang, expected?.word ?? previousForm) ===
+					(status === "learning"))
 		);
 	}
 
@@ -261,27 +310,31 @@ export class WordList {
 
 	private async sendStars(): Promise<void> {
 		for (const [id, star] of Object.entries(this.stars)) {
-			const res = await this.send(this.server + "/review/selection", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(star),
-				signal: AbortSignal.timeout(60_000)
-			});
-			if (res.ok) {
-				const { word, status } = (await res.json()) as {
-					word: string;
-					status: WordStatus;
-				};
-				if (
-					typeof word !== "string" ||
-					!word.trim() ||
-					!["learning", "known", "new"].includes(status)
-				)
-					continue;
-				this.statuses[wordKey(star.lang, word)] = status;
-				this.forms[id] = word;
-			} else if (res.status !== 400 && res.status !== 422) continue;
-			// Ambiguous selections are rejected. Never retry them as a bare word.
+			try {
+				// Offline taps with no preview yet acquire one before the first
+				// attempt. A retry must keep that reading, even across restarts.
+				if (!star.expected) {
+					const { word, meaning } = await this.client.preview(star);
+					star.expected = { word, meaning };
+					this.save();
+				}
+				const reading = await this.client.save(
+					star,
+					star.expected,
+					star.status,
+					{ at: star.at }
+				);
+				this.statuses[wordKey(star.lang, reading.word)] = reading.status;
+				this.forms[id] = reading.word;
+				this.recent = { key: selectionKey(star), reading, at: Date.now() };
+			} catch (e) {
+				if (!(e instanceof SelectionError) || e.retryable) throw e;
+				this.recent = undefined;
+				if (this.stars[id]?.at === star.at)
+					this.invalidated = { id, at: star.at };
+			}
+			// A conflict or rejection needs a new decision. Never replay a
+			// superseding edit under the old reading.
 			if (this.stars[id]?.at === star.at) delete this.stars[id];
 			this.save();
 		}

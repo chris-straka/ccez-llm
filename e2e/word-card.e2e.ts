@@ -97,10 +97,14 @@ test("a phrase star sends its exact occurrence to Words", async ({ page }) => {
 			});
 		if (req.method() === "POST") {
 			const star = req.postDataJSON() as { status: string };
-			posted.push(star);
+			if (star.status) posted.push(star);
 			return route.fulfill({
 				headers: cors,
-				json: { word: "s'éloigner", meaning: "moved away", status: star.status }
+				json: {
+					word: "s'éloigner",
+					meaning: "moved away",
+					status: star.status ?? "new"
+				}
 			});
 		}
 		return route.fulfill({
@@ -113,7 +117,7 @@ test("a phrase star sends its exact occurrence to Words", async ({ page }) => {
 	await page.addInitScript(() => {
 		localStorage.setItem("ccez-words-server", "https://words.test");
 		// This answer isn't the form to save.
-		localStorage.setItem("ccez-mock-reply", "moved away");
+		localStorage.setItem("ccez-mock-reply", "a conflicting guess");
 	});
 	await page.goto("/");
 	await expect(page.locator("article.assistant")).toBeVisible({
@@ -126,6 +130,7 @@ test("a phrase star sends its exact occurrence to Words", async ({ page }) => {
 	await ready.focus();
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".ann-answer.placed")).toBeVisible();
+	await expect(page.locator(".ann-answer-head")).toHaveText("moved away");
 	const star = page.locator(".ann-answer-star");
 	await expect(star).toHaveAttribute("aria-pressed", "false");
 	await star.click();
@@ -138,6 +143,8 @@ test("a phrase star sends its exact occurrence to Words", async ({ page }) => {
 				term: "s'est éloigné",
 				sentence: "Le bateau s'est éloigné du port.",
 				start: 10,
+				expectedWord: "s'éloigner",
+				expectedMeaning: "moved away",
 				status: "learning"
 			}
 		]);

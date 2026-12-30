@@ -77,7 +77,7 @@
 	import { createComposerLayout } from "$lib/composer-layout";
 	import { createPromptVisibility } from "$lib/prompt-visibility.svelte";
 	import { createReadingPanels } from "$lib/reading-panels.svelte";
-	import { hoverWordRange } from "$lib/word-at-point";
+
 	import { ui, followLanguage, uiLocale } from "$lib/ui.svelte";
 	import { flushSync, onMount, tick, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -146,7 +146,7 @@
 	} from "$lib/settings";
 	import { serveAgent } from "$lib/agent";
 	import { QUICK_ASK_PREFIX, serveQuickAsk } from "$lib/quickAsk";
-	import { NotePrefetch, noteKey, wordsToPrefetch } from "$lib/note-prefetch";
+
 	import { learningContext, paragraphForQuote } from "$lib/quote-match";
 	import { resolveProviderFor } from "$lib/providers/resolve";
 	import { createSleepClaim } from "$lib/sleep-claim";
@@ -296,7 +296,6 @@
 		isSidebarTarget
 	} from "$lib/events";
 	import {
-		aidDisplayText,
 		preferredLocalAid,
 		hanOverlayLangFor,
 		annotationAnswer,
@@ -335,7 +334,12 @@
 	import { beatAllowed } from "$lib/uiHaptics";
 	import { backLayer, type BackFacts, type BackLayer } from "$lib/androidBack";
 	import ReaderView from "$lib/components/ReaderView.svelte";
-	import { WordList } from "$lib/wordList.svelte";
+	import { WordList, wordLanguage } from "$lib/wordList.svelte";
+	import {
+		selectionKey,
+		type Reading as WordsReading
+	} from "@ccez/words-client";
+	import { wordCardLang, type WordCard } from "$lib/word-card";
 	import { learnInterest, lookupInterest } from "$lib/grammarInterests";
 	import { useWordSource } from "$lib/weakSpots";
 	import { canStarQuote } from "$lib/phrase-list";
@@ -674,14 +678,16 @@
 	 * lowest (providers without those levels keep their own; DeepSeek
 	 * answers every note with thinking off). */
 	const noteSpeed = { thinking: "low", quickThinking: "minimal" } as const;
-	/** Cards started on hover (desktop): A takes them over mid-flight. */
-	const notePrefetch = new NotePrefetch();
 	const drafts: AnnotationDrafts = new AnnotationDrafts({
 		getActiveChatId: () => chatState.activeChatId,
 		getChatIds: () => chatState.chats.map((c) => c.id),
 		resolveProvider: () => providerKeys.resolveActive(),
+		answerSelection: (ann, q, signal) => {
+			if (!wordList.enabled || q.question.trim() || !canStarQuote(ann.quote))
+				return;
+			return answerSelectedWord(ann, q.lang ?? null, signal);
+		},
 		answerQuestion: (provider, q, signal, onPartial) =>
-			notePrefetch.take(noteKey(q), onPartial, signal) ??
 			annotationAnswer(provider, q, signal, {
 				...noteSpeed,
 				inPassageLang: settings.annotationAnswersInPassageLang,
@@ -1377,14 +1383,87 @@
 			null
 		);
 	}
-	async function toggleStar(ann: Annotation, lang: string): Promise<void> {
+	function cueFor(ann: Annotation) {
 		const context = ann.story
 			? paragraphForQuote(ann.story.title, ann.quote, ann.at ?? 0, "prompt")
 			: annotateMode.answerContextFor(ann, ann.quote, ann.at ?? 0, "prompt");
-		const selection = learningContext(context, ann.quote);
+		return learningContext(context, ann.quote);
+	}
+
+	function selectionCard(
+		lang: string,
+		quote: string,
+		reading?: WordsReading
+	): WordCard {
+		return { lang, meaning: reading?.meaning ?? quote, parts: [], facts: [] };
+	}
+
+	// Only a deliberate word or phrase lookup shares a cue. No hover,
+	// automatic reply scans or dictionary senses enter this request.
+	async function answerSelectedWord(
+		ann: Annotation,
+		language: string | null,
+		signal: AbortSignal
+	) {
+		const cue = cueFor(ann);
+		if (!cue) throw new Error("Select the word in its sentence again.");
+		const lang = wordLanguage(
+			language ??
+				wordCardLang(ann.quote, null) ??
+				(await quoteLangFor(cue.sentence, latinFallback(settings.voiceLang)))
+		);
+		signal.throwIfAborted();
+		const reading = await wordList.preview({ lang, ...cue }, signal);
+		const card = selectionCard(lang, ann.quote, reading);
+		return { answer: card.meaning, card };
+	}
+
+	const openSelection = $derived.by(() => {
+		const id = annotateMode.answerPop?.id;
+		const ann = id ? drafts.list.find((a) => a.id === id) : undefined;
+		if (!ann?.answer || !canStarQuote(ann.quote)) return;
+		const lang = ann.card?.lang ?? noteLanguage(ann);
+		const cue = lang && cueFor(ann);
+		if (!lang || !cue) return;
+		const selection = { ...cue, lang: wordLanguage(lang) };
+		return { selection, id: ann.id, key: ann.id + selectionKey(selection) };
+	});
+	let displayed = $state<
+		{ key: string; reading?: WordsReading; failed?: boolean } | undefined
+	>();
+	$effect(() => {
+		const target = openSelection;
+		void wordList.invalidated;
+		if (!target || !wordList.enabled) return;
+		const controller = new AbortController();
+		displayed = undefined;
+		void wordList.preview(target.selection, controller.signal).then(
+			(reading) => {
+				if (!controller.signal.aborted)
+					displayed = { key: target.key, ...(reading ? { reading } : {}) };
+			},
+			() => {
+				if (!controller.signal.aborted)
+					displayed = { key: target.key, failed: true };
+			}
+		);
+		return () => controller.abort();
+	});
+	const shown = $derived(
+		displayed?.key === openSelection?.key ? displayed : undefined
+	);
+	async function toggleStar(ann: Annotation, lang: string): Promise<void> {
+		const target = openSelection;
 		if (
-			!selection ||
-			!(await wordList.toggleLearning(ann.id, lang, selection, ann.listForm))
+			target?.id !== ann.id ||
+			shown?.failed ||
+			!(await wordList.toggleLearning(
+				ann.id,
+				lang,
+				target.selection,
+				ann.listForm,
+				shown?.reading
+			))
 		)
 			flashErrorToast("Couldn't update this word.");
 	}
@@ -1883,13 +1962,8 @@
 	/** Last pointer position over the chat (plain field, never state):
 	hover hotkeys resolve the word under it without a selection. */
 	let lastPointer = { x: 0, y: 0 };
-	let hoverDwell: ReturnType<typeof setTimeout> | null = null;
 	function noteMainMove(event: PointerEvent): void {
 		lastPointer = { x: event.clientX, y: event.clientY };
-		// A word rested on starts its card, so A finds it under way.
-		if (androidUI || event.pointerType !== "mouse") return;
-		if (hoverDwell) clearTimeout(hoverDwell);
-		hoverDwell = setTimeout(prefetchHovered, HOVER_DWELL_MS);
 	}
 	// Opt-in retention applies to all chats and the attached notes.
 	$effect(() => {
@@ -1901,99 +1975,6 @@
 				drafts.dropForMessages(chatId, ids);
 		});
 	});
-	/** A reply just finished in a learning chat: a few of its words get
-	 * their cards started (learning ones first, then long unknown ones).
-	 * The open chat's own reply only: switching away from a chat that is
-	 * still sending isn't a reply landing in the one opened. */
-	let replyWasSending: ChatId | null = null;
-	$effect(() => {
-		const id = chat.id;
-		const sending = chatState.sendingChatIds.includes(id);
-		if (replyWasSending === id && !sending) void untrack(prefetchReply);
-		replyWasSending = sending ? id : null;
-	});
-	async function prefetchReply(): Promise<void> {
-		const lang = chat.replyLang;
-		const message = chat.messages.at(-1);
-		if (!lang || !message || message.role !== "assistant" || message.error)
-			return;
-		const provider = providerKeys.resolve();
-		if (!provider) return;
-		const text = aidDisplayText(message.content);
-		const forms = await wordList.replyForms(text, lang);
-		if (chat.replyLang !== lang || chat.messages.at(-1) !== message) return;
-		for (const word of wordsToPrefetch(forms, lang)) {
-			const q = {
-				quote: word,
-				question: "",
-				context: paragraphForQuote(text, word, 0, "prompt"),
-				lang
-			};
-			notePrefetch.start(noteKey(q), (signal, onPartial) =>
-				annotationAnswer(provider, q, signal, {
-					...noteSpeed,
-					inPassageLang: settings.annotationAnswersInPassageLang,
-					lang,
-					lookup: wordLookup,
-					onPartial
-				})
-			);
-		}
-	}
-	/** How long the pointer rests on a word before its card starts. */
-	const HOVER_DWELL_MS = 600;
-	/** The hovered word's card, asked early: a chat in a language being
-	 * learned, a word not known yet, the active provider (off the record
-	 * until A files it). */
-	function prefetchHovered(): void {
-		hoverDwell = null;
-		if (hoveredIdx < 0) return;
-		const message = chat.messages[hoveredIdx];
-		const lang = chat.replyLang;
-		if (!message || !lang) return;
-		const hit = hoverWordRange(lastPointer);
-		if (!hit || [...hit.word].length < 3) return;
-		if (wordList.status(lang, hit.word) === "known") return;
-		// The hovered occurrence, as A will file it: its paragraph is the
-		// note's context, so the key matches the real ask.
-		const range = document.createRange();
-		range.setStart(hit.node, hit.start);
-		range.setEnd(hit.node, hit.end);
-		const at = annotateMode.occurrenceFromSelection(
-			message.id,
-			hit.word,
-			range
-		);
-		// Already answered there: A opens that note, nothing asks.
-		if (
-			drafts.list.some(
-				(a) =>
-					a.messageId === message.id &&
-					a.quote === hit.word &&
-					(a.at ?? 0) === at &&
-					a.answer !== undefined
-			)
-		)
-			return;
-		const provider = providerKeys.resolve();
-		if (!provider) return;
-		const context = annotateMode.answerContextFor(
-			{ messageId: message.id },
-			hit.word,
-			at,
-			"prompt"
-		);
-		const q = { quote: hit.word, question: "", context, lang };
-		notePrefetch.start(noteKey(q), (signal, onPartial) =>
-			annotationAnswer(provider, q, signal, {
-				...noteSpeed,
-				inPassageLang: settings.annotationAnswersInPassageLang,
-				lang,
-				lookup: wordLookup,
-				onPartial
-			})
-		);
-	}
 	/**
 	 * Clicking into the main chat closes the sidebars: the settings
 	 * panel and the chats list both collapse, so the click lands on a
@@ -5921,7 +5902,9 @@
 		{@const pop = annotateMode.answerPop}
 		{@const answered = drafts.list.find((a) => a.id === pop.id)}
 		{#if answered?.answer}
-			{@const starLang = answered.card?.lang ?? noteLanguage(answered)}
+			{@const starLang = openSelection?.selection.lang}
+			{@const fromWords =
+				wordList.enabled && starLang && !answered.comment.trim()}
 			<AnnAnswer
 				answer={tidyAnnotationAnswer(answered.answer, answered.quote)}
 				closing={annotateMode.answerClosing}
@@ -5933,12 +5916,19 @@
 				gap={pop.gap}
 				badgeId={pop.id}
 				starred={!!starLang &&
-					wordList.starred(answered.id, starLang, answered.listForm)}
-				onToggleStar={starLang
+					wordList.starred(
+						answered.id,
+						starLang,
+						shown?.reading?.word ?? answered.listForm
+					)}
+				onToggleStar={starLang &&
+				(!wordList.enabled || (shown && !shown.failed))
 					? () => void toggleStar(answered, starLang)
 					: undefined}
 				thread={answered.thread ?? []}
-				wordCard={answered.card}
+				wordCard={fromWords && starLang
+					? selectionCard(starLang, answered.quote, shown?.reading)
+					: answered.card}
 				onReply={(text: string) => drafts.askFollowUp(answered.id, text)}
 				quote={answered.quote}
 				replyRequest={answerReplyRequest}

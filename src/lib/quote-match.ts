@@ -1,3 +1,4 @@
+import { selectionCue } from "@ccez/words-client";
 /**
  * Quote matching: locating a quote in rendered text nodes, occurrence
  * counting, and quote-to-message routing. Split out of annotations.ts
@@ -223,31 +224,7 @@ export function learningContext(context: string, quote: string) {
 	if (!marked && raw.indexOf(term, at + term.length) !== -1) return;
 	const text = marked ? raw.replace("【", "").replace("】", "") : raw;
 	if (marked && raw.slice(at + 1, raw.indexOf("】")) !== term) return;
-	if (!text.startsWith(term, at) || Array.from(term).length > 100) return;
-	const limit = 360;
-	const room = limit - term.length;
-	const stop = /[.!?。！？…\r\n؟।]/u;
-	const end = at + term.length;
-	let left = at;
-	let right = end;
-	while (left > 0 && at - left < room && !stop.test(text[left - 1]!)) left--;
-	while (right < text.length && right - end < room) {
-		const c = text[right++]!;
-		if (stop.test(c)) break;
-	}
-	// Share the budget, borrowing unused space from a short side. Keep
-	// offsets in UTF-16 and never split a surrogate pair at either edge.
-	const keepLeft = Math.max(Math.floor(room / 2), room - (right - end));
-	left = Math.max(left, at - keepLeft);
-	right = Math.min(right, left + limit);
-	if (/[\uDC00-\uDFFF]/u.test(text[left]!)) left++;
-	if (/[\uD800-\uDBFF]/u.test(text[right - 1]!)) right--;
-	const prefix = text.slice(left, at).trimStart();
-	return {
-		term,
-		sentence: prefix + term + text.slice(end, right).trimEnd(),
-		start: prefix.length
-	};
+	return selectionCue(term, text, at);
 }
 
 /** Preserve the occurrence chosen by paragraphForQuote even when a long

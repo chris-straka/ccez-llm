@@ -25,11 +25,11 @@ function service() {
 		if (init?.method === "POST") {
 			if (path(url) !== "/review/selection") throw new Error("Unexpected POST");
 			const star = JSON.parse(init.body as string) as (typeof sent)[number];
-			sent.push(star);
+			if (star.status) sent.push(star);
 			return reply({
 				word: star.term === "sens" ? "se sentir" : "voler",
 				meaning: "feel",
-				status: star.status
+				status: star.status ?? "new"
 			});
 		}
 		return reply({
@@ -59,7 +59,14 @@ describe("the shared word list", () => {
 		expect(path(send.mock.calls[0]![0])).toBe("/review/selection");
 		expect(sent[0]?.at).toBeGreaterThan(0);
 		expect(sent).toEqual([
-			{ ...context, lang: "fr", status: "learning", at: sent[0]?.at }
+			{
+				...context,
+				lang: "fr",
+				status: "learning",
+				at: sent[0]?.at,
+				expectedWord: "se sentir",
+				expectedMeaning: "feel"
+			}
 		]);
 		expect(list.status("fr", "se sentir")).toBe("learning");
 		expect(list.status("fr", "sens")).toBe("new");
@@ -71,6 +78,41 @@ describe("the shared word list", () => {
 		await again.toggleLearning("a", "fr", context!);
 		expect(sent[1]).toMatchObject({ ...context, status: "new" });
 		expect(again.status("fr", "se sentir")).toBe("new");
+	});
+
+	it("does not replay a conflict and refreshes before the next action", async () => {
+		let changed = false;
+		let saves = 0;
+		const list = new WordList("https://words.test", async (url, init) => {
+			if (path(url) !== "/review/selection")
+				return reply({ words: [], seq: 1 });
+			const req = JSON.parse(init!.body as string) as {
+				status?: string;
+				expectedWord?: string;
+				expectedMeaning?: string;
+			};
+			if (!req.status)
+				return reply({
+					word: changed ? "sentir" : "se sentir",
+					meaning: changed ? "smell" : "feel",
+					status: "new"
+				});
+			expect(req).toMatchObject({
+				expectedWord: "se sentir",
+				expectedMeaning: "feel"
+			});
+			saves++;
+			changed = true;
+			return reply({}, 409);
+		});
+		const selected = { ...selection, lang: "fr" };
+		const preview = await list.preview(selected);
+		expect(
+			await list.toggleLearning("a", "fr", selection, undefined, preview)
+		).toBe(false);
+		await list.sync();
+		expect(saves).toBe(1);
+		expect((await list.preview(selected))?.meaning).toBe("smell");
 	});
 
 	it("clips long sentences around the chosen occurrence, including near either edge", () => {

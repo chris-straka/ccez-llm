@@ -130,32 +130,23 @@ Consider _les rues se parent de lumières_. Looking up _parent_ in
 isolation can suggest the noun “parent.” In this sentence it is a form
 of _parer_, meaning the streets are decked out in lights.
 
-1. The [annotation controller](../src/lib/annotation-drafts.svelte.ts)
-   keeps the note attached to the selected passage. The word lookup
-   makes a separate request, leaving the main prompt alone.
-2. In an installed app, the [dictionary lookup](../src/lib/dictionary.svelte.ts)
-   checks a local language pack. When the matches share a base word,
-   [card construction](../src/lib/dict-card.ts) can show an early result.
-   Competing base words like _parent_ and _parer_ suppress that preview.
-3. [`annotationAnswer`](../src/lib/reading.ts) waits at most 1.2 seconds
-   for the dictionary before asking the model. A late lookup can still
-   supply a preview while the model works. A browser without a native
-   pack goes straight to the model.
-4. The [card parser](../src/lib/word-card.ts) checks that the proposed
-   pieces spell the selected word. When the dictionary has a reliable
-   split, the app keeps it and adds the model’s contextual notes.
+A deliberate lookup sends the selected text, a short sentence and the
+UTF-16 offset of the tap to Words at `/review/selection`. The
+[annotation controller](../src/lib/annotation-drafts.svelte.ts) keeps
+the lookup attached to its passage. Only the Words reading appears in
+the popup. Hovering and receiving a reply do not request readings.
+Typed questions and follow-ups still go to the chat provider.
 
-A star sends the selected text, its sentence and the UTF-16 offset of the
-tap to Words at `/review/selection`. Words resolves that occurrence for
-both stars and removals. A card’s pieces and dictionary matches are only
-display hints. [WordList](../src/lib/wordList.svelte.ts) queues the same
-selection with its original timestamp offline. It drops the sentence
-after a definitive answer and keeps the returned form for that note.
-The demo stays local.
+[WordList](../src/lib/wordList.svelte.ts) sends the same selection when
+starring or removing a word, together with the headword and meaning
+shown. If Words reports a changed reading, the popup refreshes and
+the learner can decide again. Offline actions keep their original
+timestamp and reading in the queue. A tap without a reading gets one
+before its first save. The queue drops the sentence after a definitive
+answer. The demo stays local.
 
-The [dictionary tests](../src/lib/dict-card.test.ts) use this French
-example and simulate a slow lookup. [Browser tests](../e2e/word-card.e2e.ts)
-check card persistence, Japanese readings, and right-to-left Arabic text.
+[Browser tests](../e2e/word-card.e2e.ts) cover the preview and save
+requests, card persistence, Japanese readings and right-to-left Arabic text.
 [Grammar practice](design/grammar-practice.md) uses a separate record
 of what the learner looked up and demonstrated.
 

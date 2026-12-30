@@ -29,6 +29,12 @@ export interface AnnotationDraftsDeps {
 	getActiveChatId: () => ChatId;
 	getChatIds: () => ChatId[];
 	resolveProvider: () => Promise<ChatProvider | null>;
+	/** A deliberate word lookup can be served without a chat provider. */
+	answerSelection?: (
+		ann: Annotation,
+		q: AnnotationQuestion,
+		signal: AbortSignal
+	) => Promise<AnnotationReply> | undefined;
 	answerQuestion: (
 		provider: ChatProvider,
 		q: AnnotationQuestion,
@@ -397,8 +403,19 @@ export class AnnotationDrafts {
 		// one on screen.
 		const chatId = this.deps.getActiveChatId();
 		try {
-			const provider = await this.deps.resolveProvider();
-			if (!provider) {
+			const query = {
+				quote: ann.quote,
+				question: ann.comment,
+				context: this.deps.answerContextFor(ann),
+				lang: this.deps.langFor?.(ann) ?? null
+			};
+			const selection = this.deps.answerSelection?.(
+				ann,
+				query,
+				controller.signal
+			);
+			const provider = selection ? null : await this.deps.resolveProvider();
+			if (!provider && !selection) {
 				// Resume scans stay silent without a key: banner
 				// spam for stale drafts helps nobody (an explicit
 				// ask still banners like today).
@@ -409,27 +426,23 @@ export class AnnotationDrafts {
 				return;
 			}
 			this.deps.clearBanner();
-			const query = {
-				quote: ann.quote,
-				question: ann.comment,
-				context: this.deps.answerContextFor(ann),
-				lang: this.deps.langFor?.(ann) ?? null
-			};
-			const reply = await this.deps.answerQuestion(
-				provider,
-				query,
-				controller.signal,
-				(partial) => {
-					if (this.controllers.get(ann.id) === controller)
-						this.attachAnswer(chatId, ann.id, partial.answer, partial.card);
-				}
-			);
+			const reply = selection
+				? await selection
+				: await this.deps.answerQuestion(
+						provider!,
+						query,
+						controller.signal,
+						(partial) => {
+							if (this.controllers.get(ann.id) === controller)
+								this.attachAnswer(chatId, ann.id, partial.answer, partial.card);
+						}
+					);
 			// Cancelled for a newer ask (an edit): that one answers.
 			if (this.controllers.get(ann.id) !== controller) return;
 			const { answer, card } =
 				typeof reply === "string" ? { answer: reply, card: undefined } : reply;
 			this.attachAnswer(chatId, ann.id, answer, card);
-			this.deps.onStudied?.(provider, query, answer, card);
+			if (provider) this.deps.onStudied?.(provider, query, answer, card);
 			// Story notes have no badge to turn orange: an answered
 			// one opens its card while the story is still on screen
 			// (resume scans for long-closed panels attach silently).
