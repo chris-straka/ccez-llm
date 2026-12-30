@@ -12,9 +12,10 @@ name: release
 #   updater (desktop builds sign updates with these):
 #     TAURI_SIGNING_PRIVATE_KEY            (contents of ~/.tauri/ccez.key)
 #     TAURI_SIGNING_PRIVATE_KEY_PASSWORD   (the password set at key generation)
-#   android (`keytool -genkey -v -keystore ~/upload-keystore.jks -keyalg RSA
+#   android (`mkdir -p -m 700 ~/.android/keystores`, then
+#     `keytool -genkey -v -keystore ~/.android/keystores/upload-keystore.jks -keyalg RSA
 #     -keysize 2048 -validity 10000 -alias upload`, same password twice):
-#     ANDROID_KEYSTORE_BASE64  (`base64 -i ~/upload-keystore.jks | pbcopy`)
+#     ANDROID_KEYSTORE_BASE64  (`base64 -i ~/.android/keystores/upload-keystore.jks | pbcopy`)
 #     ANDROID_KEYSTORE_PASSWORD
 #     ANDROID_KEY_ALIAS          (e.g. `upload`)
 #   macOS signing (self-signed "Ccez LLM Self-Signed" cert, kept with the
