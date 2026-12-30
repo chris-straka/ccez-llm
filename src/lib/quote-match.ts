@@ -213,7 +213,7 @@ function selectedContext(text: string, start: number, end: number): string {
 	);
 }
 
-/** A star sends just the sentence containing the tapped occurrence. */
+/** A star sends at most one sentence, clipped around the tapped occurrence. */
 export function learningContext(context: string, quote: string) {
 	const marked = context.startsWith(selectionNotice);
 	const raw = marked ? context.slice(selectionNotice.length) : context;
@@ -223,15 +223,31 @@ export function learningContext(context: string, quote: string) {
 	if (!marked && raw.indexOf(term, at + term.length) !== -1) return;
 	const text = marked ? raw.replace("【", "").replace("】", "") : raw;
 	if (marked && raw.slice(at + 1, raw.indexOf("】")) !== term) return;
-	const stop = /[.!?。！？\n]/u;
+	if (!text.startsWith(term, at) || Array.from(term).length > 100) return;
+	const limit = 360;
+	const room = limit - term.length;
+	const stop = /[.!?。！？…\r\n؟।]/u;
+	const end = at + term.length;
 	let left = at;
-	let end = at + term.length;
-	while (left > 0 && !stop.test(text[left - 1]!)) left--;
-	while (end < text.length && !stop.test(text[end]!)) end++;
-	const sentence = text.slice(left, end + 1).trim();
-	const start = text.slice(left, at).trimStart().length;
-	if (sentence.length <= 360 && sentence.startsWith(term, start))
-		return { term, sentence, start };
+	let right = end;
+	while (left > 0 && at - left < room && !stop.test(text[left - 1]!)) left--;
+	while (right < text.length && right - end < room) {
+		const c = text[right++]!;
+		if (stop.test(c)) break;
+	}
+	// Share the budget, borrowing unused space from a short side. Keep
+	// offsets in UTF-16 and never split a surrogate pair at either edge.
+	const keepLeft = Math.max(Math.floor(room / 2), room - (right - end));
+	left = Math.max(left, at - keepLeft);
+	right = Math.min(right, left + limit);
+	if (/[\uDC00-\uDFFF]/u.test(text[left]!)) left++;
+	if (/[\uD800-\uDBFF]/u.test(text[right - 1]!)) right--;
+	const prefix = text.slice(left, at).trimStart();
+	return {
+		term,
+		sentence: prefix + term + text.slice(end, right).trimEnd(),
+		start: prefix.length
+	};
 }
 
 /** Preserve the occurrence chosen by paragraphForQuote even when a long

@@ -73,9 +73,27 @@ describe("the shared word list", () => {
 		expect(again.status("fr", "se sentir")).toBe("new");
 	});
 
-	it("never guesses which unmarked occurrence to send, or exposes a long paragraph", () => {
+	it("clips long sentences around the chosen occurrence, including near either edge", () => {
+		const side = "🌿".repeat(300);
+		const source = `Avant. ${side} Le sens que je sens ${side}. Fin.`;
+		const tap = learningContext(
+			paragraphForQuote(source, "sens", 1, "prompt"),
+			"sens"
+		)!;
+		expect(tap.sentence.length).toBeLessThanOrEqual(360);
+		expect(tap.sentence).toContain("Le sens que je sens");
+		expect(tap.start).toBe(tap.sentence.lastIndexOf("sens"));
+		expect(
+			Array.from(tap.sentence).every((c) => !/[\uD800-\uDFFF]/u.test(c))
+		).toBe(true);
+		expect(learningContext("sens " + side, "sens")?.sentence).toBe(
+			"sens " + "🌿".repeat(177)
+		);
+		expect(learningContext(side + " sens", "sens")?.start).toBe(355);
+	});
+
+	it("never guesses which unmarked occurrence to send", () => {
 		expect(learningContext("sens et sens", "sens")).toBeUndefined();
-		expect(learningContext("x".repeat(361) + " sens", "sens")).toBeUndefined();
 		expect(learningContext("Wetter", "Wetter")).toEqual({
 			term: "Wetter",
 			sentence: "Wetter",

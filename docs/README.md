@@ -127,9 +127,10 @@ Reloading alone does not resend a chat question.
 
 ## Data and API usage
 
-When you star a word or phrase, the shared Words service can use the short
-sentence containing your selection to choose which meaning to teach first.
-Its AI writes fresh examples. Unstarring sends only the status change.
+When you star a word or phrase, Words uses the selected text and its position
+in the sentence to choose which meaning to teach first. For long sentences,
+the app shares up to 360 characters around your selection. Its AI writes
+fresh examples.
 
 - **On this device.** The app stores chats and annotations locally.
   Installed releases use the platform credential store for provider
