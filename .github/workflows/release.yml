@@ -106,10 +106,13 @@ jobs:
         with:
           name: bundle-android-arm64
           path: bundles
+      - name: Build release helper
+        run: cargo build --locked --manifest-path .github/scripts/Cargo.toml --target-dir "$RUNNER_TEMP/publisher"
       - name: Verify and publish Android
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/publish.py android
+        run: |
+          "$RUNNER_TEMP/publisher/debug/publish" android
 
   build-desktop:
     strategy:
@@ -252,10 +255,13 @@ jobs:
         with:
           pattern: "bundle-{macos,windows,linux}-*"
           path: bundles
+      - name: Build release helper
+        run: cargo build --locked --manifest-path .github/scripts/Cargo.toml --target-dir "$RUNNER_TEMP/publisher"
       - name: Verify desktop downloads before switching the updater
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/publish.py desktop
+        run: |
+          "$RUNNER_TEMP/publisher/debug/publish" desktop
 
   prune-old-releases:
     needs: [release-desktop]
@@ -264,7 +270,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - name: Build release helper
+        run: cargo build --locked --manifest-path .github/scripts/Cargo.toml --target-dir "$RUNNER_TEMP/publisher"
       - name: Keep the previous APK and its desktop update
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 .github/scripts/publish.py prune
+        run: |
+          "$RUNNER_TEMP/publisher/debug/publish" prune
