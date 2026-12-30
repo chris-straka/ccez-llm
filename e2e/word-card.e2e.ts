@@ -76,21 +76,19 @@ test("a one-word note files and renders a word card", async ({ page }) => {
 	]);
 });
 
-/** A phrase's star saves its dictionary form, asked once and kept on
-the note (owner, 2026-11-08: s'est éloigné is learned as s'éloigner). */
-test("a phrase note's star saves its dictionary form", async ({ page }) => {
+test("a phrase star sends its exact occurrence to Words", async ({ page }) => {
 	await seedChat(
 		page,
 		[{ role: "assistant", content: "Le bateau s'est éloigné du port." }],
 		"fr"
 	);
-	const posted: Array<{ lang: string; word: string; status: string }> = [];
+	const posted: unknown[] = [];
 	await page.route("https://words.test/**", async (route) => {
 		const req = route.request();
 		const cors = { "access-control-allow-origin": "*" };
 		const path = new URL(req.url()).pathname;
 		// Headword lookups and review reports (replies' Learning words) aren't stars.
-		if (req.method() === "POST" && path !== "/words")
+		if (req.method() === "POST" && path !== "/review/selection")
 			return route.fulfill({
 				status: 200,
 				headers: cors,
@@ -98,8 +96,12 @@ test("a phrase note's star saves its dictionary form", async ({ page }) => {
 				body: "{}"
 			});
 		if (req.method() === "POST") {
-			posted.push(...(JSON.parse(req.postData() ?? "[]") as typeof posted));
-			return route.fulfill({ status: 204, headers: cors });
+			const star = req.postDataJSON() as { status: string };
+			posted.push(star);
+			return route.fulfill({
+				headers: cors,
+				json: { word: "s'éloigner", meaning: "moved away", status: star.status }
+			});
 		}
 		return route.fulfill({
 			status: 200,
@@ -110,8 +112,8 @@ test("a phrase note's star saves its dictionary form", async ({ page }) => {
 	});
 	await page.addInitScript(() => {
 		localStorage.setItem("ccez-words-server", "https://words.test");
-		// The mock answers the note and the form ask alike.
-		localStorage.setItem("ccez-mock-reply", "s'éloigner");
+		// This answer isn't the form to save.
+		localStorage.setItem("ccez-mock-reply", "moved away");
 	});
 	await page.goto("/");
 	await expect(page.locator("article.assistant")).toBeVisible({
@@ -130,13 +132,27 @@ test("a phrase note's star saves its dictionary form", async ({ page }) => {
 	await expect(star).toHaveAttribute("aria-pressed", "true");
 	await expect
 		.poll(() => posted)
-		.toMatchObject([{ lang: "fr", word: "s'éloigner", status: "learning" }]);
-	// The form stays on the note: a second tap takes it back out.
+		.toMatchObject([
+			{
+				lang: "fr",
+				term: "s'est éloigné",
+				sentence: "Le bateau s'est éloigné du port.",
+				start: 10,
+				status: "learning"
+			}
+		]);
+	// A second tap refers to the same occurrence.
 	await star.click();
 	await expect(star).toHaveAttribute("aria-pressed", "false");
 	await expect
 		.poll(() => posted.at(-1))
-		.toMatchObject({ lang: "fr", word: "s'éloigner", status: "new" });
+		.toMatchObject({
+			lang: "fr",
+			term: "s'est éloigné",
+			sentence: "Le bateau s'est éloigné du port.",
+			start: 10,
+			status: "new"
+		});
 });
 
 /** Readings sit above the pieces where the script hides the sound,

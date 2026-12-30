@@ -1,13 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { annotationAnswer } from "./reading";
 import type { ChatProvider } from "./providers/types";
-import {
-	isWordQuote,
-	listWord,
-	parseWordCard,
-	withPieceNotes,
-	type WordCard
-} from "./word-card";
+import { isWordQuote, parseWordCard, withPieceNotes } from "./word-card";
 
 const franchi = {
 	meaning: "crossed",
@@ -113,39 +107,5 @@ describe("withPieceNotes", () => {
 			])
 		).toEqual(known);
 		expect(withPieceNotes(known, [])).toBe(known);
-	});
-});
-
-describe("listWord", () => {
-	const card = (
-		parts: {
-			text: string;
-			label: string;
-			kind: WordCard["parts"][number]["kind"];
-		}[]
-	): WordCard => ({ meaning: "", parts, facts: [] });
-
-	it("saves an inflected word as its base form", () => {
-		expect(
-			listWord(
-				card([
-					{ text: "franch", label: "franchir", kind: "core" },
-					{ text: "i", label: "past participle", kind: "tense" }
-				]),
-				"franchi"
-			)
-		).toBe("franchir");
-	});
-
-	it("saves a derived word as itself, not its stem", () => {
-		expect(
-			listWord(
-				card([
-					{ text: "Frei", label: "frei", kind: "core" },
-					{ text: "heit", label: "makes a noun", kind: "derive" }
-				]),
-				"Freiheit"
-			)
-		).toBe("Freiheit");
 	});
 });

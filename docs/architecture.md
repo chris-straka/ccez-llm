@@ -145,6 +145,14 @@ of _parer_, meaning the streets are decked out in lights.
    pieces spell the selected word. When the dictionary has a reliable
    split, the app keeps it and adds the model’s contextual notes.
 
+A star sends the selected text, its sentence and the UTF-16 offset of the
+tap to Words at `/review/selection`. Words resolves that occurrence for
+both stars and removals. A card’s pieces and dictionary matches are only
+display hints. [WordList](../src/lib/wordList.svelte.ts) queues the same
+selection with its original timestamp offline. It drops the sentence
+after a definitive answer and keeps the returned form for that note.
+The demo stays local.
+
 The [dictionary tests](../src/lib/dict-card.test.ts) use this French
 example and simulate a slow lookup. [Browser tests](../e2e/word-card.e2e.ts)
 check card persistence, Japanese readings, and right-to-left Arabic text.

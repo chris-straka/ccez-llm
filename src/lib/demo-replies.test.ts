@@ -62,8 +62,12 @@ it("keeps demo vocabulary and grammar off the shared service", async () => {
 	const stop = watchGrammar();
 	try {
 		const list = new WordList();
-		await list.toggleLearning("fr", "vouloir");
-		expect(list.status("fr", "vouloir")).toBe("learning");
+		await list.toggleLearning("1", "fr", {
+			term: "vouloir",
+			sentence: "vouloir",
+			start: 0
+		});
+		expect(list.starred("1", "fr")).toBe(true);
 		expect(send).not.toHaveBeenCalled();
 	} finally {
 		stop();

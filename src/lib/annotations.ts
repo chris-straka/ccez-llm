@@ -70,11 +70,7 @@ export interface Annotation {
 	 * with drafts; never baked into message text.
 	 */
 	card?: WordCard;
-	/**
-	 * The form a starred phrase went into the shared word list as (its
-	 * dictionary form: s'est éloigné went in as s'éloigner). Absent
-	 * until the phrase is first starred. Persisted with drafts.
-	 */
+	/** Older drafts kept a phrase's saved form here. Only used for display. */
 	listForm?: string;
 }
 

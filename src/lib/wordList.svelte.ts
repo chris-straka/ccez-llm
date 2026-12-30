@@ -60,7 +60,22 @@ function replyWords(text: string, lang: string): string[] {
 	return [...words.values()];
 }
 
+export interface Selection {
+	term: string;
+	sentence: string;
+	start: number;
+}
+
+interface Star extends Selection {
+	lang: string;
+	status: WordStatus;
+	at: number;
+}
+
 interface Stored {
+	// Annotation IDs stay local. Keep the sentence only until Words answers.
+	stars: Record<string, Star>;
+	forms: Record<string, string>;
 	statuses: Record<string, WordStatus>;
 	pending: Change[];
 	seq: number;
@@ -72,12 +87,14 @@ function read(): Stored {
 			localStorage.getItem(KEY) ?? "null"
 		) as Partial<Stored> | null;
 		return {
+			stars: raw?.stars ?? {},
+			forms: raw?.forms ?? {},
 			statuses: raw?.statuses ?? {},
 			pending: raw?.pending ?? [],
 			seq: raw?.seq ?? 0
 		};
 	} catch {
-		return { statuses: {}, pending: [], seq: 0 };
+		return { stars: {}, forms: {}, statuses: {}, pending: [], seq: 0 };
 	}
 }
 
@@ -90,7 +107,10 @@ export class WordList {
 	statuses = $state<Record<string, WordStatus>>({});
 	/** The review schedule's cards ("lang\tword" → card), for weak spots in replies (weakSpots.ts). */
 	review: Record<string, ReviewCard> = {};
+	// Drain edits from older versions through their original sync endpoint.
 	private pending: Change[] = [];
+	private stars = $state<Record<string, Star>>({});
+	private forms = $state<Record<string, string>>({});
 	private seq = 0;
 
 	constructor(
@@ -108,6 +128,8 @@ export class WordList {
 			else this.send = () => Promise.reject(new Error("no word list in tests"));
 		}
 		const s = read();
+		this.stars = s.stars;
+		this.forms = s.forms;
 		this.statuses = s.statuses;
 		this.pending = s.pending;
 		this.seq = s.seq;
@@ -120,28 +142,10 @@ export class WordList {
 	 */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a plain cache; `headsSeq` tells readers when it grows.
 	private heads = new Map<string, string | null>();
-	/** Bumped when a headword arrives, so a star drawn before it redraws. */
+	/** Bumped when a headword arrives so reply hints redraw. */
 	private headsSeq = $state(0);
-	/** Asks under way, and when a failed one may be tried again. */
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered.
-	private asking = new Map<string, number>();
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- pending lookups, never rendered.
 	private pendingHeads = new Map<string, Promise<void>>();
-
-	/**
-	 * A card is open on this word: its headword is asked for now, so its
-	 * star shows the status of the form every app saves it under
-	 * ("freinent" lit when "freiner" is Learning). Before, the headword
-	 * was only asked on a tap, the star showed empty, and that tap then
-	 * cleared the word in every app. Safe to call while rendering.
-	 */
-	want(lang: string, word: string): void {
-		const key = wordKey(lang, word);
-		if (this.heads.has(key) || (this.asking.get(key) ?? 0) > Date.now()) return;
-		// Off the tailnet: asked again in a minute, not on every redraw.
-		this.asking.set(key, Date.now() + 60_000);
-		void this.resolveHeads(lang, [word]);
-	}
 
 	private form(lang: string, word: string): ReplyForm {
 		const key = wordKey(lang, word);
@@ -160,8 +164,7 @@ export class WordList {
 		return this.form(lang, word).status;
 	}
 
-	/** Reply underlines, automatic cards and manual stars use the same
-	dictionary answers. Overlapping calls wait on the same batch. */
+	/** Only reply hints use dictionary forms. Overlapping calls wait on the same batch. */
 	private async resolveHeads(lang: string, words: string[]): Promise<void> {
 		const ask: string[] = [];
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this one batch
@@ -222,40 +225,66 @@ export class WordList {
 		return words.map((word) => this.form(b, word));
 	}
 
-	/** Learning, or back to new: the star. */
+	/** Never infer a star from a dictionary match for another use of the spelling. */
+	starred(id: string, lang: string, previousForm?: string): boolean {
+		const queued = this.stars[id];
+		if (queued) return queued.status === "learning";
+		const form = this.forms[id] ?? previousForm;
+		return !!form && this.statuses[wordKey(lang, form)] === "learning";
+	}
+
 	async toggleLearning(
+		id: string,
 		lang: string,
-		word: string,
-		context?: Change["context"]
-	): Promise<void> {
-		// Saved under its headword, the same form in every app; a word
-		// with none saves nothing (unstarring one kept from before the
-		// move still works, by the form it was kept in). A phrase with
-		// none ("avoir 20 ans") goes in as it is.
-		// The direction is what the star showed when it was tapped: a star
-		// drawn empty before the headword was known must never clear the
-		// word once the headword turns out to be Learning.
-		const shown = this.status(lang, word);
-		await this.resolveHeads(lang, [word]);
-		const asked = this.heads.get(wordKey(lang, word));
-		const phrase = /\s/u.test(word.trim());
-		if (asked === null && shown !== "learning" && !phrase) return;
-		const w = asked ?? word.trim();
-		const next: WordStatus = shown === "learning" ? "new" : "learning";
-		const key = wordKey(lang, w);
-		this.statuses = { ...this.statuses, [key]: next };
-		this.pending.push({
-			lang: key.slice(0, key.indexOf(":")),
-			// As written, not lowercased here: a German noun keeps its
-			// capital ("Wasser"); the server folds case for its key.
-			word: w,
-			status: next,
-			...(next === "learning" && context ? { context } : {}),
-			at: Date.now(),
-			from: "ccez-llm"
-		});
+		selection: Selection,
+		previousForm?: string
+	): Promise<boolean> {
+		const status = this.starred(id, lang, previousForm) ? "new" : "learning";
+		this.mergeStars();
+		const at = Math.max(Date.now(), (this.stars[id]?.at ?? 0) + 1);
+		this.stars[id] = { ...selection, lang: wordLanguage(lang), status, at };
 		this.save();
 		await this.sync();
+		// A second tap while this one was in flight supersedes it.
+		return (
+			(this.stars[id]?.at ?? 0) > at ||
+			this.starred(id, lang, previousForm) === (status === "learning")
+		);
+	}
+
+	private mergeStars(): void {
+		const stored = read();
+		for (const [id, star] of Object.entries(stored.stars))
+			if ((this.stars[id]?.at ?? 0) < star.at) this.stars[id] = star;
+		this.forms = { ...stored.forms, ...this.forms };
+	}
+
+	private async sendStars(): Promise<void> {
+		for (const [id, star] of Object.entries(this.stars)) {
+			const res = await this.send(this.server + "/review/selection", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(star),
+				signal: AbortSignal.timeout(60_000)
+			});
+			if (res.ok) {
+				const { word, status } = (await res.json()) as {
+					word: string;
+					status: WordStatus;
+				};
+				if (
+					typeof word !== "string" ||
+					!word.trim() ||
+					!["learning", "known", "new"].includes(status)
+				)
+					continue;
+				this.statuses[wordKey(star.lang, word)] = status;
+				this.forms[id] = word;
+			} else if (res.status !== 400 && res.status !== 422) continue;
+			// Ambiguous selections are rejected. Never retry them as a bare word.
+			if (this.stars[id]?.at === star.at) delete this.stars[id];
+			this.save();
+		}
 	}
 
 	/**
@@ -316,6 +345,8 @@ export class WordList {
 		for (const c of read().pending)
 			if (!seen.has(changeId(c))) this.pending.push(c);
 		try {
+			this.mergeStars();
+			await this.sendStars();
 			if (this.pending.length) {
 				const out = [...this.pending];
 				const res = await this.send(`${this.server}/words`, {
@@ -363,6 +394,8 @@ export class WordList {
 			localStorage.setItem(
 				KEY,
 				JSON.stringify({
+					stars: this.stars,
+					forms: this.forms,
 					statuses: this.statuses,
 					pending: this.pending,
 					seq: this.seq

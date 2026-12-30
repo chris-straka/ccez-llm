@@ -217,18 +217,21 @@ function selectedContext(text: string, start: number, end: number): string {
 export function learningContext(context: string, quote: string) {
 	const marked = context.startsWith(selectionNotice);
 	const raw = marked ? context.slice(selectionNotice.length) : context;
-	const at = marked ? raw.indexOf("【") : raw.indexOf(quote);
-	if (!quote.trim() || at < 0) return;
-	const text = marked ? raw.replace("【", "").replace("】", "") : raw;
 	const term = quote.trim();
+	const at = marked ? raw.indexOf("【") : raw.indexOf(term);
+	if (!term || at < 0) return;
+	if (!marked && raw.indexOf(term, at + term.length) !== -1) return;
+	const text = marked ? raw.replace("【", "").replace("】", "") : raw;
+	if (marked && raw.slice(at + 1, raw.indexOf("】")) !== term) return;
 	const stop = /[.!?。！？\n]/u;
-	let start = at;
-	let end = at + quote.length;
-	while (start > 0 && !stop.test(text[start - 1]!)) start--;
+	let left = at;
+	let end = at + term.length;
+	while (left > 0 && !stop.test(text[left - 1]!)) left--;
 	while (end < text.length && !stop.test(text[end]!)) end++;
-	const sentence = text.slice(start, end + 1).trim();
-	if (sentence.length <= 360 && sentence !== term && sentence.includes(term))
-		return { term, sentence };
+	const sentence = text.slice(left, end + 1).trim();
+	const start = text.slice(left, at).trimStart().length;
+	if (sentence.length <= 360 && sentence.startsWith(term, start))
+		return { term, sentence, start };
 }
 
 /** Preserve the occurrence chosen by paragraphForQuote even when a long
