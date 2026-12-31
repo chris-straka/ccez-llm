@@ -18,6 +18,8 @@ import {
 	type KeyValueStore
 } from "./settings";
 import { INTERRUPTED_COPY, type NativeTurnFile, type TurnId } from "./turns";
+import { builtin } from "./providers/registry";
+import { rememberDeepSeekDefaults } from "./providers/deepseek";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -84,7 +86,7 @@ function harness(
 		buzzFirst: (fg) => void calls.buzz.push(fg),
 		dismissReplyNotification: () => void calls.dismissed++
 	});
-	return { state, turns, calls };
+	return { state, turns, calls, settings };
 }
 
 function startArgs(calls: { cmd: string; args: unknown }[]): {
@@ -121,6 +123,24 @@ beforeEach(() => {
 });
 
 describe("NativeTurns.route", () => {
+	it("sends the current Flash ID to Android and keeps the saved route stable", async () => {
+		const stub = stubInvoke();
+		const h = harness();
+		h.settings.activeProviderId = builtin("deepseek");
+		h.settings.providers["deepseek"]!.apiKey = "test";
+		rememberDeepSeekDefaults(
+			{ flash: "deepseek-new", pro: "deepseek-pro" },
+			"keyring"
+		);
+		await sendOne(h);
+		expect(startArgs(stub.calls)).toMatchObject({
+			model: "deepseek-new",
+			base_url: "https://api.deepseek.com"
+		});
+		expect(h.turns.route([])?.model).toBe("deepseek-flash");
+		expect(h.settings.providers["deepseek"]!.model).toBe("deepseek-flash");
+	});
+
 	it("stays on the TypeScript engine off-shell, mocked, on-device, or with images", () => {
 		expect(harness({ facts: { shell: false } }).turns.route([])).toBeNull();
 		expect(harness({ facts: { mock: true } }).turns.route([])).toBeNull();

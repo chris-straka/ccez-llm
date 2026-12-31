@@ -1,7 +1,7 @@
 import { OpenAICompatProvider } from "./openai-compat";
 import { ZEN_BASE_URL, zenFreeModel, zenModelList } from "./zen";
 import { tauriBackendAvailable } from "../secrets";
-import { DEEPSEEK_MODEL } from "./deepseek";
+import { DEEPSEEK_API, DEEPSEEK_LOGIN, DEEPSEEK_MODEL } from "./deepseek";
 
 /** Private DeepSeek gateway. The Mac supplies credentials for connected devices. */
 export const DEEPSEEK_MAC_URL = "https://z.tailfe37c2.ts.net:8448/ai/deepseek";
@@ -75,7 +75,7 @@ export const PROVIDERS: ProviderDef[] = [
 	{
 		id: builtin("deepseek"),
 		label: "DeepSeek",
-		defaultBaseUrl: "https://api.deepseek.com",
+		defaultBaseUrl: DEEPSEEK_API,
 		defaultModel: DEEPSEEK_MODEL,
 		keyHint: "Starts with sk-"
 	},
@@ -84,7 +84,7 @@ export const PROVIDERS: ProviderDef[] = [
 		// attaches the server-side DEEPSEEK_API_KEY.
 		id: builtin("deepseek-login"),
 		label: "DeepSeek (logged in)",
-		defaultBaseUrl: "/api/ai/deepseek",
+		defaultBaseUrl: DEEPSEEK_LOGIN,
 		defaultModel: DEEPSEEK_MODEL,
 		keyHint: "your login on llm.ccez.uk",
 		keyless: true

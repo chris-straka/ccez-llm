@@ -21,6 +21,7 @@ import {
 } from "@ccez/words-client";
 import type { ReviewCard } from "./weakSpots";
 import { rejectShared, syncShared } from "./shared-words";
+import { rememberDeepSeekDefaults } from "./providers/deepseek";
 
 export type { WordStatus };
 
@@ -434,7 +435,10 @@ export class WordList {
 			const got = (await res.json()) as {
 				words: Array<{ lang: string; word: string; status: WordStatus }>;
 				seq: number;
+				modelDefaults?: unknown;
 			};
+			if (this.server === WORDS_SERVER && !res.redirected)
+				rememberDeepSeekDefaults(got.modelDefaults, "words");
 			if (got.words.length) {
 				const next = { ...this.statuses };
 				for (const c of got.words) next[wordKey(c.lang, c.word)] = c.status;

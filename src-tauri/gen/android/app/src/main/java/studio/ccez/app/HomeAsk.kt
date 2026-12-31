@@ -72,6 +72,9 @@ object HomeAsk {
     private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
     private val fileLock = Any()
 
+    /** Only the direct route uses the provider's current ID. The Mac resolves the alias. */
+    internal fun model(direct: Keyring.Answer.Key?): String = direct?.models?.flash ?: MODEL
+
     /** Answers one question, streaming back to [reply]; saves the exchange when done. */
     fun answer(ctx: Context, id: Long, chat: String, messagesJson: String, reply: Messenger) {
         val thread = runCatching { JSONArray(messagesJson) }.getOrNull()
@@ -81,10 +84,11 @@ object HomeAsk {
         }
         // The key ccez-keys keeps, held only for this call; without one, the
         // Mac's ccez-words adds its own (tailnet only).
-        val key = (Keyring.key(ctx) as? Keyring.Answer.Key)?.key
+        val direct = Keyring.key(ctx) as? Keyring.Answer.Key
+        val key = direct?.key
         val base = if (key != null) API_URL else MAC_URL
         val body = JSONObject()
-            .put("model", MODEL)
+            .put("model", model(direct))
             .put("stream", true)
             .put("messages", request(thread))
             // DeepSeek's own web search and page reading (deepseek.ts DEEPSEEK_WEB_TOOLS).
@@ -103,8 +107,8 @@ object HomeAsk {
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = c.responseCode
             if (code !in 200..299) {
-                val err = c.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                Log.w(TAG, "HTTP $code from ${if (key != null) "DeepSeek" else "the Mac"}: ${err.take(200)}")
+                c.errorStream?.close()
+                Log.w(TAG, "HTTP $code from ${if (key != null) "DeepSeek" else "the Mac"}")
                 send(reply, FAILED, id) { putString("text", failure(code, key != null)) }
                 return
             }
@@ -125,7 +129,7 @@ object HomeAsk {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "ask failed: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "ask failed: ${e.javaClass.simpleName}")
             send(reply, FAILED, id) {
                 putString("text", if (key != null) "No connection to DeepSeek." else "No connection to the Mac (DeepSeek through ccez-words).")
             }

@@ -13,8 +13,20 @@ import android.net.Uri
 object Keyring {
     private val uri = Uri.parse("content://uk.ccez.keys.keyring")
 
+    class Models private constructor(val flash: String, val pro: String) {
+        companion object {
+            private val modelId = Regex("deepseek-[A-Za-z0-9._-]{1,87}")
+
+            fun parse(flash: String?, pro: String?): Models? {
+                if (flash == null || pro == null || flash == pro) return null
+                if (!modelId.matches(flash) || !modelId.matches(pro)) return null
+                return Models(flash, pro)
+            }
+        }
+    }
+
     sealed interface Answer {
-        data class Key(val key: String, val version: Int) : Answer
+        class Key(val key: String, val version: Int, val models: Models?) : Answer
         /** Allowed yet? The owner says, on ccez-keys' screen ([approve]). */
         data object Approve : Answer
         /** "none" (no key there for it), "denied", "locked" (before first unlock), "missing" (no ccez-keys). */
@@ -25,7 +37,11 @@ object Keyring {
     fun key(ctx: Context, provider: String = "deepseek"): Answer = try {
         val b = ctx.contentResolver.call(uri, "key", provider, null)
         when (val s = b?.getString("status")) {
-            "ok" -> b.getString("key")?.let { Answer.Key(it, b.getInt("version")) } ?: Answer.No("none")
+            "ok" -> b.getString("key")?.let {
+                val names = if (provider == "deepseek")
+                    Models.parse(b.getString("model"), b.getString("proModel")) else null
+                Answer.Key(it, b.getInt("version"), names)
+            } ?: Answer.No("none")
             "approve" -> Answer.Approve
             else -> Answer.No(s ?: "missing")
         }

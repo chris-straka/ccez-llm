@@ -12,6 +12,7 @@ import {
 	DEEPSEEK_WEB_TOOLS,
 	deepseekErrorCopy,
 	isDeepSeekProvider,
+	requestModel,
 	streamErrorCopy
 } from "./deepseek";
 import { APP_HELP_URL, appHelpHere } from "../app-help";
@@ -185,7 +186,7 @@ export class OpenAICompatProvider implements ChatProvider {
 					? { tools: DEEPSEEK_WEB_TOOLS }
 					: { tools: [fetchToolDef()], tool_choice: "auto" };
 		return JSON.stringify({
-			model: this.config.model,
+			model: requestModel(this.id, this.config.baseUrl, this.config.model),
 			messages: messages.map((m) => forProvider(m, deepseek)),
 			stream,
 			...(stream && deepseek

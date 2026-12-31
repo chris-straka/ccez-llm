@@ -15,8 +15,61 @@ export function isDeepSeekProvider(id: string): boolean {
 	return (DEEPSEEK_PROVIDER_IDS as readonly string[]).includes(id);
 }
 
-/** DeepSeek's model: DeepSeek-V4.1-Flash (a settings change swaps it). */
+/** The saved default and the alias understood by the Mac gateway. */
 export const DEEPSEEK_MODEL = "deepseek-flash";
+export const DEEPSEEK_API = "https://api.deepseek.com";
+export const DEEPSEEK_LOGIN = "/api/ai/deepseek";
+
+const FLASH_KEY = "ccez-llm-deepseek-flash-v1";
+const valid = (name: unknown): name is string =>
+	typeof name === "string" && /^deepseek-[A-Za-z0-9._-]{1,87}$/.test(name);
+
+let activeFlash: string | undefined;
+let synced = false;
+
+/** Normal Words sync is authoritative. Android's existing key read can
+ * supply the name before sync or off the tailnet. Keep only a model ID. */
+export function rememberDeepSeekDefaults(
+	value: unknown,
+	source: "words" | "keyring"
+): void {
+	if (!value || typeof value !== "object") return;
+	const { flash, pro } = value as { flash?: unknown; pro?: unknown };
+	if (!valid(flash) || !valid(pro) || flash === pro) return;
+	if (source === "keyring" && synced) return;
+	synced = source === "words";
+	activeFlash = flash;
+	try {
+		localStorage.setItem(FLASH_KEY, flash);
+	} catch {
+		// Session only.
+	}
+}
+
+/** The Pages proxy forwards the body unchanged. The Mac gateway resolves
+ * its own aliases. Every other model (including a manually picked Pro)
+ * and every custom endpoint keeps the user's choice. */
+export function requestModel(
+	id: string,
+	baseUrl: string,
+	model: string
+): string {
+	if (model !== DEEPSEEK_MODEL) return model;
+	const base = baseUrl.replace(/\/+$/, "");
+	const direct =
+		id === "deepseek" &&
+		(base === DEEPSEEK_API || base === DEEPSEEK_API + "/v1");
+	const login = id === "deepseek-login" && base === DEEPSEEK_LOGIN;
+	if (!direct && !login) return model;
+	if (activeFlash) return activeFlash;
+	try {
+		const saved = localStorage.getItem(FLASH_KEY);
+		if (valid(saved)) return saved;
+	} catch {
+		// No storage on this platform.
+	}
+	return model;
+}
 
 /**
  * DeepSeek's own web search and page reading, run on its side: the

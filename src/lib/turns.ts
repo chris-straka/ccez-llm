@@ -25,7 +25,11 @@ import {
 } from "./settings";
 import { getProviderDef } from "./providers/registry";
 import { resolveThinkingId, thinkingFor } from "./providers/thinking";
-import { DEEPSEEK_WEB_TOOLS, isDeepSeekProvider } from "./providers/deepseek";
+import {
+	DEEPSEEK_WEB_TOOLS,
+	isDeepSeekProvider,
+	requestModel
+} from "./providers/deepseek";
 
 /**
  * Native-turn bridge: the TypeScript side of the Rust turn runner
@@ -110,7 +114,9 @@ export function nativeTurnAvailable(opts: {
 export interface NativeTurnConfig {
 	baseUrl: string;
 	apiKey: string;
+	/** Keep recovery tied to the saved choice across changes to provider IDs. */
 	model: string;
+	requestModel: string;
 	/** The chat's thinking fields. */
 	extraBody: unknown;
 	/** Quick work's thinking fields (the summary fold, grading):
@@ -149,6 +155,11 @@ export function nativeTurnConfig(
 		baseUrl: conf.baseUrl,
 		apiKey: conf.apiKey,
 		model: conf.model,
+		requestModel: requestModel(
+			settings.activeProviderId,
+			conf.baseUrl,
+			conf.model
+		),
 		extraBody: support.wireFields(chatLevel),
 		quickExtraBody: support.wireFields(support.quickId ?? chatLevel),
 		serverTools: isDeepSeekProvider(settings.activeProviderId)

@@ -81,14 +81,18 @@ object Secrets {
         if (!::appContext.isInitialized) return null
         val stored = stored(service, account)
         if (account != BUNDLE) return stored
-        val deepseek = (Keyring.key(appContext) as? Keyring.Answer.Key)?.key ?: return stored
+        val deepseek = Keyring.key(appContext) as? Keyring.Answer.Key ?: return stored
         val keys = bundle(stored)
         if (keys.containsKey(DEEPSEEK)) {
             keys.remove(DEEPSEEK)
             store(service, account, encode(keys))
         }
-        keys[DEEPSEEK] = deepseek
-        return encode(keys)
+        keys[DEEPSEEK] = deepseek.key
+        // Transient metadata for hydrateSecrets. The stored map remains strings only.
+        val names = deepseek.models ?: return encode(keys)
+        return org.json.JSONObject(keys as Map<*, *>)
+            .put("modelDefaults", org.json.JSONObject().put("flash", names.flash).put("pro", names.pro))
+            .toString()
     }
 
     /** Writes [secret]; DeepSeek's key isn't kept in the bundle while ccez-keys holds it. */

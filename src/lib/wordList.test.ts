@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { learningContext, paragraphForQuote } from "./quote-match";
-import { WordList } from "./wordList.svelte";
+import { WordList, WORDS_SERVER } from "./wordList.svelte";
+import { requestModel } from "./providers/deepseek";
 
 const path = (url: RequestInfo | URL) =>
 	new URL(url instanceof Request ? url.url : url).pathname;
@@ -42,6 +43,38 @@ function service() {
 
 describe("the shared word list", () => {
 	beforeEach(() => localStorage.clear());
+
+	it("accepts Flash defaults only from an unredirected sync with Words on z", async () => {
+		const direct = () =>
+			requestModel("deepseek", "https://api.deepseek.com", "deepseek-flash");
+		const send = vi.fn<typeof fetch>().mockImplementation(async () =>
+			reply({
+				words: [],
+				seq: 0,
+				modelDefaults: { flash: "deepseek-new", pro: "deepseek-pro" }
+			})
+		);
+		await new WordList("https://words.test", send).sync();
+		expect(direct()).toBe("deepseek-flash");
+		send.mockResolvedValueOnce(
+			Object.assign(
+				reply({
+					words: [],
+					seq: 0,
+					modelDefaults: { flash: "deepseek-redirected", pro: "deepseek-pro" }
+				}),
+				{ redirected: true }
+			)
+		);
+		const list = new WordList(WORDS_SERVER, send);
+		await list.sync();
+		expect(direct()).toBe("deepseek-flash");
+		await list.sync();
+		expect(direct()).toBe("deepseek-new");
+		send.mockRejectedValueOnce(new Error("offline"));
+		await list.sync();
+		expect(direct()).toBe("deepseek-new");
+	});
 
 	it("checks on start and return, coalesces network and focus, and never polls", async () => {
 		const { list } = service();

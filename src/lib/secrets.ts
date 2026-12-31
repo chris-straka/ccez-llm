@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AppSettings } from "./settings";
 import { KEY_SAVE_FAILURE_COPY, reportSaveFailure } from "./save-failure";
+import { rememberDeepSeekDefaults } from "./providers/deepseek";
 
 /**
  * Keep credentials separate from settings. The Tauri shell delegates
@@ -61,7 +62,10 @@ export function encodeSecretBundle(bundle: SecretBundle): string {
 }
 
 /** Parse a stored bundle; corrupt or non-object payloads read as empty. */
-export function decodeSecretBundle(raw: string | null): SecretBundle {
+export function decodeSecretBundle(
+	raw: string | null,
+	onDefaults?: (value: unknown) => void
+): SecretBundle {
 	if (!raw) return {};
 	try {
 		const parsed: unknown = JSON.parse(raw);
@@ -72,6 +76,9 @@ export function decodeSecretBundle(raw: string | null): SecretBundle {
 			parsed as Record<string, unknown>
 		)) {
 			if (typeof value === "string" && value) out[id] = value;
+			// Android attaches transient metadata to this read only. It is
+			// never a provider key and doesn't go back into the saved bundle.
+			else if (id === "modelDefaults") onDefaults?.(value);
 		}
 		return out;
 	} catch {
@@ -343,7 +350,9 @@ export async function hydrateSecrets(settings: AppSettings): Promise<string[]> {
 	try {
 		const raw = await readSecret(SECRET_BUNDLE_ACCOUNT);
 		if (raw !== null) {
-			const bundle = decodeSecretBundle(raw);
+			const bundle = decodeSecretBundle(raw, (value) => {
+				if (tauriBackendAvailable()) rememberDeepSeekDefaults(value, "keyring");
+			});
 			lastKnownBundle = sessionSecrets.has(SECRET_BUNDLE_ACCOUNT)
 				? undefined
 				: encodeSecretBundle(bundle);

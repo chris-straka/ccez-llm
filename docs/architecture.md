@@ -124,6 +124,13 @@ page-reading tools. The client keeps the returned steps and citations
 with the reply so the [sources list](../src/lib/web-sources.ts) reflects
 the actual lookup.
 
+The saved DeepSeek default is `deepseek-flash`. The Mac gateway resolves
+this alias itself. For direct API requests and the logged-in web proxy,
+LLM takes the Flash ID from the existing Words sync and keeps the last
+valid ID for offline use. Android also gets the ID with its usual
+Keys response, including for Home Ask. A manual model or custom endpoint
+keeps its saved value. Model updates require no extra requests.
+
 ## Looking up a word
 
 Consider _les rues se parent de lumières_. Looking up _parent_ in

@@ -27,6 +27,7 @@ const {
 	SECRET_BUNDLE_ACCOUNT
 } = await import("./secrets");
 const { defaultSettings } = await import("./settings");
+const { requestModel } = await import("./providers/deepseek");
 
 beforeEach(() => {
 	keychain.clear();
@@ -42,6 +43,36 @@ afterEach(() => {
 });
 
 describe("secrets in the shell", () => {
+	it("learns Android's Flash name in one bundle read and only writes credentials back", async () => {
+		keychain.set(
+			SECRET_BUNDLE_ACCOUNT,
+			JSON.stringify({
+				deepseek: "example-key",
+				modelDefaults: {
+					flash: "deepseek-test-flash",
+					pro: "deepseek-test-pro"
+				}
+			})
+		);
+		const settings = defaultSettings();
+		for (const provider of Object.values(settings.providers))
+			provider.apiKey = "";
+		expect(await hydrateSecrets(settings)).toEqual(["deepseek"]);
+		const direct = settings.providers["deepseek"]!;
+		expect(requestModel("deepseek", direct.baseUrl, direct.model)).toBe(
+			"deepseek-test-flash"
+		);
+		expect(direct.model).toBe("deepseek-flash");
+		await persistSecrets(settings);
+		expect(invoke).toHaveBeenCalledOnce();
+		expect(JSON.stringify(localStorage)).not.toContain("example-key");
+		direct.apiKey = "another-key";
+		await persistSecrets(settings);
+		expect(keychain.get(SECRET_BUNDLE_ACCOUNT)).toBe(
+			'{"deepseek":"another-key"}'
+		);
+	});
+
 	it("a failed Keychain read never lets a later save drop other keys", async () => {
 		keychain.set(
 			SECRET_BUNDLE_ACCOUNT,

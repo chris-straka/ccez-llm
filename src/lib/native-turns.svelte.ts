@@ -242,7 +242,7 @@ export class NativeTurns {
 				message_id: replyId,
 				baseUrl: config.baseUrl,
 				apiKey: config.apiKey,
-				model: config.model,
+				model: config.requestModel,
 				extraBody: config.extraBody,
 				quickExtraBody: config.quickExtraBody,
 				serverTools: config.serverTools,

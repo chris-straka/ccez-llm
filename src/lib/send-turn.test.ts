@@ -18,6 +18,7 @@ const config: NativeTurnConfig = {
 	baseUrl: "",
 	apiKey: "",
 	model: "test",
+	requestModel: "test",
 	extraBody: null,
 	quickExtraBody: null,
 	serverTools: null
