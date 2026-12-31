@@ -163,7 +163,7 @@ export class NativeTurns {
 			return JSON.stringify([
 				this.deps.getSettings().activeProviderId,
 				endpoint.origin,
-				config.model
+				config.savedModel
 			]);
 		} catch {
 			return "";

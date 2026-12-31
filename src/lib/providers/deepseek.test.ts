@@ -15,6 +15,27 @@ afterEach(() => {
 });
 
 describe("DeepSeek request model", () => {
+	it("keeps Words ahead of an older Keys response across offline restarts", async () => {
+		const old = { ...names, flash: "deepseek-stale" };
+		const first = await import("./deepseek");
+		expect(first.requestModel("deepseek-login", login, alias)).toBe(alias);
+		first.rememberDeepSeekDefaults(old, "keyring");
+		expect(first.requestModel("deepseek", direct, alias)).toBe(old.flash);
+		first.rememberDeepSeekDefaults(names, "words");
+		vi.resetModules();
+		const offline = await import("./deepseek");
+		offline.rememberDeepSeekDefaults(old, "keyring");
+		expect(offline.requestModel("deepseek", direct, alias)).toBe(names.flash);
+		vi.resetModules();
+		const next = await import("./deepseek");
+		expect(next.requestModel("deepseek-login", login, alias)).toBe(names.flash);
+		next.rememberDeepSeekDefaults(
+			{ ...names, flash: "deepseek-newer" },
+			"words"
+		);
+		expect(next.requestModel("deepseek", direct, alias)).toBe("deepseek-newer");
+	});
+
 	it("keeps the last good Flash ID offline and ignores malformed or late replacements", async () => {
 		const { requestModel, rememberDeepSeekDefaults } =
 			await import("./deepseek");

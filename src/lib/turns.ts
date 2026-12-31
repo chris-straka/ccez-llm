@@ -18,6 +18,7 @@ import {
 import { messageText } from "./providers/types";
 import { practiceForHistory } from "./weakSpots";
 import type { Attachment } from "./attachments";
+import type { NativeGrader } from "./listen-mode.svelte";
 import {
 	activeThinkingId,
 	type AppSettings,
@@ -115,7 +116,7 @@ export interface NativeTurnConfig {
 	baseUrl: string;
 	apiKey: string;
 	/** Keep recovery tied to the saved choice across changes to provider IDs. */
-	model: string;
+	savedModel: string;
 	requestModel: string;
 	/** The chat's thinking fields. */
 	extraBody: unknown;
@@ -154,7 +155,7 @@ export function nativeTurnConfig(
 	return {
 		baseUrl: conf.baseUrl,
 		apiKey: conf.apiKey,
-		model: conf.model,
+		savedModel: conf.model,
 		requestModel: requestModel(
 			settings.activeProviderId,
 			conf.baseUrl,
@@ -165,6 +166,25 @@ export function nativeTurnConfig(
 		serverTools: isDeepSeekProvider(settings.activeProviderId)
 			? DEEPSEEK_WEB_TOOLS
 			: null
+	};
+}
+
+/** Listen grades use the same resolved model as the Android chat runner,
+ * with quick work's thinking fields. */
+export function nativeListenGrader(config: NativeTurnConfig): NativeGrader {
+	return {
+		start: (chatId, items) =>
+			invoke<void>("listen_grade_start", {
+				req: {
+					chat_id: chatId,
+					base_url: config.baseUrl,
+					api_key: config.apiKey,
+					model: config.requestModel,
+					extra_body: config.quickExtraBody,
+					items
+				}
+			}),
+		results: (chatId) => invoke("listen_grade_results", { chatId })
 	};
 }
 

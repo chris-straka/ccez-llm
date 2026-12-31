@@ -20,27 +20,38 @@ export const DEEPSEEK_MODEL = "deepseek-flash";
 export const DEEPSEEK_API = "https://api.deepseek.com";
 export const DEEPSEEK_LOGIN = "/api/ai/deepseek";
 
-const FLASH_KEY = "ccez-llm-deepseek-flash-v1";
+// Keep older installs' unlabelled value as the fallback. A verified Words
+// response always outranks a potentially stale copy in the Android keyring.
+const FLASH_KEYS = {
+	words: "ccez-llm-words-flash-v1",
+	keyring: "ccez-llm-deepseek-flash-v1"
+};
+type Source = keyof typeof FLASH_KEYS;
 const valid = (name: unknown): name is string =>
 	typeof name === "string" && /^deepseek-[A-Za-z0-9._-]{1,87}$/.test(name);
 
-let activeFlash: string | undefined;
-let synced = false;
+const activeFlash: Partial<Record<Source, string>> = {};
+
+function flashFrom(source: Source): string | undefined {
+	if (activeFlash[source]) return activeFlash[source];
+	try {
+		const saved = localStorage.getItem(FLASH_KEYS[source]);
+		if (valid(saved)) return saved;
+	} catch {
+		// No storage on this platform.
+	}
+	return undefined;
+}
 
 /** Normal Words sync is authoritative. Android's existing key read can
  * supply the name before sync or off the tailnet. Keep only a model ID. */
-export function rememberDeepSeekDefaults(
-	value: unknown,
-	source: "words" | "keyring"
-): void {
+export function rememberDeepSeekDefaults(value: unknown, source: Source): void {
 	if (!value || typeof value !== "object") return;
 	const { flash, pro } = value as { flash?: unknown; pro?: unknown };
 	if (!valid(flash) || !valid(pro) || flash === pro) return;
-	if (source === "keyring" && synced) return;
-	synced = source === "words";
-	activeFlash = flash;
+	activeFlash[source] = flash;
 	try {
-		localStorage.setItem(FLASH_KEY, flash);
+		localStorage.setItem(FLASH_KEYS[source], flash);
 	} catch {
 		// Session only.
 	}
@@ -61,14 +72,7 @@ export function requestModel(
 		(base === DEEPSEEK_API || base === DEEPSEEK_API + "/v1");
 	const login = id === "deepseek-login" && base === DEEPSEEK_LOGIN;
 	if (!direct && !login) return model;
-	if (activeFlash) return activeFlash;
-	try {
-		const saved = localStorage.getItem(FLASH_KEY);
-		if (valid(saved)) return saved;
-	} catch {
-		// No storage on this platform.
-	}
-	return model;
+	return flashFrom("words") ?? flashFrom("keyring") ?? model;
 }
 
 /**

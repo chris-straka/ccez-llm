@@ -258,11 +258,11 @@
 	} from "$lib/annHighlights";
 	import { createRefMemo } from "$lib/aidLoading";
 	import { NewsMode } from "$lib/news-mode.svelte";
-	import { ListenMode, type NativeGradeResult } from "$lib/listen-mode.svelte";
+	import { ListenMode } from "$lib/listen-mode.svelte";
 	import { summarizeDrill } from "$lib/listen";
 	import { handleListenShortcut } from "$lib/listen-shortcuts";
 	import { shellBackend } from "$lib/listenBackend";
-	import { nativeRouteFor } from "$lib/turns";
+	import { nativeListenGrader, nativeRouteFor } from "$lib/turns";
 	import { drillStates } from "$lib/listenChat";
 	import {
 		parseNewsLaunch,
@@ -1184,29 +1184,7 @@
 				[],
 				settings
 			);
-			if (!config) return null;
-			return {
-				start: async (chatId, items) => {
-					const { invoke } = await import("@tauri-apps/api/core");
-					await invoke("listen_grade_start", {
-						req: {
-							chat_id: chatId,
-							base_url: config.baseUrl,
-							api_key: config.apiKey,
-							model: config.model,
-							// Grading is quick work: DeepSeek's thinking off.
-							extra_body: config.quickExtraBody,
-							items
-						}
-					});
-				},
-				results: async (chatId) => {
-					const { invoke } = await import("@tauri-apps/api/core");
-					return invoke<NativeGradeResult[]>("listen_grade_results", {
-						chatId
-					});
-				}
-			};
+			return config ? nativeListenGrader(config) : null;
 		}
 	});
 	/** "Another video": a fresh chat in the same language, browsing. */

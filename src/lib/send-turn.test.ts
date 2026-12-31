@@ -17,7 +17,7 @@ import type { NativeTurnConfig } from "./turns";
 const config: NativeTurnConfig = {
 	baseUrl: "",
 	apiKey: "",
-	model: "test",
+	savedModel: "test",
 	requestModel: "test",
 	extraBody: null,
 	quickExtraBody: null,

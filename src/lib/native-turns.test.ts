@@ -137,7 +137,7 @@ describe("NativeTurns.route", () => {
 			model: "deepseek-new",
 			base_url: "https://api.deepseek.com"
 		});
-		expect(h.turns.route([])?.model).toBe("deepseek-flash");
+		expect(h.turns.route([])?.savedModel).toBe("deepseek-flash");
 		expect(h.settings.providers["deepseek"]!.model).toBe("deepseek-flash");
 	});
 

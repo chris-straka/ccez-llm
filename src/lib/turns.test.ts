@@ -4,6 +4,7 @@ import {
 	applyTurnFile,
 	frontendPingOnDone,
 	nativeTurnConfig,
+	nativeListenGrader,
 	nativeRouteFor,
 	releaseNativeTurn,
 	resumableKilledTurn,
@@ -23,6 +24,7 @@ import {
 	type ChatState
 } from "./chat";
 import type { AppSettings } from "./settings";
+import { rememberDeepSeekDefaults } from "./providers/deepseek";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -85,7 +87,8 @@ describe("nativeTurnConfig", () => {
 		expect(config).toMatchObject({
 			baseUrl: "https://x.test/v1/",
 			apiKey: "k",
-			model: "deepseek-flash"
+			savedModel: "deepseek-flash",
+			requestModel: "deepseek-flash"
 		});
 		// Same tables the TypeScript engine sends: the chat thinks at
 		// low, quick work (the summary fold, grading) never thinks, and
@@ -334,10 +337,42 @@ describe("nativeRouteFor", () => {
 	});
 
 	it("routes text turns with config, images stay TypeScript", () => {
-		expect(nativeRouteFor(facts, [], settings)?.model).toBe("m");
+		expect(nativeRouteFor(facts, [], settings)?.requestModel).toBe("m");
 		expect(
 			nativeRouteFor(facts, [{ kind: "image" } as never], settings)
 		).toBeNull();
+	});
+
+	it("sends the resolved model to Listen grading without changing saved choices", async () => {
+		rememberDeepSeekDefaults(
+			{ flash: "deepseek-next", pro: "deepseek-next-pro" },
+			"words"
+		);
+		const baseUrl = "https://api.deepseek.com";
+		const items = [{ i: 1, prompt: "grade", retry: false }];
+		for (const [saved, sent] of [
+			["deepseek-flash", "deepseek-next"],
+			["deepseek-v4-pro", "deepseek-v4-pro"]
+		] as const) {
+			const direct = settingsWith("deepseek", {
+				baseUrl,
+				apiKey: "k",
+				model: saved
+			});
+			const route = nativeRouteFor(facts, [], direct)!;
+			expect(route.savedModel).toBe(saved);
+			await nativeListenGrader(route).start("c1" as ChatId, items);
+			expect(mockInvoke).toHaveBeenLastCalledWith("listen_grade_start", {
+				req: {
+					chat_id: "c1",
+					base_url: baseUrl,
+					api_key: "k",
+					model: sent,
+					extra_body: { thinking: { type: "disabled" } },
+					items
+				}
+			});
+		}
 	});
 });
 
