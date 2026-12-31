@@ -162,7 +162,10 @@ before its first save. The queue drops the sentence after a definitive
 answer. Opening, returning to the app and coming back online also drain the
 queue. Android asks Words to reconcile a pending direct answer before a
 fresh preview and invalidates the exact rejected pair after a conflict.
-The demo stays local.
+While visible, LLM waits at `/words/changes` for a revision. A new revision
+triggers the same queued sync, so only a regular `/words` pull advances the
+saved cursor. Hiding the app cancels the wait and leaves saves alone.
+Older servers still sync on the events above. The demo stays local.
 
 [Browser tests](../e2e/word-card.e2e.ts) cover the preview and save
 requests, card persistence, Japanese readings and right-to-left Arabic text.

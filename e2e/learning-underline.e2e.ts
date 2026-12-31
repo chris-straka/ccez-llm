@@ -7,6 +7,8 @@ const REPLY =
 test("Learning words in a reply are underlined, read once, and a tap is a miss", async ({
 	page
 }) => {
+	let known = false;
+	let after: string | null = null;
 	const seen: Array<{ word: string; tapped: boolean }> = [];
 	const cors = {
 		"access-control-allow-origin": "*",
@@ -18,15 +20,26 @@ test("Learning words in a reply are underlined, read once, and a tap is a miss",
 		const url = new URL(req.url());
 		if (req.method() === "OPTIONS")
 			return route.fulfill({ status: 204, headers: cors });
+		if (url.pathname === "/words/changes") {
+			after = url.searchParams.get("after");
+			return route.fulfill({
+				headers: cors,
+				json: { token: (known ? "b" : "a").repeat(24) }
+			});
+		}
 		if (url.pathname === "/words" && req.method() === "GET")
 			return route.fulfill({
 				headers: cors,
 				json: {
 					words: [
 						{ lang: "de", word: "trotzdem", status: "learning" },
-						{ lang: "de", word: "beschließen", status: "learning" }
+						{
+							lang: "de",
+							word: "beschließen",
+							status: known ? "known" : "learning"
+						}
 					],
-					seq: 1
+					seq: known ? 2 : 1
 				}
 			});
 		if (url.pathname === "/review")
@@ -78,4 +91,11 @@ test("Learning words in a reply are underlined, read once, and a tap is a miss",
 	await expect
 		.poll(() => seen.filter((s) => s.tapped).map((s) => s.word))
 		.toEqual(["trotzdem"]);
+	// Another app marks the second word Known while this reply is open.
+	await expect.poll(() => after).toBe("a".repeat(24));
+	known = true;
+	await expect(marks).toHaveCount(1);
+	await expect(marks.first()).toHaveText("Trotzdem");
+	await expect.poll(() => after).toBe("b".repeat(24));
+	expect(seen).toHaveLength(3);
 });

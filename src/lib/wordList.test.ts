@@ -76,9 +76,9 @@ describe("the shared word list", () => {
 		expect(direct()).toBe("deepseek-new");
 	});
 
-	it("checks on start and return, coalesces network and focus, and never polls", async () => {
+	it("checks on start and return, coalesces network and focus, without interval polling", async () => {
 		const { list } = service();
-		const sync = vi.spyOn(list, "sync").mockResolvedValue(undefined);
+		const sync = vi.spyOn(list, "sync").mockResolvedValue(true);
 		const interval = vi.spyOn(globalThis, "setInterval");
 		const stop = list.watch();
 		try {
@@ -95,6 +95,161 @@ describe("the shared word list", () => {
 		window.dispatchEvent(new Event("online"));
 		await Promise.resolve();
 		expect(sync).toHaveBeenCalledTimes(2);
+	});
+
+	it("pulls only on new revisions and retries a missed pull with the same cursor", async () => {
+		vi.useFakeTimers();
+		const first = "a".repeat(24);
+		const second = "1234567890abcdef12345678";
+		let token = first;
+		let fail = false;
+		const requests: string[] = [];
+		const cursors: string[] = [];
+		const list = new WordList("https://words.test", async (url, init) => {
+			const request = new URL(url instanceof Request ? url.url : url);
+			if (request.pathname === "/words/changes") {
+				expect(init?.cache).toBe("no-store");
+				expect(init?.redirect).toBe("error");
+				requests.push(request.href);
+				return reply({ token });
+			}
+			if (path(url) === "/review") return reply({ cards: {} });
+			cursors.push(request.search);
+			if (fail) return reply({}, 503);
+			return token === first
+				? reply({ words: [], seq: 7 })
+				: reply({
+						words: [{ lang: "fr", word: "quai", status: "learning" }],
+						seq: 9
+					});
+		});
+		const stop = list.watch();
+		try {
+			await vi.advanceTimersByTimeAsync(0);
+			const pulls = cursors.length;
+			const endpoint = "https://words.test/words/changes?after=";
+			expect(requests).toEqual([endpoint]);
+			await vi.advanceTimersByTimeAsync(250);
+			expect(requests.at(-1)).toBe(endpoint + first);
+			expect(cursors).toHaveLength(pulls);
+			token = second;
+			fail = true;
+			await vi.advanceTimersByTimeAsync(250);
+			expect(cursors).toHaveLength(pulls + 1);
+			expect(list.status("fr", "quai")).toBe("new");
+			fail = false;
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(requests.at(-1)).toBe(endpoint + first);
+			expect(cursors.slice(-2)).toEqual(["?since=7", "?since=7"]);
+			expect(list.status("fr", "quai")).toBe("learning");
+			await vi.advanceTimersByTimeAsync(250);
+			expect(requests.at(-1)).toBe(endpoint + second);
+			expect(cursors).toHaveLength(pulls + 2);
+		} finally {
+			stop();
+			vi.useRealTimers();
+		}
+	});
+
+	it("cancels waits while hidden, offline or stopped and ignores late replies", async () => {
+		vi.useFakeTimers();
+		const visible = vi.spyOn(document, "visibilityState", "get");
+		visible.mockReturnValue("hidden");
+		const waits: AbortSignal[] = [];
+		let finish!: (value: Response) => void;
+		const list = new WordList("https://words.test", (_url, init) => {
+			waits.push(init!.signal!);
+			return new Promise<Response>((resolve) => {
+				finish = resolve;
+			});
+		});
+		const sync = vi.spyOn(list, "sync").mockResolvedValue(true);
+		const stop = list.watch();
+		try {
+			expect(waits).toHaveLength(0);
+			visible.mockReturnValue("visible");
+			document.dispatchEvent(new Event("visibilitychange"));
+			window.dispatchEvent(new Event("focus"));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(waits).toHaveLength(1);
+			visible.mockReturnValue("hidden");
+			document.dispatchEvent(new Event("visibilitychange"));
+			expect(waits[0]?.aborted).toBe(true);
+			finish(reply({ token: "a".repeat(24) }));
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(sync).toHaveBeenCalledTimes(1);
+			expect(waits).toHaveLength(1);
+			visible.mockReturnValue("visible");
+			document.dispatchEvent(new Event("visibilitychange"));
+			await vi.advanceTimersByTimeAsync(0);
+			window.dispatchEvent(new Event("offline"));
+			expect(waits[1]?.aborted).toBe(true);
+			window.dispatchEvent(new Event("online"));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(waits[2]?.aborted).toBe(false);
+			stop();
+			expect(waits[2]?.aborted).toBe(true);
+		} finally {
+			stop();
+			visible.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
+	it("allows a full 20-second wait and cancels a hung request before retry", async () => {
+		vi.useFakeTimers();
+		const waits: AbortSignal[] = [];
+		const list = new WordList("https://words.test", (_url, init) => {
+			const signal = init!.signal!;
+			waits.push(signal);
+			return new Promise<Response>((_resolve, reject) => {
+				signal.addEventListener("abort", () => reject(new Error("timeout")));
+			});
+		});
+		vi.spyOn(list, "sync").mockResolvedValue(true);
+		const stop = list.watch();
+		try {
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(waits[0]?.aborted).toBe(false);
+			await vi.advanceTimersByTimeAsync(6000);
+			expect(waits[0]?.aborted).toBe(true);
+			expect(waits).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(waits).toHaveLength(2);
+			stop();
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(waits).toHaveLength(2);
+		} finally {
+			stop();
+			vi.useRealTimers();
+		}
+	});
+
+	it("backs off on bad responses and leaves older servers on ordinary sync", async () => {
+		vi.useFakeTimers();
+		const send = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(reply({ token: "bad" }))
+			.mockRejectedValueOnce(new Error("offline"))
+			.mockResolvedValue(reply({}, 404));
+		const list = new WordList("https://words.test", send);
+		const sync = vi.spyOn(list, "sync").mockResolvedValue(true);
+		const stop = list.watch();
+		try {
+			await vi.advanceTimersByTimeAsync(999);
+			expect(send).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(send).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(send).toHaveBeenCalledTimes(3);
+			expect(sync).toHaveBeenCalledTimes(1);
+			window.dispatchEvent(new Event("focus"));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(sync).toHaveBeenCalledTimes(2);
+		} finally {
+			stop();
+			vi.useRealTimers();
+		}
 	});
 
 	it("hands off one temporary failure and never downgrades a rejection to a hint", async () => {

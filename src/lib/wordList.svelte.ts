@@ -20,6 +20,7 @@ import {
 	type WordStatus
 } from "@ccez/words-client";
 import type { ReviewCard } from "./weakSpots";
+import { watchWordChanges } from "./wordChanges";
 import { rejectShared, syncShared } from "./shared-words";
 import { rememberDeepSeekDefaults } from "./providers/deepseek";
 
@@ -348,28 +349,44 @@ export class WordList {
 		}
 	}
 
-	/** Start, return to the app, and reconnect. No idle polling. */
+	/** Keep one change request open while visible. Saves have their own lifetime. */
 	watch(): () => void {
-		void this.sync();
+		let stopFeed: (() => void) | undefined;
 		let scheduled = false;
 		let stopped = false;
+		const pause = () => {
+			stopFeed?.();
+			stopFeed = undefined;
+		};
+		const resume = () => {
+			if (stopped || document.visibilityState === "hidden") return;
+			if (!this.recent?.reading) this.recent = undefined;
+			void this.sync();
+			if (this.enabled && navigator.onLine)
+				stopFeed ??= watchWordChanges(this.server, this.send, () =>
+					this.sync()
+				);
+		};
 		const back = () => {
-			if (scheduled || document.visibilityState === "hidden") return;
+			if (document.visibilityState === "hidden") return pause();
+			if (scheduled) return;
 			scheduled = true;
 			queueMicrotask(() => {
 				scheduled = false;
-				if (stopped) return;
-				if (!this.recent?.reading) this.recent = undefined;
-				void this.sync();
+				resume();
 			});
 		};
+		resume();
 		document.addEventListener("visibilitychange", back);
 		window.addEventListener("online", back);
+		window.addEventListener("offline", pause);
 		window.addEventListener("focus", back);
 		return () => {
 			stopped = true;
+			pause();
 			document.removeEventListener("visibilitychange", back);
 			window.removeEventListener("online", back);
+			window.removeEventListener("offline", pause);
 			window.removeEventListener("focus", back);
 		};
 	}
@@ -393,19 +410,19 @@ export class WordList {
 		}).catch(() => undefined);
 	}
 
-	private syncing: Promise<void> = Promise.resolve();
+	private syncing = Promise.resolve(true);
 
 	/**
 	 * Sends what's waiting and takes in what other apps changed, one round
 	 * at a time (two at once sent changes twice and dropped a quick
 	 * unstar). Quiet when the server is out of reach.
 	 */
-	sync(): Promise<void> {
+	sync(): Promise<boolean> {
 		this.syncing = this.syncing.then(() => this.round());
 		return this.syncing;
 	}
 
-	private async round(): Promise<void> {
+	private async round(): Promise<boolean> {
 		// Another tab's stars still waiting (each tab saves the whole list,
 		// so one tab's save dropped the other's): taken along. One sent
 		// twice changes nothing on the server.
@@ -455,10 +472,13 @@ export class WordList {
 				this.review =
 					((await rev.json()) as { cards?: Record<string, ReviewCard> })
 						.cards ?? {};
+			return rev.ok;
 		} catch {
 			// Off the tailnet: tried again next time.
+			return false;
+		} finally {
+			this.save();
 		}
-		this.save();
 	}
 
 	private save(): void {
