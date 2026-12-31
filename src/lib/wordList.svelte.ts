@@ -294,12 +294,22 @@ export class WordList {
 				? { expected: { word: expected.word, meaning: expected.meaning } }
 				: {})
 		};
-		this.save();
+		const queued = this.save();
 		await this.sync();
+		// A confirmed tap leaves the queue even if the following pull failed.
+		// If it is still waiting, sync may have retried the local write.
+		if (!queued && this.stars[id]?.at === at) {
+			const stored = read().stars[id];
+			if (!stored || stored.at < at) {
+				if (stored) this.stars[id] = stored;
+				else delete this.stars[id];
+				return false;
+			}
+		}
 		// A second tap while this one was in flight supersedes it.
 		return (
 			(this.stars[id]?.at ?? 0) > at ||
-			(this.invalidated?.at !== at &&
+			((this.invalidated?.id !== id || this.invalidated.at !== at) &&
 				this.starred(id, lang, expected?.word ?? previousForm) ===
 					(status === "learning"))
 		);
@@ -481,7 +491,7 @@ export class WordList {
 		}
 	}
 
-	private save(): void {
+	private save(): boolean {
 		try {
 			localStorage.setItem(
 				KEY,
@@ -493,8 +503,9 @@ export class WordList {
 					seq: this.seq
 				} satisfies Stored)
 			);
+			return true;
 		} catch {
-			// Storage full or blocked: the server still has it.
+			return false;
 		}
 	}
 }

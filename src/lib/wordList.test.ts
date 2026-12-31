@@ -418,6 +418,66 @@ describe("the shared word list", () => {
 		expect(list.starred("a", "fr")).toBe(false);
 	});
 
+	it("rolls back only the failed tap when neither storage nor Words can save", async () => {
+		const { list, send, sent } = service();
+		const online = send.getMockImplementation()!;
+		send.mockRejectedValue(new Error("offline"));
+		expect(await list.toggleLearning("a", "fr", selection)).toBe(true);
+		const write = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new DOMException("full", "QuotaExceededError");
+			});
+		try {
+			expect(await list.toggleLearning("a", "fr", selection)).toBe(false);
+			expect(list.starred("a", "fr")).toBe(true);
+			expect(await list.toggleLearning("b", "fr", selection)).toBe(false);
+			expect(list.starred("b", "fr")).toBe(false);
+		} finally {
+			write.mockRestore();
+		}
+		send.mockImplementation(online);
+		await list.sync();
+		expect(sent.map((star) => star.status)).toEqual(["learning"]);
+	});
+
+	it("accepts a confirmed save even if storage and the subsequent pull fail", async () => {
+		const { send, sent } = service();
+		const list = new WordList("https://words.test", async (url, init) => {
+			if (path(url) !== "/review/selection") return reply({}, 503);
+			return send(url, init);
+		});
+		const write = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new DOMException("blocked", "SecurityError");
+			});
+		try {
+			expect(await list.toggleLearning("a", "fr", selection)).toBe(true);
+			expect(list.starred("a", "fr")).toBe(true);
+			await list.sync();
+			expect(sent).toHaveLength(1);
+		} finally {
+			write.mockRestore();
+		}
+	});
+
+	it("recognizes an offline queue write that succeeds on retry", async () => {
+		const { list, send } = service();
+		send.mockRejectedValue(new Error("offline"));
+		const write = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementationOnce(() => {
+				throw new Error("busy");
+			});
+		try {
+			expect(await list.toggleLearning("a", "fr", selection)).toBe(true);
+			expect(service().list.starred("a", "fr")).toBe(true);
+		} finally {
+			write.mockRestore();
+		}
+	});
+
 	it("retries a queued selection across tabs without changing its timestamp or losing its sentence", async () => {
 		const down = async () => {
 			throw new Error("offline");
