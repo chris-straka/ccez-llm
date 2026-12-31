@@ -1,6 +1,6 @@
 {
 	"name": "ccez-llm",
-	"version": "0.92.3",
+	"version": "0.93.0",
 	"description": "Cross-platform chat for language learners with word cards, reading aids and grammar practice.",
 	"type": "module",
 	"scripts": {
