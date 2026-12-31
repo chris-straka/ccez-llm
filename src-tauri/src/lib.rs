@@ -16,6 +16,7 @@ mod dev_secrets;
 mod dict;
 mod game_line;
 mod quick_ask;
+mod shared_words;
 // Deep-link parsing, routing and the pending-link drain serve every
 // platform (iOS/Android open URLs too); the summon kit, tray and sleep
 // guards inside stay `#[cfg(desktop)]`.
@@ -459,6 +460,7 @@ pub fn run() {
             dict::dict_remove,
             dict::dict_list,
             dict::dict_catalog,
+            shared_words::words_dictionary,
             #[cfg(desktop)]
             desktop::desktop_sleep_block,
             #[cfg(desktop)]

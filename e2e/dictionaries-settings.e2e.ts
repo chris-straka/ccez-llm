@@ -11,10 +11,19 @@ import { seedChat } from "./helpers";
 async function seedDictShell(
 	page: Page,
 	installed: Record<string, number>,
-	newer: string[] = []
+	newer: string[] = [],
+	shared = false
 ): Promise<void> {
 	await page.addInitScript(
-		({ start, newer }: { start: Record<string, number>; newer: string[] }) => {
+		({
+			start,
+			newer,
+			shared
+		}: {
+			start: Record<string, number>;
+			newer: string[];
+			shared: boolean;
+		}) => {
 			const packs = { ...start };
 			const versions: Record<string, string> = {};
 			const w = window as unknown as Record<string, unknown>;
@@ -27,6 +36,7 @@ async function seedDictShell(
 					const lang = String(args["lang"] ?? "");
 					if (cmd.startsWith("dict_"))
 						(w.__dictCalls as string[]).push(`${cmd} ${lang}`.trim());
+					if (cmd === "words_dictionary") return shared ? "android" : null;
 					if (cmd === "dict_list")
 						return Object.entries(packs).map(([l, bytes]) => ({
 							lang: l,
@@ -63,7 +73,7 @@ async function seedDictShell(
 				unregisterCallback: (): void => {}
 			};
 		},
-		{ start: installed, newer }
+		{ start: installed, newer, shared }
 	);
 }
 
@@ -76,6 +86,32 @@ async function openSettings(page: Page): Promise<void> {
 	await page.keyboard.press("ControlOrMeta+,");
 	await expect(page.locator(".settings-panel")).not.toHaveClass(/closed/);
 }
+
+test("Words owns French downloads and existing local copies remain removable", async ({
+	page
+}) => {
+	await seedDictShell(page, { fr: 20_176_915 }, ["fr"], true);
+	await openSettings(page);
+	const panel = page.locator(".settings-panel");
+	await expect(panel.locator(".dict-sum")).toHaveText("Words");
+	await expect(
+		panel.getByText("Download dictionaries automatically")
+	).toHaveCount(0);
+	await panel.getByRole("button", { name: "Manage dictionaries" }).click();
+	const sheet = page.getByRole("dialog", { name: "Dictionaries" });
+	await sheet.getByRole("button", { name: "Remove French dictionary" }).click();
+	await expect(
+		sheet.locator(".dm-tile", {
+			has: page.getByText("French", { exact: true })
+		})
+	).toHaveClass(/s-shared/);
+	await expect(
+		sheet.getByRole("button", { name: /Download French|Update French/ })
+	).toHaveCount(0);
+	await expect(
+		sheet.getByRole("button", { name: "Download Latin dictionary" })
+	).toBeVisible();
+});
 
 test("settings sums up dictionaries; the manager filters, removes and downloads", async ({
 	page

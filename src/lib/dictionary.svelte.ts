@@ -10,21 +10,37 @@
 import { toHiragana } from "wanakana";
 import {
 	firstHits,
+	oneBaseWord,
 	lookupForms,
 	type DictHit,
 	type JaPiece
 } from "./dict-card";
 import type { WordLookup } from "./reading";
 import { tauriBackendAvailable } from "./secrets";
+import { dictionaryOwner } from "./shared-words";
 
 import {
 	dictOutdated,
+	WORDS_PACKS,
 	dictPack,
 	type InstalledDictionary,
 	type OfferedDictionary
 } from "./dict-manager";
 
 export { dictPack };
+
+/** A retained LLM pack can still help offline. Never guess among
+ * distinct readings or send a dictionary gloss as a confirmed answer. */
+export async function legacyHint(term: string, lang: string) {
+	const match = await makeWordLookup(() => false)(term, lang);
+	if (!match || !oneBaseWord(match.hits)) return;
+	const glosses = match.hits.flatMap((h) =>
+		h.entry.s.map((s) => s.split(/[,;.]/u, 1)[0]?.trim())
+	);
+	const [gloss] = glosses;
+	if (gloss && gloss.length <= 150 && glosses.every((g) => g === gloss))
+		return gloss;
+}
 
 /** The dictionary manager (Settings → Manage dictionaries) is open. */
 export const dictManager = $state({ open: false });
@@ -78,9 +94,14 @@ async function hookProgress(): Promise<void> {
  * true once it's installed. Failures stay quiet: the card already
  * works without it, and the next session tries again.
  */
-export function installDictionary(lang: string): Promise<boolean> {
-	if (installing.has(lang) || dictPack(lang) !== lang)
-		return Promise.resolve(false);
+export async function installDictionary(
+	lang: string,
+	automatic = false
+): Promise<boolean> {
+	if (dictPack(lang) !== lang) return false;
+	if ((automatic || WORDS_PACKS.has(lang)) && (await dictionaryOwner()))
+		return false;
+	if (installing.has(lang)) return false;
 	installing.add(lang);
 	checked.add(lang);
 	dictDownloads[lang] = 0;
@@ -121,13 +142,13 @@ export async function listDictionaries(): Promise<InstalledDictionary[]> {
 export async function updateOutdatedDictionaries(
 	enabled: (lang: string) => boolean
 ): Promise<void> {
-	if (!tauriBackendAvailable()) return;
+	if (!tauriBackendAvailable() || (await dictionaryOwner())) return;
 	const [list, catalog] = await Promise.all([
 		listDictionaries(),
 		dictionaryCatalog()
 	]);
 	for (const lang of dictOutdated(list, catalog))
-		if (enabled(lang)) await installDictionary(lang);
+		if (enabled(lang)) await installDictionary(lang, true);
 }
 
 /** Delete a language's pack; its cards go back to the model alone. */
@@ -171,10 +192,11 @@ export function makeWordLookup(enabled: (lang: string) => boolean): WordLookup {
 		const lang = dictPack(cardLang);
 		if (!tauriBackendAvailable() || !lang) return null;
 		if (!(await isInstalled(lang))) {
-			if (enabled(lang)) void installDictionary(lang);
+			if (enabled(lang) && !checked.has(lang))
+				void installDictionary(lang, true);
 			return null;
 		}
-		if (enabled(lang) && !checked.has(lang)) void installDictionary(lang);
+		if (enabled(lang) && !checked.has(lang)) void installDictionary(lang, true);
 		const forms = lookupForms(quote, lang);
 		const word = forms[0];
 		if (!word) return null;

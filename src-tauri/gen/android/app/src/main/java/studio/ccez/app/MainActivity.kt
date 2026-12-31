@@ -49,6 +49,7 @@ class MainActivity : TauriActivity() {
     Tts.init(this)
     // Secrets bridge: same pattern for the Android Keystore backend.
     Secrets.init(this)
+    WordsBridge.init(this)
     if (savedInstanceState == null) askForAiKey()
     // Dictation bridge: system SpeechRecognizer behind dictate_start/stop.
     Dictation.init(this)

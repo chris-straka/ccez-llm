@@ -9,6 +9,11 @@ page renders it and gives Escape to it first. -->
 <script lang="ts">
 	import { ui, languageInText } from "$lib/ui.svelte";
 	import { onMount } from "svelte";
+	import {
+		dictionaryOwner,
+		installMacPack,
+		macPackList
+	} from "$lib/shared-words";
 	import type { AppSettings } from "$lib/settings";
 	import {
 		DICT_LANGS,
@@ -42,6 +47,9 @@ page renders it and gives Escape to it first. -->
 	let installed: InstalledDictionary[] = $state([]);
 	let catalog: Record<string, OfferedDictionary> | null = $state(null);
 	let query = $state("");
+	let shared = $state<boolean | undefined>();
+	let macPacks = $state<string[] | null>(null);
+	let fetching = $state<string[]>([]);
 	let confirmAll = $state(false);
 	let filterEl: HTMLInputElement | undefined = $state();
 
@@ -55,6 +63,10 @@ page renders it and gives Escape to it first. -->
 	}
 
 	onMount(() => {
+		void dictionaryOwner().then(async (owner) => {
+			shared = !!owner;
+			if (owner === "mac") macPacks = await macPackList();
+		});
 		void dictionaryCatalog().then((c) => (catalog = c));
 		// Phones keep the keyboard down until the field is tapped.
 		if (!android) filterEl?.focus();
@@ -79,13 +91,24 @@ page renders it and gives Escape to it first. -->
 							dictMatches(l, query) ||
 							dictMatches({ ...l, name: ui(l.name) }, query)
 					)
-					.map((l) => dictTile(l, installed, dictDownloads, catalog))
+					.map((l) =>
+						dictTile(l, installed, dictDownloads, catalog, shared !== false)
+					)
 			}))
 			.filter((g) => g.tiles.length > 0)
 	);
 
 	/** Languages whose last download or update failed (this sheet). */
 	let failed = $state<string[]>([]);
+
+	async function fetchShared(lang: string) {
+		if (fetching.includes(lang)) return;
+		failed = failed.filter((l) => l !== lang);
+		fetching = [...fetching, lang];
+		if (await installMacPack(lang)) macPacks = [...(macPacks ?? []), lang];
+		else failed = [...failed, lang];
+		fetching = fetching.filter((l) => l !== lang);
+	}
 
 	function download(lang: string): void {
 		settings.dictionarySkip = settings.dictionarySkip.filter((l) => l !== lang);
@@ -96,7 +119,7 @@ page renders it and gives Escape to it first. -->
 		});
 	}
 
-	const outdated = $derived(dictOutdated(installed, catalog));
+	const outdated = $derived(dictOutdated(installed, catalog, shared !== false));
 
 	async function remove(langs: string[]): Promise<void> {
 		settings.dictionarySkip = [
@@ -123,7 +146,9 @@ page renders it and gives Escape to it first. -->
 	<div class="dm-head">
 		<div class="dm-title">
 			<h2 id="dict-heading">{ui("Dictionaries")}</h2>
-			<p class="dm-sum">{dictSummary(installed, DICT_LANGS.size, ui)}</p>
+			<p class="dm-sum">
+				{shared ? "LLM · " : ""}{dictSummary(installed, DICT_LANGS.size, ui)}
+			</p>
 		</div>
 		<input
 			type="search"
@@ -159,11 +184,13 @@ page renders it and gives Escape to it first. -->
 			>
 		</div>
 	{/if}
-	<p class="dm-note">
-		{ui(
-			"A language downloads by itself the first time you look up a word in it, unless you removed it here. Download one ahead and its word cards are complete from the first word."
-		)}
-	</p>
+	{#if shared === false}
+		<p class="dm-note">
+			{ui(
+				"A language downloads by itself the first time you look up a word in it, unless you removed it here. Download one ahead and its word cards are complete from the first word."
+			)}
+		</p>
+	{/if}
 
 	{#each shown as group (group.label)}
 		<section class="dm-group" aria-label={ui(group.label)}>
@@ -173,7 +200,11 @@ page renders it and gives Escape to it first. -->
 			</h3>
 			<ul class="dm-grid">
 				{#each group.tiles as tile (tile.lang)}
-					<li class="dm-tile s-{tile.state}">
+					<li
+						class="dm-tile s-{tile.state}"
+						class:s-present={tile.state === "shared" &&
+							macPacks?.includes(tile.lang)}
+					>
 						<span class="dm-names">
 							<span class="dm-name">{ui(tile.name)}</span>
 							{#if tile.native}
@@ -209,20 +240,25 @@ page renders it and gives Escape to it first. -->
 							>
 								<ActionIcon kind="delete" />
 							</button>
-						{:else if tile.state === "available"}
+						{:else if tile.state === "available" || (tile.state === "shared" && macPacks && !macPacks.includes(tile.lang))}
 							<button
 								type="button"
+								disabled={fetching.includes(tile.lang)}
+								aria-busy={fetching.includes(tile.lang)}
 								class="dm-act"
 								aria-label={ui(
 									"Download {0} dictionary",
 									languageInText(tile.name)
 								)}
 								title={ui("Download")}
-								onclick={() => download(tile.lang)}
+								onclick={() =>
+									tile.state === "shared"
+										? void fetchShared(tile.lang)
+										: download(tile.lang)}
 							>
 								<ActionIcon kind="export" />
 							</button>
-						{:else}
+						{:else if tile.state === "downloading"}
 							<span class="dm-act-gap"></span>
 							<span
 								class="dm-bar"
@@ -392,6 +428,7 @@ page renders it and gives Escape to it first. -->
 		overflow: hidden;
 	}
 	/* On disk: a filled tile, so what's downloaded reads at a glance. */
+	.dm-tile.s-present,
 	.dm-tile.s-installed,
 	.dm-tile.s-outdated,
 	.dm-tile.s-downloading {
@@ -407,6 +444,11 @@ page renders it and gives Escape to it first. -->
 	.dm-name {
 		overflow-wrap: anywhere;
 	}
+	.dm-act:disabled {
+		opacity: 0.4;
+		cursor: wait;
+	}
+	.dm-tile.s-present .dm-name,
 	.dm-tile.s-installed .dm-name,
 	.dm-tile.s-outdated .dm-name {
 		font-weight: 600;

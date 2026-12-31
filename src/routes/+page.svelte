@@ -197,6 +197,7 @@
 	import {
 		dictManager,
 		dictionaryState,
+		legacyHint,
 		makeWordLookup,
 		updateOutdatedDictionaries
 	} from "$lib/dictionary.svelte";
@@ -335,6 +336,8 @@
 	import { backLayer, type BackFacts, type BackLayer } from "$lib/androidBack";
 	import ReaderView from "$lib/components/ReaderView.svelte";
 	import { WordList, wordLanguage } from "$lib/wordList.svelte";
+	import { privateCue, showFallback } from "$lib/shared-words";
+
 	import {
 		selectionKey,
 		type Reading as WordsReading
@@ -1393,9 +1396,15 @@
 	function selectionCard(
 		lang: string,
 		quote: string,
-		reading?: WordsReading
+		reading?: WordsReading,
+		hint?: string
 	): WordCard {
-		return { lang, meaning: reading?.meaning ?? quote, parts: [], facts: [] };
+		return {
+			lang,
+			meaning: reading?.meaning ?? hint ?? quote,
+			parts: [],
+			facts: []
+		};
 	}
 
 	// Only a deliberate word or phrase lookup shares a cue. No hover,
@@ -1413,7 +1422,11 @@
 				(await quoteLangFor(cue.sentence, latinFallback(settings.voiceLang)))
 		);
 		signal.throwIfAborted();
-		const reading = await wordList.preview({ lang, ...cue }, signal);
+		const selection = { lang, ...cue };
+		const reading =
+			isOnDeviceProvider(settings.activeProviderId) || privateCue(selection)
+				? undefined
+				: await wordList.preview(selection, signal);
 		const card = selectionCard(lang, ann.quote, reading);
 		return { answer: card.meaning, card };
 	}
@@ -1426,21 +1439,53 @@
 		const cue = lang && cueFor(ann);
 		if (!lang || !cue) return;
 		const selection = { ...cue, lang: wordLanguage(lang) };
-		return { selection, id: ann.id, key: ann.id + selectionKey(selection) };
+		const restricted =
+			isOnDeviceProvider(settings.activeProviderId) || privateCue(selection);
+		return {
+			selection,
+			id: ann.id,
+			key: ann.id + selectionKey(selection),
+			restricted
+		};
 	});
 	let displayed = $state<
-		{ key: string; reading?: WordsReading; failed?: boolean } | undefined
+		| { key: string; reading?: WordsReading; hint?: string; failed?: boolean }
+		| undefined
 	>();
+	const refreshed = $derived(
+		Math.max(
+			wordList.invalidated?.id === openSelection?.id
+				? (wordList.invalidated?.at ?? 0)
+				: 0,
+			wordList.confirmed?.id === openSelection?.id
+				? (wordList.confirmed?.at ?? 0)
+				: 0
+		)
+	);
 	$effect(() => {
 		const target = openSelection;
-		void wordList.invalidated;
-		if (!target || !wordList.enabled) return;
-		const controller = new AbortController();
+		void refreshed;
 		displayed = undefined;
-		void wordList.preview(target.selection, controller.signal).then(
+		if (!target || !wordList.enabled || target.restricted) return;
+		const controller = new AbortController();
+		const { signal } = controller;
+		const { term, lang } = target.selection;
+		void wordList.preview(target.selection, signal).then(
 			(reading) => {
-				if (!controller.signal.aborted)
-					displayed = { key: target.key, ...(reading ? { reading } : {}) };
+				if (signal.aborted) return;
+				displayed = { key: target.key, ...(reading ? { reading } : {}) };
+				if (!reading && wordList.invalidated?.id !== target.id) {
+					void showFallback(
+						target.selection,
+						signal,
+						settings.wordCardDictionaries &&
+							!settings.dictionarySkip.includes(lang),
+						(hint) => {
+							displayed = { key: target.key, hint };
+						},
+						() => legacyHint(term, lang)
+					);
+				}
 			},
 			() => {
 				if (!controller.signal.aborted)
@@ -1456,6 +1501,7 @@
 		const target = openSelection;
 		if (
 			target?.id !== ann.id ||
+			target.restricted ||
 			shown?.failed ||
 			!(await wordList.toggleLearning(
 				ann.id,
@@ -5927,7 +5973,7 @@
 					: undefined}
 				thread={answered.thread ?? []}
 				wordCard={fromWords && starLang
-					? selectionCard(starLang, answered.quote, shown?.reading)
+					? selectionCard(starLang, answered.quote, shown?.reading, shown?.hint)
 					: answered.card}
 				onReply={(text: string) => drafts.askFollowUp(answered.id, text)}
 				quote={answered.quote}

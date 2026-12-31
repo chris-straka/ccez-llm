@@ -26,6 +26,9 @@
 -keep class studio.ccez.app.Secrets {
   public *;
 }
+-keep class studio.ccez.app.WordsBridge {
+  public *;
+}
 -keep class studio.ccez.app.Dictation {
   public *;
 }

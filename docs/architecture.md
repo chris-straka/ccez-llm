@@ -133,9 +133,18 @@ of _parer_, meaning the streets are decked out in lights.
 A deliberate lookup sends the selected text, a short sentence and the
 UTF-16 offset of the tap to Words at `/review/selection`. The
 [annotation controller](../src/lib/annotation-drafts.svelte.ts) keeps
-the lookup attached to its passage. Only the Words reading appears in
-the popup. Hovering and receiving a reply do not request readings.
-Typed questions and follow-ups still go to the chat provider.
+the lookup attached to its passage. Hovering and receiving a reply do
+not request readings. Typed questions and follow-ups still go to the
+chat provider.
+
+After a temporary preview failure, [shared hints](../src/lib/shared-words.ts)
+can give the open card a provisional meaning. On Android, the signed Words
+provider checks its local data first and can resolve the same tap once.
+A correction notification rereads local data while the card is open.
+On a Mac, the local `~/.local/bin/words-hint` helper receives just the
+selected text on stdin and a language code. Existing app packs can still
+fill a gap. Provisional text stays out of drafts, the queue and save guards.
+On-device chat and detected credentials skip the shared lookup.
 
 [WordList](../src/lib/wordList.svelte.ts) sends the same selection when
 starring or removing a word, together with the headword and meaning
@@ -143,7 +152,10 @@ shown. If Words reports a changed reading, the popup refreshes and
 the learner can decide again. Offline actions keep their original
 timestamp and reading in the queue. A tap without a reading gets one
 before its first save. The queue drops the sentence after a definitive
-answer. The demo stays local.
+answer. Opening, returning to the app and coming back online also drain the
+queue. Android asks Words to reconcile a pending direct answer before a
+fresh preview and invalidates the exact rejected pair after a conflict.
+The demo stays local.
 
 [Browser tests](../e2e/word-card.e2e.ts) cover the preview and save
 requests, card persistence, Japanese readings and right-to-left Arabic text.

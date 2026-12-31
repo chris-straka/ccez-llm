@@ -7,6 +7,7 @@
         </intent>
         <!-- The DeepSeek key from ccez-keys (Keyring.kt). -->
         <package android:name="uk.ccez.keys" />
+        <provider android:authorities="uk.ccez.words.lookup" />
     </queries>
     <!-- Asking from the phone's home screen (ccez-launcher's Ask, AskService in
     HomeAsk.kt): only apps signed like this one or with a certificate in

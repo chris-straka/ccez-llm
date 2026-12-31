@@ -41,8 +41,13 @@ dictionary packs.
 ## Managing downloads
 
 In the installed app, open **Settings → Chat → Dictionaries**.
-**Download dictionaries automatically** fetches a pack on first use
-when one is available. **Manage dictionaries** shows installed and
-download sizes, lets you filter languages, and lets you download ahead
-or remove packs. Removing a pack excludes it from automatic downloads
-until you add it again.
+Open **Manage dictionaries** to filter languages, see sizes and remove
+packs stored by LLM. With the shared service installed, **Words** marks
+languages it manages on Android or Mac. LLM leaves existing copies in
+place until you choose to remove them. On Mac, downloading a missing
+Words language installs it in the shared folder. Languages outside the Words list
+stay available for manual download.
+
+On a standalone installation, **Download dictionaries automatically**
+fetches a pack on first use. Removing one excludes it from automatic
+downloads until you add it again.

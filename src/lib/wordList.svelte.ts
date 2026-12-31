@@ -20,6 +20,7 @@ import {
 	type WordStatus
 } from "@ccez/words-client";
 import type { ReviewCard } from "./weakSpots";
+import { rejectShared, syncShared } from "./shared-words";
 
 export type { WordStatus };
 
@@ -104,9 +105,6 @@ function read(): Stored {
 
 const changeId = (c: Change) => `${c.lang}:${c.word}:${c.status}:${c.at}`;
 
-/** How often an open app asks for other apps' changes. */
-const WATCH_MS = 5 * 60_000;
-
 export class WordList {
 	statuses = $state<Record<string, WordStatus>>({});
 	/** The review schedule's cards ("lang\tword" → card), for weak spots in replies (weakSpots.ts). */
@@ -122,7 +120,8 @@ export class WordList {
 		return new WordsClient(this.server, this.send);
 	}
 	/** Kept only for handing an answer to its opening popup. */
-	private recent: { key: string; reading: Reading; at: number } | undefined;
+	private recent: { key: string; reading?: Reading; at: number } | undefined;
+	confirmed = $state<{ id: string; at: number } | null>(null);
 	invalidated = $state<{ id: string; at: number } | null>(null);
 
 	async preview(
@@ -141,6 +140,9 @@ export class WordList {
 		} catch (e) {
 			if (signal?.aborted || (e instanceof SelectionError && !e.retryable))
 				throw e;
+			// The popup follows the deliberate tap. Hand off a failed preview
+			// too so a single tap never starts two remote requests.
+			this.recent = { key, at: Date.now() };
 			return undefined;
 		}
 	}
@@ -314,6 +316,7 @@ export class WordList {
 				// Offline taps with no preview yet acquire one before the first
 				// attempt. A retry must keep that reading, even across restarts.
 				if (!star.expected) {
+					if (this.server === WORDS_SERVER) await syncShared(star);
 					const { word, meaning } = await this.client.preview(star);
 					star.expected = { word, meaning };
 					this.save();
@@ -327,9 +330,13 @@ export class WordList {
 				this.statuses[wordKey(star.lang, reading.word)] = reading.status;
 				this.forms[id] = reading.word;
 				this.recent = { key: selectionKey(star), reading, at: Date.now() };
+				if (this.stars[id]?.at === star.at)
+					this.confirmed = { id, at: star.at };
 			} catch (e) {
 				if (!(e instanceof SelectionError) || e.retryable) throw e;
 				this.recent = undefined;
+				if (e.status === 409 && star.expected && this.server === WORDS_SERVER)
+					await rejectShared(star, star.expected);
 				if (this.stars[id]?.at === star.at)
 					this.invalidated = { id, at: star.at };
 			}
@@ -340,21 +347,29 @@ export class WordList {
 		}
 	}
 
-	/**
-	 * Keeps the list current while the app stays open: a round every few
-	 * minutes and whenever the window comes back into view, so a star
-	 * added on the phone shows here without a restart. Returns the stop.
-	 */
-	watch(everyMs = WATCH_MS): () => void {
+	/** Start, return to the app, and reconnect. No idle polling. */
+	watch(): () => void {
 		void this.sync();
-		const timer = setInterval(() => void this.sync(), everyMs);
+		let scheduled = false;
+		let stopped = false;
 		const back = () => {
-			if (document.visibilityState === "visible") void this.sync();
+			if (scheduled || document.visibilityState === "hidden") return;
+			scheduled = true;
+			queueMicrotask(() => {
+				scheduled = false;
+				if (stopped) return;
+				if (!this.recent?.reading) this.recent = undefined;
+				void this.sync();
+			});
 		};
 		document.addEventListener("visibilitychange", back);
+		window.addEventListener("online", back);
+		window.addEventListener("focus", back);
 		return () => {
-			clearInterval(timer);
+			stopped = true;
 			document.removeEventListener("visibilitychange", back);
+			window.removeEventListener("online", back);
+			window.removeEventListener("focus", back);
 		};
 	}
 

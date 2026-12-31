@@ -43,6 +43,42 @@ function service() {
 describe("the shared word list", () => {
 	beforeEach(() => localStorage.clear());
 
+	it("checks on start and return, coalesces network and focus, and never polls", async () => {
+		const { list } = service();
+		const sync = vi.spyOn(list, "sync").mockResolvedValue(undefined);
+		const interval = vi.spyOn(globalThis, "setInterval");
+		const stop = list.watch();
+		try {
+			expect(sync).toHaveBeenCalledTimes(1);
+			expect(interval).not.toHaveBeenCalled();
+			window.dispatchEvent(new Event("online"));
+			window.dispatchEvent(new Event("focus"));
+			await Promise.resolve();
+			expect(sync).toHaveBeenCalledTimes(2);
+		} finally {
+			interval.mockRestore();
+			stop();
+		}
+		window.dispatchEvent(new Event("online"));
+		await Promise.resolve();
+		expect(sync).toHaveBeenCalledTimes(2);
+	});
+
+	it("hands off one temporary failure and never downgrades a rejection to a hint", async () => {
+		const send = vi
+			.fn<typeof fetch>()
+			.mockResolvedValueOnce(reply({}, 503))
+			.mockResolvedValue(reply({}, 422));
+		const list = new WordList("https://words.test", send);
+		const tap = { lang: "fr", ...selection };
+		expect(await list.preview(tap)).toBeUndefined();
+		expect(await list.preview(tap)).toBeUndefined();
+		expect(send).toHaveBeenCalledTimes(1);
+		await expect(
+			list.preview({ ...tap, sentence: "Je me sens mal." })
+		).rejects.toMatchObject({ status: 422 });
+	});
+
 	it("shares only the selected sentence and the tapped UTF-16 occurrence", async () => {
 		const source = "Avant. 🙂 Le sens que je sens. Fin.";
 		const context = learningContext(

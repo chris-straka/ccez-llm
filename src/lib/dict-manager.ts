@@ -14,6 +14,13 @@ export const DICT_LANGS: ReadonlySet<string> = new Set(
 	akk ja`.split(/\s+/)
 );
 
+/** Languages managed by Words. Existing LLM copies remain removable. */
+export const WORDS_PACKS: ReadonlySet<string> = new Set(
+	"ar bg cs da de el es fa fi fr he hi hu hy id it ja ko nl no pl pt ro ru sv th tr uk vi zh".split(
+		" "
+	)
+);
+
 /** Wiktionary files Literary Chinese under Chinese and Biblical Hebrew under Hebrew. */
 const SHARED_PACK: Record<string, string> = { lzh: "zh", hbo: "he" };
 
@@ -84,7 +91,8 @@ export function dictGroups(): DictGroup[] {
 	})).filter((g) => g.langs.length > 0);
 }
 
-export type DictState = "installed" | "outdated" | "downloading" | "available";
+export type DictState =
+	"installed" | "outdated" | "downloading" | "available" | "shared";
 
 export interface DictTile extends DictLanguage {
 	state: DictState;
@@ -99,7 +107,8 @@ export function dictTile(
 	l: DictLanguage,
 	installed: readonly InstalledDictionary[],
 	downloads: Readonly<Record<string, number>>,
-	catalog: Readonly<Record<string, OfferedDictionary>> | null
+	catalog: Readonly<Record<string, OfferedDictionary>> | null,
+	shared = false
 ): DictTile {
 	const progress = downloads[l.lang];
 	if (progress !== undefined)
@@ -110,7 +119,9 @@ export function dictTile(
 			progress
 		};
 	const have = installed.find((d) => d.lang === l.lang);
-	const offer = catalog?.[l.lang];
+	const managed = shared && WORDS_PACKS.has(l.lang);
+	if (managed && !have) return { ...l, state: "shared", size: "Words" };
+	const offer = managed ? undefined : catalog?.[l.lang];
 	if (have)
 		return {
 			...l,
@@ -137,10 +148,12 @@ export function dictMatches(l: DictLanguage, query: string): boolean {
 /** How many installed packs the release has a newer version of. */
 export function dictOutdated(
 	installed: readonly InstalledDictionary[],
-	catalog: Readonly<Record<string, OfferedDictionary>> | null
+	catalog: Readonly<Record<string, OfferedDictionary>> | null,
+	shared = false
 ): string[] {
 	return installed
 		.filter((d) => {
+			if (shared && WORDS_PACKS.has(d.lang)) return false;
 			const offer = catalog?.[d.lang];
 			return offer !== undefined && offer.version !== d.version;
 		})
