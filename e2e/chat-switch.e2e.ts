@@ -92,13 +92,20 @@ test("model titles a chat; the pencil renames it", async ({ page }) => {
 	await page.getByLabel("Chat name").fill("German prepositions");
 	await page.keyboard.press("Enter");
 	await expect(title).toHaveText("German prepositions");
-	// Persisted with the chat (the seed init script re-runs on a
-	// reload, so read storage instead of reloading).
-	const stored = await page.evaluate(
-		() => localStorage.getItem("ccez-llm-chats-v1") ?? ""
-	);
-	expect(stored).toContain('"title":"German prepositions"');
-	expect(stored).toContain('"titleBy":"user"');
+	// The sidebar updates before the web history lock commits the rename.
+	// A reload would reapply the seed, so wait for the same saved chat.
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					JSON.parse(
+						localStorage.getItem("ccez-llm-chats-v1") ?? "[]"
+					) as unknown
+			)
+		)
+		.toMatchObject([
+			{ id: "e2e-chat", title: "German prepositions", titleBy: "user" }
+		]);
 });
 
 /** Two long chats, the prompt always shown, and a reply that thinks
